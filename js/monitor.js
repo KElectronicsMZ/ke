@@ -12,20 +12,25 @@ let currentFilteredMonitorRows = [];
 let globalUserProfiles = {}; // Caches roles so we know who is a tech vs coord
 let techLeaderboardData = []; // Holds the active tech data for sorting
 let coordLeaderboardData = []; // Holds the active coord data for sorting
+//=========This code for "Monitor Driver Roster & Scheduled Days Tracking"=========
 let driverLeaderboardData = []; // Holds the active driver data for sorting
 let monitorDriverRows = []; // Holds the raw telemetry from drivers_log
+let monitorFleetPairings = []; // Holds the scheduled pairings from fleet_pairing
 let monitorSortConfig = { table: '', col: '', dir: 'desc' }; // Remembers what column you clicked
+//=========End Monitor Driver Roster & Scheduled Days Tracking=========
 
 // --- PHASE 1: INTRA-DAY RESOLUTION ENGINE ---
 
 // --- PHASE 1: INTRA-DAY RESOLUTION ENGINE ---
 window.resolvedDailyAssignments = {}; // Exposed globally for Phase 2 (Modal & Badges)
 
-function executeIntraDayResolution(dataPool, driverPool = monitorDriverRows) {
+//=========This code for "Monitor Driver Roster & Scheduled Days Tracking"=========
+function executeIntraDayResolution(dataPool, driverPool = monitorDriverRows, pairingPool = monitorFleetPairings) {
     let techStats = {};
     let coordStats = {};
     let driverStats = {};
     window.resolvedDailyAssignments = {}; // Preserved to prevent errors in legacy integrations
+//=========End Monitor Driver Roster & Scheduled Days Tracking=========
 
     const initTech = (name) => {
         if (name && !techStats[name]) {
@@ -100,32 +105,64 @@ function executeIntraDayResolution(dataPool, driverPool = monitorDriverRows) {
         complete: coord.complete.size
     }));
 
-    // Calculate Driver Metrics
-    const initDriver = (name) => {
-        if (name && !driverStats[name]) {
-            driverStats[name] = { name: name, orderVisits: new Set(), totalBranchVisits: 0, branchNames: new Set() };
+//=========This code for "Monitor Driver Roster & Scheduled Days Tracking"=========
+    // Calculate Driver Metrics (Seeded from all driver profiles + fleet_pairing + drivers_log)
+    const canonicalDriverMap = {};
+    Object.entries(globalUserProfiles).forEach(([username, role]) => {
+        if (role && role.includes('driver')) {
+            canonicalDriverMap[username.toLowerCase()] = username;
         }
+    });
+
+    const initDriver = (rawName) => {
+        const trimmed = (rawName || '').trim();
+        if (!trimmed) return null;
+        const lowerKey = trimmed.toLowerCase();
+        const canonicalName = canonicalDriverMap[lowerKey] || trimmed;
+        if (!driverStats[lowerKey]) {
+            driverStats[lowerKey] = {
+                name: canonicalName,
+                scheduledDates: new Set(),
+                orderVisits: new Set(),
+                totalBranchVisits: 0,
+                branchNames: new Set()
+            };
+        }
+        return driverStats[lowerKey];
     };
 
+    // 1. Seed all registered drivers so inactive/zero-log drivers still appear
+    Object.values(canonicalDriverMap).forEach(driverName => initDriver(driverName));
+
+    // 2. Count scheduled days from fleet_pairing for the selected date range
+    pairingPool.forEach(pair => {
+        const entry = initDriver(pair.driver_username);
+        if (entry && pair.date) {
+            entry.scheduledDates.add(pair.date.trim());
+        }
+    });
+
+    // 3. Tally actual telemetry from drivers_log
     driverPool.forEach(log => {
-        const driver = log.driver_username;
-        if (!driver) return;
-        initDriver(driver);
+        const entry = initDriver(log.driver_username);
+        if (!entry) return;
 
         if (log.action_type === 'arrive' || log.action_type === 'leave') {
-            driverStats[driver].orderVisits.add(log.so);
+            entry.orderVisits.add(log.so);
         } else if (log.action_type === 'branch_visit') {
-            driverStats[driver].totalBranchVisits++;
-            driverStats[driver].branchNames.add(log.so);
+            entry.totalBranchVisits++;
+            entry.branchNames.add(log.so);
         }
     });
 
     let formattedDriverData = Object.values(driverStats).map(d => ({
         name: d.name,
+        scheduledDays: d.scheduledDates.size,
         orderVisits: d.orderVisits.size,
         branchVisits: d.totalBranchVisits,
         branches: Array.from(d.branchNames).join(' | ') || 'None'
     }));
+//=========End Monitor Driver Roster & Scheduled Days Tracking=========
 
     return { techData: techArr, coordData: formattedCoordData, driverData: formattedDriverData };
 }
@@ -143,8 +180,10 @@ function renderMonitorLeaderboard(dataPool = currentFilteredMonitorRows) {
     document.getElementById('driverTableContainer').style.display = 'block';
     if(badgesArea) badgesArea.style.display = 'none';
 
+//=========This code for "Monitor Driver Roster & Scheduled Days Tracking"=========
     // 1. RUN INTRA-DAY RESOLUTION
-    const resolvedMetrics = executeIntraDayResolution(dataPool, monitorDriverRows);
+    const resolvedMetrics = executeIntraDayResolution(dataPool, monitorDriverRows, monitorFleetPairings);
+//=========End Monitor Driver Roster & Scheduled Days Tracking=========
     
     techLeaderboardData = resolvedMetrics.techData;
     coordLeaderboardData = resolvedMetrics.coordData;
@@ -383,12 +422,15 @@ function drawDriverLeaderboard() {
     indexHeader.innerHTML = `<div style="padding: 5px;"><span class="sort-header" style="text-decoration: none; font-weight: bold; color: var(--text-color);">#</span></div>`;
     theadRow.appendChild(indexHeader);
 
+//=========This code for "Monitor Driver Roster & Scheduled Days Tracking"=========
     const cols = [
         { label: 'Driver', key: 'name' },
+        { label: 'Scheduled Days', key: 'scheduledDays' },
         { label: 'Unique Orders Visited', key: 'orderVisits' },
         { label: 'Total Branch Visits', key: 'branchVisits' },
         { label: 'Branches Visited', key: 'branches' }
     ];
+//=========End Monitor Driver Roster & Scheduled Days Tracking=========
 
     cols.forEach(col => {
         const th = document.createElement('th');
@@ -400,17 +442,20 @@ function drawDriverLeaderboard() {
         theadRow.appendChild(th);
     });
 
+//=========This code for "Monitor Driver Roster & Scheduled Days Tracking"=========
     driverLeaderboardData.forEach((stats, index) => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
             <td style="padding: 10px; font-weight: bold; text-align: center;">${index + 1}</td>
             <td style="padding: 10px; font-weight: bold;">${stats.name}</td>
+            <td style="padding: 10px; font-weight: bold; color: #2e7d32;">${stats.scheduledDays}</td>
             <td style="padding: 10px; color: #1976d2;"><span class="metric-clickable" onclick="openMetricDetails('driver', '${stats.name}', 'orderVisits')">${stats.orderVisits}</span></td>
             <td style="padding: 10px; color: #f57c00;"><span class="metric-clickable" onclick="openMetricDetails('driver', '${stats.name}', 'branchVisits')">${stats.branchVisits}</span></td>
             <td style="padding: 10px; font-size: 13px; opacity: 0.9;">${stats.branches}</td>
         `;
         tbody.appendChild(tr);
     });
+//=========End Monitor Driver Roster & Scheduled Days Tracking=========
 }
 
 function renderMonitorTable(viewType, targetValue, dataPool = monitorTrackingRows) {
@@ -651,9 +696,12 @@ async function loadMonitorDataEngine() {
         currentDay.setDate(currentDay.getDate() + 1); // Move loop to the next day
     }
 
+//=========This code for "Monitor Driver Roster & Scheduled Days Tracking"=========
     // 3. SERVER-SIDE FILTER: Only download logs that occurred on these specific dates
     const trackRows = await fetchAllRecords(MONITOR_TABLE_NAME, 'assign_date', dateStringsToFetch);
     const driverRows = await fetchAllRecords('drivers_log', 'action_date', dateStringsToFetch);
+    const fleetRows = await fetchAllRecords('fleet_pairing', 'date', dateStringsToFetch);
+//=========End Monitor Driver Roster & Scheduled Days Tracking=========
     
     // 4. Extract the unique SO numbers from the logs we just downloaded
     const uniqueSOs = [...new Set(trackRows.map(log => log.so))];
@@ -666,10 +714,13 @@ async function loadMonitorDataEngine() {
     
     // (Inside loadMonitorDataEngine)
     // Store in our master variables
+//=========This code for "Monitor Driver Roster & Scheduled Days Tracking"=========
     databaseOrders = mainOrders || [];
     monitorTrackingRows = trackRows || [];
     monitorDriverRows = driverRows || [];
-    currentFilteredMonitorRows = monitorTrackingRows; 
+    monitorFleetPairings = fleetRows || [];
+    currentFilteredMonitorRows = monitorTrackingRows;
+//=========End Monitor Driver Roster & Scheduled Days Tracking========= 
 
     // --- NEW: FETCH ROLES TO SPLIT THE LEADERBOARD ---
     // If we haven't loaded the roles yet, ask the profiles table

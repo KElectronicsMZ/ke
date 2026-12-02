@@ -546,28 +546,17 @@ async function logFixedLocationVisit(locationName, btnElement) {
     const originalText = btnElement.innerHTML;
     btnElement.innerHTML = '📍 Locating...';
 
-    if (!navigator.geolocation) {
-        alert("Geolocation is not supported by your browser.");
-        btnElement.disabled = false;
-        btnElement.innerHTML = originalText;
-        return;
-    }
-
-    navigator.geolocation.getCurrentPosition(async (position) => {
-        const lat = position.coords.latitude;
-        const lng = position.coords.longitude;
-        const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
-
+//=========This code for "Always Log Fixed Location Visit With GPS Fallback"=========
+    const saveFixedLocationRecord = async (locationValue, isGpsActive) => {
         btnElement.innerHTML = '⏳ Saving...';
 
-        // Storing the branch name in the 'so' column
         const payload = {
             driver_username: currentUser.username,
             action_type: 'branch_visit',
             action_date: dateStr,
             action_time: timeStr,
-            location_link: mapsUrl,
-            so: locationName 
+            location_link: locationValue,
+            so: locationName
         };
 
         const { error } = await supabaseClient.from('drivers_log').insert(payload);
@@ -577,21 +566,34 @@ async function logFixedLocationVisit(locationName, btnElement) {
             btnElement.disabled = false;
             btnElement.innerHTML = originalText;
         } else {
-            alert(`Successfully logged arrival at ${locationName}!`);
+            alert(isGpsActive
+                ? `Successfully logged arrival at ${locationName}!`
+                : `Logged arrival at ${locationName} (Note: GPS was not activated).`);
             btnElement.innerHTML = '✅ Saved';
-            
+
             setTimeout(() => {
                 btnElement.disabled = false;
                 btnElement.innerHTML = originalText;
-                document.getElementById('driverLocationSelect').value = ''; // Reset dropdown
+                document.getElementById('driverLocationSelect').value = '';
             }, 3000);
         }
+    };
 
-    }, (error) => {
-        alert("Failed to acquire location. Ensure GPS is enabled. Error: " + error.message);
-        btnElement.disabled = false;
-        btnElement.innerHTML = originalText;
-    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    if (!navigator.geolocation) {
+        await saveFixedLocationRecord("GPS not activated (Geolocation not supported)", false);
+        return;
+    }
+
+    navigator.geolocation.getCurrentPosition(async (position) => {
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+        const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+        await saveFixedLocationRecord(mapsUrl, true);
+    }, async (error) => {
+        const reason = error && error.message ? error.message : 'Unknown GPS error';
+        await saveFixedLocationRecord(`GPS not activated (${reason})`, false);
+    }, { enableHighAccuracy: true, timeout: 5000, maximumAge: 30000 });
+//=========End Always Log Fixed Location Visit With GPS Fallback=========
 }
 // ------------------------------------------------
 
@@ -634,32 +636,19 @@ async function executeDriverShiftAction(actionType, btnElement) {
 
     btnElement.innerHTML = '📍 Locating...';
 
-    if (!navigator.geolocation) {
-        alert("Geolocation is not supported by your browser or device.");
-        btnElement.disabled = false;
-        btnElement.innerHTML = originalText;
-        return;
-    }
-
-    // 3. Trigger GPS API
-    navigator.geolocation.getCurrentPosition(async (position) => {
-        const lat = position.coords.latitude;
-        const lng = position.coords.longitude;
-        const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
-
+//=========This code for "Always Log Driver Shift With GPS Fallback"=========
+    const saveShiftRecord = async (locationValue, isGpsActive) => {
         btnElement.innerHTML = '⏳ Saving...';
 
-        // A. Construct Dedicated drivers_log Payload
         const payload = {
             driver_username: currentUser.username,
             action_type: actionType === 'start' ? 'shift_start' : 'shift_end',
             action_date: dateStr,
             action_time: timeStr,
-            location_link: mapsUrl,
-            so: null // Shifts are not tied to specific orders
+            location_link: locationValue,
+            so: null
         };
 
-        // B. Inject into NEW drivers_log table
         const { error } = await supabaseClient.from('drivers_log').insert(payload);
 
         if (error) {
@@ -667,23 +656,38 @@ async function executeDriverShiftAction(actionType, btnElement) {
             btnElement.disabled = false;
             btnElement.innerHTML = originalText;
         } else {
-            alert(`Shift ${actionType === 'start' ? 'Started' : 'Signed Off'} Successfully!`);
+            const label = actionType === 'start' ? 'Started' : 'Signed Off';
+            alert(isGpsActive
+                ? `Shift ${label} Successfully!`
+                : `Shift ${label} Successfully (Note: GPS was not activated).`);
             btnElement.innerHTML = actionType === 'start' ? `✅ Day Started at ${timeStr}` : `✅ Signed Off at ${timeStr}`;
-            
+
             setTimeout(() => {
                 btnElement.disabled = false;
             }, 1000);
         }
+    };
 
-    }, (error) => {
-        alert("Failed to acquire location. Ensure GPS is enabled and permissions are granted. Error: " + error.message);
-        btnElement.disabled = false;
-        btnElement.innerHTML = originalText;
+    if (!navigator.geolocation) {
+        await saveShiftRecord("GPS not activated (Geolocation not supported)", false);
+        return;
+    }
+
+    // 3. Trigger GPS API with fallback
+    navigator.geolocation.getCurrentPosition(async (position) => {
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+        const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+        await saveShiftRecord(mapsUrl, true);
+    }, async (error) => {
+        const reason = error && error.message ? error.message : 'Unknown GPS error';
+        await saveShiftRecord(`GPS not activated (${reason})`, false);
     }, {
         enableHighAccuracy: true,
-        timeout: 15000,
-        maximumAge: 0
+        timeout: 5000,
+        maximumAge: 30000
     });
+//=========End Always Log Driver Shift With GPS Fallback=========
 }
 // ---------------------------------------------------
 
@@ -706,55 +710,69 @@ async function handleDriverAction(ticket, actionType, btnElement) {
     btnElement.disabled = true;
     const originalText = btnElement.innerHTML;
 
+//=========This code for "Always Log Driver Order Arrival With GPS Fallback"=========
     if (actionType === 'arrive') {
         btnElement.innerHTML = '📍 Locating...';
 
-        if (!navigator.geolocation) {
-            alert("Geolocation is not supported by your browser or device.");
-            btnElement.disabled = false;
-            btnElement.innerHTML = originalText;
-            return;
-        }
-
-        // Trigger GPS API
-        navigator.geolocation.getCurrentPosition(async (position) => {
-            const lat = position.coords.latitude;
-            const lng = position.coords.longitude;
-            const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
-
+        const saveOrderArrival = async (locationValue, isGpsActive) => {
             btnElement.innerHTML = '⏳ Saving...';
 
-            // A. Log Historical Audit Trail to NEW drivers_log
+            // A. Log Historical Audit Trail to drivers_log
             const logPayload = {
                 so: ticket.so,
                 driver_username: currentUser.username,
                 action_type: 'arrive',
                 action_date: dateStr,
                 action_time: timeStr,
-                location_link: mapsUrl
+                location_link: locationValue
             };
-            await supabaseClient.from('drivers_log').insert(logPayload);
+            const { error: logErr } = await supabaseClient.from('drivers_log').insert(logPayload);
 
-            // B. Update Live Master Order (Required for UI persistence)
+            if (logErr) {
+                alert("Failed to log arrival: " + logErr.message);
+                btnElement.disabled = false;
+                btnElement.innerHTML = originalText;
+                return;
+            }
+
+            // B. Update Live Master Order (only write location_link when GPS produced a valid URL)
+            const orderUpdate = isGpsActive
+                ? { location_link: locationValue, arrived_at: dateTimeStr }
+                : { arrived_at: dateTimeStr };
+
             await supabaseClient.from('orders')
-                .update({ location_link: mapsUrl, arrived_at: dateTimeStr }) 
+                .update(orderUpdate)
                 .eq('so', ticket.so);
 
             // C. Persist UI State & Memory
-            btnElement.innerHTML = `🟢 Arrived ${timeStr} 📍`; 
+            btnElement.innerHTML = isGpsActive
+                ? `🟢 Arrived ${timeStr} 📍`
+                : `🟢 Arrived ${timeStr}`;
             btnElement.disabled = false;
-            ticket.arrived_at = dateTimeStr; 
-            ticket.location_link = mapsUrl;
+            ticket.arrived_at = dateTimeStr;
+            if (isGpsActive) ticket.location_link = locationValue;
+        };
 
-        }, (error) => {
-            alert("Failed to acquire location. Ensure GPS is enabled and permissions are granted. Error: " + error.message);
-            btnElement.disabled = false;
-            btnElement.innerHTML = originalText;
+        if (!navigator.geolocation) {
+            await saveOrderArrival("GPS not activated (Geolocation not supported)", false);
+            return;
+        }
+
+        // Trigger GPS API with fallback
+        navigator.geolocation.getCurrentPosition(async (position) => {
+            const lat = position.coords.latitude;
+            const lng = position.coords.longitude;
+            const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+            await saveOrderArrival(mapsUrl, true);
+        }, async (error) => {
+            const reason = error && error.message ? error.message : 'Unknown GPS error';
+            await saveOrderArrival(`GPS not activated (${reason})`, false);
         }, {
             enableHighAccuracy: true,
-            timeout: 15000,
-            maximumAge: 0
+            timeout: 5000,
+            maximumAge: 30000
         });
+//=========End Always Log Driver Order Arrival With GPS Fallback=========
 
     } else if (actionType === 'leave') {
         btnElement.innerHTML = '⏳ Saving...';

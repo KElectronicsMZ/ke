@@ -475,4 +475,255 @@
             }
         });
     }
+
+    // ==========================================
+    // --- SECTION 6: ADMIN CLEAN-UP ENGINE ---
+    // ==========================================
+    const cleanupStartDate = document.getElementById('cleanupStartDate');
+    const cleanupEndDate = document.getElementById('cleanupEndDate');
+    const btnOpenCleanupMedia = document.getElementById('btnOpenCleanupMedia');
+    const btnOpenCleanupData = document.getElementById('btnOpenCleanupData');
+
+    const cleanupMediaModal = document.getElementById('cleanupMediaModal');
+    const closeCleanupMediaModalBtn = document.getElementById('closeCleanupMediaModalBtn');
+    const cancelCleanupMediaBtn = document.getElementById('cancelCleanupMediaBtn');
+    const confirmCleanupMediaBtn = document.getElementById('confirmCleanupMediaBtn');
+    const cleanupMediaRangeText = document.getElementById('cleanupMediaRangeText');
+
+    const cleanupDataModal = document.getElementById('cleanupDataModal');
+    const closeCleanupDataModalBtn = document.getElementById('closeCleanupDataModalBtn');
+    const cancelCleanupDataBtn = document.getElementById('cancelCleanupDataBtn');
+    const confirmCleanupDataBtn = document.getElementById('confirmCleanupDataBtn');
+    const cleanupDataRangeText = document.getElementById('cleanupDataRangeText');
+
+    function getValidatedCleanupRange() {
+        const startVal = cleanupStartDate ? cleanupStartDate.value : '';
+        const endVal = cleanupEndDate ? cleanupEndDate.value : '';
+        if (!startVal || !endVal) {
+            alert("Please select both a Start Date and an End Date first.");
+            return null;
+        }
+        const start = new Date(`${startVal}T00:00:00`);
+        const end = new Date(`${endVal}T23:59:59.999`);
+        if (start > end) {
+            alert("Start Date cannot be after End Date.");
+            return null;
+        }
+
+        const ddMmYyyyList = [];
+        const ordersDateList = [];
+        const cur = new Date(`${startVal}T00:00:00`);
+        const endDay = new Date(`${endVal}T00:00:00`);
+        while (cur <= endDay) {
+            const dd = String(cur.getDate()).padStart(2, '0');
+            const mm = String(cur.getMonth() + 1).padStart(2, '0');
+            const yyyy = cur.getFullYear();
+            ddMmYyyyList.push(`${dd}-${mm}-${yyyy}`);
+            ordersDateList.push(`${mm}.${dd}.${yyyy}`, `${mm}/${dd}/${yyyy}`, `${dd}.${mm}.${yyyy}`, `${dd}/${mm}/${yyyy}`);
+            cur.setDate(cur.getDate() + 1);
+        }
+
+        return {
+            startVal,
+            endVal,
+            startTime: start,
+            endTime: end,
+            startISO: start.toISOString(),
+            endISO: end.toISOString(),
+            ddMmYyyyList,
+            ordersDateList
+        };
+    }
+
+    function classifyMediaFile(fileName) {
+        const lower = (fileName || '').toLowerCase();
+        const ext = lower.includes('.') ? lower.split('.').pop() : '';
+        if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'bmp'].includes(ext) || lower.includes('_img')) return 'image';
+        if (['mp4', 'mov', 'webm', 'avi', 'mkv', '3gp'].includes(ext) || lower.includes('_vid')) return 'video';
+        if (['mp3', 'wav', 'm4a', 'ogg', 'aac', 'opus', 'amr'].includes(ext) || lower.includes('_call')) return 'audio';
+        return 'other';
+    }
+
+    if (btnOpenCleanupMedia) {
+        btnOpenCleanupMedia.addEventListener('click', () => {
+            const range = getValidatedCleanupRange();
+            if (!range) return;
+            if (cleanupMediaRangeText) {
+                cleanupMediaRangeText.textContent = `Target upload date range: ${range.startVal} to ${range.endVal}`;
+            }
+            if (cleanupMediaModal) cleanupMediaModal.style.display = 'flex';
+        });
+    }
+
+    if (closeCleanupMediaModalBtn) closeCleanupMediaModalBtn.addEventListener('click', () => cleanupMediaModal.style.display = 'none');
+    if (cancelCleanupMediaBtn) cancelCleanupMediaBtn.addEventListener('click', () => cleanupMediaModal.style.display = 'none');
+
+    if (confirmCleanupMediaBtn) {
+        confirmCleanupMediaBtn.addEventListener('click', async () => {
+            const range = getValidatedCleanupRange();
+            if (!range) return;
+
+            const selectedTypes = new Set(
+                Array.from(document.querySelectorAll('.cleanup-media-type:checked')).map(cb => cb.value)
+            );
+            if (selectedTypes.size === 0) {
+                alert("Please select at least one media type to delete.");
+                return;
+            }
+
+            if (typeof showGlobalLoader === 'function') showGlobalLoader("Scanning media bucket...");
+
+            let allFiles = [];
+            let offset = 0;
+            const pageSize = 1000;
+            while (true) {
+                const { data, error } = await supabaseClient
+                    .storage
+                    .from('repair_media')
+                    .list('', { limit: pageSize, offset });
+                if (error) {
+                    if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
+                    alert("Error listing media files: " + error.message);
+                    return;
+                }
+                if (!data || data.length === 0) break;
+                allFiles = allFiles.concat(data);
+                if (data.length < pageSize) break;
+                offset += pageSize;
+            }
+
+            const matchingFiles = allFiles.filter(f => {
+                if (!f.name || f.name === '.emptyFolderPlaceholder') return false;
+                const fileType = classifyMediaFile(f.name);
+                if (!selectedTypes.has(fileType)) return false;
+                const rawDate = f.created_at || f.updated_at;
+                if (!rawDate) return false;
+                const fileDate = new Date(rawDate);
+                return fileDate >= range.startTime && fileDate <= range.endTime;
+            });
+
+            if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
+
+            if (matchingFiles.length === 0) {
+                alert("No matching media files found in the selected date range.");
+                return;
+            }
+
+            if (!confirm(`⚠️ Permanently delete ${matchingFiles.length} media file(s) uploaded between ${range.startVal} and ${range.endVal}? This cannot be undone.`)) {
+                return;
+            }
+
+            if (typeof showGlobalLoader === 'function') showGlobalLoader(`Deleting ${matchingFiles.length} media files...`);
+            const fileNames = matchingFiles.map(f => f.name);
+            for (let i = 0; i < fileNames.length; i += 100) {
+                const batch = fileNames.slice(i, i + 100);
+                const { error: delErr } = await supabaseClient.storage.from('repair_media').remove(batch);
+                if (delErr) {
+                    if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
+                    alert("Error deleting media batch: " + delErr.message);
+                    return;
+                }
+            }
+
+            if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
+            if (cleanupMediaModal) cleanupMediaModal.style.display = 'none';
+            alert(`✅ Successfully deleted ${fileNames.length} media file(s).`);
+        });
+    }
+
+    if (btnOpenCleanupData) {
+        btnOpenCleanupData.addEventListener('click', () => {
+            const range = getValidatedCleanupRange();
+            if (!range) return;
+            if (cleanupDataRangeText) {
+                cleanupDataRangeText.textContent = `Target date range: ${range.startVal} to ${range.endVal}`;
+            }
+            if (cleanupDataModal) cleanupDataModal.style.display = 'flex';
+        });
+    }
+
+    if (closeCleanupDataModalBtn) closeCleanupDataModalBtn.addEventListener('click', () => cleanupDataModal.style.display = 'none');
+    if (cancelCleanupDataBtn) cancelCleanupDataBtn.addEventListener('click', () => cleanupDataModal.style.display = 'none');
+
+    async function deleteByInChunks(tableName, colName, values) {
+        for (let i = 0; i < values.length; i += 150) {
+            const chunk = values.slice(i, i + 150);
+            const { error } = await supabaseClient.from(tableName).delete().in(colName, chunk);
+            if (error) throw new Error(`${tableName}: ${error.message}`);
+        }
+    }
+
+    if (confirmCleanupDataBtn) {
+        confirmCleanupDataBtn.addEventListener('click', async () => {
+            const range = getValidatedCleanupRange();
+            if (!range) return;
+
+            const selectedTables = Array.from(document.querySelectorAll('.cleanup-table-check:checked')).map(cb => cb.value);
+            if (selectedTables.length === 0) {
+                alert("Please select at least one table to clean up.");
+                return;
+            }
+
+            if (!confirm(`⚠️ Permanently delete records from [${selectedTables.join(', ')}] between ${range.startVal} and ${range.endVal}? This cannot be undone.`)) {
+                return;
+            }
+
+            if (typeof showGlobalLoader === 'function') showGlobalLoader("Cleaning up database tables...");
+            try {
+                // Delete child/log tables first, orders last
+                const orderedTables = ['repair_log', 'follow_up', 'drivers_log', 'fleet_pairing', 'carried_in_devices', 'inventory_log', 'orders'];
+                for (const tbl of orderedTables) {
+                    if (!selectedTables.includes(tbl)) continue;
+
+                    if (tbl === 'repair_log') {
+                        await deleteByInChunks('repair_log', 'assign_date', range.ddMmYyyyList);
+                    } else if (tbl === 'drivers_log') {
+                        await deleteByInChunks('drivers_log', 'action_date', range.ddMmYyyyList);
+                    } else if (tbl === 'fleet_pairing') {
+                        await deleteByInChunks('fleet_pairing', 'date', range.ddMmYyyyList);
+                    } else if (tbl === 'carried_in_devices') {
+                        await deleteByInChunks('carried_in_devices', 'carried_in_date', range.ddMmYyyyList);
+                    } else if (tbl === 'orders') {
+                        // Fetch matching order SOs first so any remaining repair_log rows for those SOs
+                        // (e.g. from later dates outside the range) are deleted before orders
+                        const targetSOs = [];
+                        for (let i = 0; i < range.ordersDateList.length; i += 150) {
+                            const chunk = range.ordersDateList.slice(i, i + 150);
+                            const { data: ordRows, error: fetchOrdErr } = await supabaseClient
+                                .from('orders')
+                                .select('so')
+                                .in('date', chunk);
+                            if (fetchOrdErr) throw new Error(`orders: ${fetchOrdErr.message}`);
+                            if (ordRows) ordRows.forEach(r => { if (r.so) targetSOs.push(r.so); });
+                        }
+                        if (targetSOs.length > 0) {
+                            await deleteByInChunks('repair_log', 'so', targetSOs);
+                            await deleteByInChunks('orders', 'so', targetSOs);
+                        }
+                    } else if (tbl === 'follow_up') {
+                        const { error } = await supabaseClient
+                            .from('follow_up')
+                            .delete()
+                            .gte('submitted_at', range.startISO)
+                            .lte('submitted_at', range.endISO);
+                        if (error) throw new Error(`follow_up: ${error.message}`);
+                    } else if (tbl === 'inventory_log') {
+                        const { error } = await supabaseClient
+                            .from('inventory_log')
+                            .delete()
+                            .gte('created_at', range.startISO)
+                            .lte('created_at', range.endISO);
+                        if (error) throw new Error(`inventory_log: ${error.message}`);
+                    }
+                }
+
+                if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
+                if (cleanupDataModal) cleanupDataModal.style.display = 'none';
+                alert(`✅ Clean-up complete for: ${selectedTables.join(', ')}`);
+            } catch (err) {
+                if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
+                alert("Clean-up failed: " + err.message);
+            }
+        });
+    }
 })();

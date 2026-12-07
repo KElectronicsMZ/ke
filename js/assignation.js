@@ -232,7 +232,7 @@ const STAGED_COLUMNS = [
     "part_1", "qty_1", "part_2", "qty_2", "part_3", "qty_3", "part_4", "qty_4", "part_5", "qty_5", "priority"
 ];
 const ASSIGN_COLUMNS = [
-    "so", "date", "days", "status", "service_type", "address", "rout", 
+    "so", "date", "days", "status", "carried_in_status", "service_type", "address", "rout", 
     "assigned_tech", "model", "remark", "status_comment", 
     "part_1", "qty_1", "part_2", "qty_2", "part_3", "qty_3", "part_4", "qty_4", "part_5", "qty_5", "priority"
 ];
@@ -248,7 +248,7 @@ document.getElementById('assignResetLayoutBtn').addEventListener('click', () => 
 //=========This code for "Include priority in assignResetLayoutBtn factory defaults"=========
     // 2. Restore factory defaults
     ASSIGN_COLUMNS.length = 0;
-    ASSIGN_COLUMNS.push("so", "date", "days", "status", "service_type", "address", "rout", "assigned_tech", "model", "remark", "status_comment", "part_1", "qty_1", "part_2", "qty_2", "part_3", "qty_3", "part_4", "qty_4", "part_5", "qty_5", "priority");
+    ASSIGN_COLUMNS.push("so", "date", "days", "status", "carried_in_status", "service_type", "address", "rout", "assigned_tech", "model", "remark", "status_comment", "part_1", "qty_1", "part_2", "qty_2", "part_3", "qty_3", "part_4", "qty_4", "part_5", "qty_5", "priority");
     
     // 3. Redraw table
     renderAssignationTable();
@@ -286,6 +286,102 @@ async function updateStagingCount() {
     }
 }
 
+// --- READY TO SHIP CARRIED-IN DEVICES TABLE ---
+async function loadReadyToShipDevices() {
+    const section = document.getElementById('readyToShipSection');
+    const countBadge = document.getElementById('readyToShipCount');
+    if (!section) return;
+
+    const { data, error } = await supabaseClient
+        .from('carried_in_devices')
+        .select('*')
+        .eq('lab_status', 'ready_to_ship جاهزة للعودة');
+
+    if (error) {
+        console.error("Failed to load ready_to_ship devices:", error);
+        return;
+    }
+
+    const devices = data || [];
+    if (countBadge) countBadge.textContent = devices.length;
+
+    if (devices.length > 0) {
+        section.style.display = 'block';
+        renderReadyToShipTable(devices);
+    } else {
+        section.style.display = 'none';
+    }
+}
+
+function renderReadyToShipTable(devices) {
+    const headerRow = document.getElementById('readyToShipHeaderRow');
+    const tbody = document.getElementById('readyToShipBody');
+    if (!headerRow || !tbody) return;
+
+    headerRow.innerHTML = '';
+    tbody.innerHTML = '';
+
+    const headers = [
+        'Action', '#', 'SO', 'Customer Name', 'Phones', 'Address',
+        'Model', 'Serial', 'Carried In By', 'Carried In Date'
+    ];
+    headers.forEach(label => {
+        const th = document.createElement('th');
+        th.textContent = label;
+        headerRow.appendChild(th);
+    });
+
+    devices.forEach((device, index) => {
+        const tr = document.createElement('tr');
+
+        // 1. Action button at the start of the row
+        const actionTd = document.createElement('td');
+        actionTd.style.textAlign = 'center';
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        const alreadyLoaded = assignationOrders.some(o => String(o.so) === String(device.so));
+        addBtn.textContent = alreadyLoaded ? '✅ Added' : '➕ Add to Assignation';
+        addBtn.style.cssText = 'background-color: #2e7d32; color: white; border: none; padding: 5px 10px; border-radius: 4px; font-weight: bold; cursor: pointer; white-space: nowrap;';
+        addBtn.addEventListener('click', async () => {
+            addBtn.disabled = true;
+            addBtn.textContent = 'Fetching...';
+            await fetchOrdersForAssignation([String(device.so)]);
+            addBtn.textContent = '✅ Added';
+            addBtn.style.backgroundColor = '#1976d2';
+            addBtn.disabled = false;
+        });
+        actionTd.appendChild(addBtn);
+        tr.appendChild(actionTd);
+
+        const phones = [device.phone, device.phone_2, device.phone_3].filter(Boolean).join(' / ');
+        const cells = [
+            index + 1,
+            device.so || '',
+            device.customer_name || '',
+            phones,
+            device.address || '',
+            device.model || '',
+            device.serial || '',
+            device.carried_in_by || '',
+            device.carried_in_date || ''
+        ];
+
+        cells.forEach((val, cellIdx) => {
+            const td = document.createElement('td');
+            td.textContent = val;
+            if (cellIdx === 0) {
+                td.style.textAlign = 'center';
+                td.style.fontWeight = 'bold';
+            } else if (cellIdx === 1) {
+                td.style.fontWeight = '900';
+            }
+            tr.appendChild(td);
+        });
+
+        tbody.appendChild(tr);
+    });
+}
+
 document.getElementById('btnAssignation').addEventListener('click', async () => {
     menuPage.classList.remove('active');
     assignationPage.classList.add('active');
@@ -296,7 +392,9 @@ document.getElementById('btnAssignation').addEventListener('click', async () => 
         .select('username')  
         .or('role.ilike.%technician%,role.ilike.%supervisor%');
     if (!error && data) {
-        availableTechnicians = data.map(d => d.username);
+        availableTechnicians = data
+            .map(d => d.username)
+            .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
         
         // DEBUG TOOL: This will print the list to your browser console 
         console.log("Technicians successfully loaded:", availableTechnicians);
@@ -341,14 +439,18 @@ document.getElementById('btnAssignation').addEventListener('click', async () => 
         if (!ASSIGN_COLUMNS.includes("priority")) {
             ASSIGN_COLUMNS.push("priority");
         }
+        if (!ASSIGN_COLUMNS.includes("carried_in_status")) {
+            ASSIGN_COLUMNS.push("carried_in_status");
+        }
     }
 
     // --- 3. FORCE THE SCREEN TO CLEAR OLD DATA ---
     renderAssignationTable(); 
     document.getElementById('batchSoInput').value = '';
     
-    // --- 4. UPDATE STAGING BADGE ---
+    // --- 4. UPDATE STAGING BADGE & READY TO SHIP TABLE ---
     updateStagingCount();
+    loadReadyToShipDevices();
 
     // --- 5. SHOW RESTORE BUTTON ---
     document.getElementById('assignRestoreLocalBtn').style.display = 'inline-block';
@@ -523,11 +625,15 @@ function renderAssignationTable(dataToRender = assignationOrders) {
     const rtList = document.getElementById('routList');
     if (stList) {
         stList.innerHTML = '';
-        uniqueServiceTypes.forEach(val => stList.appendChild(new Option(val, val)));
+        Array.from(uniqueServiceTypes)
+            .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+            .forEach(val => stList.appendChild(new Option(val, val)));
     }
     if (rtList) {
         rtList.innerHTML = '';
-        uniqueRouts.forEach(val => rtList.appendChild(new Option(val, val)));
+        Array.from(uniqueRouts)
+            .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+            .forEach(val => rtList.appendChild(new Option(val, val)));
     }
     // --------------------------------------------------------
 
@@ -647,7 +753,7 @@ function renderAssignationTable(dataToRender = assignationOrders) {
             }
         });
 
-        Array.from(uniqueValues).sort().forEach(val => {
+        Array.from(uniqueValues).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).forEach(val => {
             const opt = document.createElement('option');
             opt.value = val;
             opt.textContent = val;
@@ -967,7 +1073,7 @@ function renderStagedTable(dataToRender = stagedOrders) {
             if (val && String(val).trim() !== '') uniqueValues.add(String(val).trim());
         });
 
-        Array.from(uniqueValues).sort().forEach(val => select.appendChild(new Option(val, val)));
+        Array.from(uniqueValues).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).forEach(val => select.appendChild(new Option(val, val)));
         select.value = currentSelection;
     });
 

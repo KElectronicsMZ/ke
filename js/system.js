@@ -189,6 +189,47 @@ if (btnFetchSystemList && systemBatchSoInput) {
 }
 // --- END GET A LIST LOGIC ---
 
+// --- GET LAB ORDERS LOGIC FOR SYSTEM PAGE ---
+const btnGetLabOrders = document.getElementById('btnGetLabOrders');
+if (btnGetLabOrders) {
+    btnGetLabOrders.addEventListener('click', async () => {
+        showGlobalLoader("Fetching Lab Orders...");
+
+        const { data: labDevices, error: labErr } = await window.supabaseClient
+            .from('carried_in_devices')
+            .select('so')
+            .eq('in_lab', true);
+
+        if (labErr) {
+            hideGlobalLoader();
+            alert("Error loading lab devices: " + labErr.message);
+            return;
+        }
+
+        const soList = (labDevices || []).map(d => String(d.so).trim()).filter(Boolean);
+        if (soList.length === 0) {
+            hideGlobalLoader();
+            alert("No active lab orders found.");
+            window.databaseOrders = [];
+            window.editedOrders = {};
+            renderTableStructure();
+            return;
+        }
+
+        const data = await fetchAllRecords('orders', 'so', soList);
+        hideGlobalLoader();
+
+        if (!data) {
+            alert("Error loading order details from database. Please check your connection.");
+            return;
+        }
+
+        window.databaseOrders = data || [];
+        window.editedOrders = {};
+        renderTableStructure();
+    });
+}
+
 
 
 function renderTableStructure() {
@@ -293,7 +334,7 @@ function renderTableStructure() {
         });
 
         // Sort alphabetically and add them to the dropdown list
-        Array.from(uniqueValues).sort().forEach(val => {
+        Array.from(uniqueValues).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).forEach(val => {
             const opt = document.createElement('option');
             opt.value = val;
             opt.textContent = val;
@@ -535,58 +576,6 @@ function runFilters() {
     populateTableRows(filteredData);
 }
 
-// --- CALCULATE DAYS DIFFERENCE ---
-document.getElementById('btnUpdateDays').addEventListener('click', () => {
-    // 1. Get today's exact date (set time to midnight so the math is perfectly clean)
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    
-    let updateCount = 0;
-
-    // 2. Loop through all the orders currently loaded on the screen
-    window.databaseOrders.forEach(order => {
-        const so = order.so;
-        
-        // Grab the date (check if the user already edited it inline first, otherwise use the database value)
-        const dateStr = (window.editedOrders[so] && window.editedOrders[so].date !== undefined) ? window.editedOrders[so].date : order.date;
-        
-        if (dateStr && String(dateStr).trim() !== '') {
-            // Split the string by either a period (.) or a slash (/)
-            const parts = String(dateStr).split(/[\.\/]/); 
-            
-            if (parts.length === 3) {
-                const month = parseInt(parts[0], 10) - 1; // JavaScript months start at 0 (January = 0)
-                const day = parseInt(parts[1], 10);
-                let year = parseInt(parts[2], 10);
-                
-                // Safety catch: If someone typed "26" instead of "2026", convert it
-                if (year < 100) year += 2000; 
-                
-                const orderDate = new Date(year, month, day);
-                
-                // 3. Do the math: Subtract order date from today, then convert milliseconds to days
-                const timeDiff = today.getTime() - orderDate.getTime();
-                const daysDiff = Math.floor(timeDiff / (1000 * 3600 * 24));
-                
-                // 4. Save it into the staging memory exactly as if the user typed it
-                if (!window.editedOrders[so]) {
-                    window.editedOrders[so] = { ...order };
-                }
-                window.editedOrders[so].days = daysDiff;
-                updateCount++;
-            }
-        }
-    });
-    
-    if (updateCount > 0) {
-        alert(`Successfully calculated days for ${updateCount} orders! Click 'Submit' to permanently save these changes to the database.`);
-        // 5. Force the table to erase itself and redraw with the new numbers
-        renderTableStructure();
-    } else {
-        alert("No valid dates were found to update.");
-    }
-});
-
 //=========This code for "Sanitize priority field in systemSubmitBtn"=========
 // --- 9. INLINE CHANGES SUBMISSION ---
 document.getElementById('systemSubmitBtn').addEventListener('click', async () => {
@@ -614,55 +603,6 @@ document.getElementById('systemSubmitBtn').addEventListener('click', async () =>
         alert("Database successfully synchronized!");
         loadDatabaseData(); 
     }
-});
-
-// --- WIPE ENTIRE SYSTEM LOGIC ---
-document.getElementById('btnWipeSystem').addEventListener('click', async () => {
-    
-    // 1. Check Permissions (You mentioned possibly changing this later)
-    const allowedRoles = ['coordinator', 'supervisor', 'manager']; 
-    if (!window.currentUser || !allowedRoles.includes(window.currentUser.role)) {
-        alert("Access Denied: Your account role does not have permission to wipe the database.");
-        return;
-    }
-
-    // 2. Strict Confirmation Sequence
-    const firstConfirm = confirm("⚠️ CRITICAL WARNING: You are about to DELETE ALL DATA in the system (Orders and Logs). This cannot be undone. Are you absolutely sure?");
-    if (!firstConfirm) return;
-    
-    const secondConfirm = prompt("To confirm total deletion, type the word 'DELETE' in all capital letters:");
-    if (secondConfirm !== "DELETE") {
-        alert("Wipe aborted. Your data is safe.");
-        return;
-    }
-
-    // 3. Execution: Delete dependencies first (repair_log), then parent table (orders)
-    
-    // Step A: Wipe repair_log
-    const { error: logError } = await window.supabaseClient
-        .from('repair_log')
-        .delete()
-        .neq('so', '0'); // Dummy filter required by Supabase to allow mass deletion
-
-    if (logError) {
-        alert("Failed to wipe repair_log table: " + logError.message);
-        return; // Stop here so we don't try to delete orders if logs failed
-    }
-
-    // Step B: Wipe orders
-    const { error: ordersError } = await window.supabaseClient
-        .from('orders')
-        .delete()
-        .neq('so', '0'); 
-
-    if (ordersError) {
-        alert("Logs were wiped, but failed to wipe orders table: " + ordersError.message);
-        return;
-    }
-
-    // 4. Reset User Interface
-    alert("System successfully wiped. All data has been permanently deleted.");
-    loadDatabaseData(); // Fetch the now-empty database to update the view
 });
 
 // --- 10. CSV PARSING (WITH PAPAPARSE) ---
@@ -862,6 +802,10 @@ document.getElementById('txtFileInput').addEventListener('change', (e) => {
                             // Keep the existing assigned technician instead of deleting it
                             rowObj.assigned_tech = liveMatch.assigned_tech; 
                         }
+                        if (liveMatch.carried_in_status && String(liveMatch.carried_in_status).trim() !== '') {
+                            // Keep the existing carried-in status instead of deleting it
+                            rowObj.carried_in_status = liveMatch.carried_in_status;
+                        }
                         
                         // Prevents blank TXT cells from wiping historical links in the Order entity
                         const mediaFields = ['img1', 'calls', 'location_link', 'vid1', 'arrived_at', 'left_at'];
@@ -896,71 +840,6 @@ document.getElementById('txtFileInput').addEventListener('change', (e) => {
     };
     reader.readAsText(file);
 });
-
-// --- NEW FEATURE: ADD ORDER FROM CLIPBOARD ---
-document.getElementById('clipboardUploadBtn').addEventListener('click', async () => {
-    try {
-        // Request permission and read the clipboard
-        const text = await navigator.clipboard.readText();
-        if (!text || text.trim() === '') {
-            alert("Your clipboard is empty.");
-            return;
-        }
-
-        // Use PapaParse to read the raw text without expecting column headers
-        Papa.parse(text, {
-            header: false, // We are mapping raw data, not looking for headers
-            skipEmptyLines: true,
-            complete: function(results) {
-                const data = results.data;
-                let addedCount = 0;
-
-                data.forEach(rowArray => {
-                    let rowObj = {};
-                    
-                    // Map the raw clipboard values to your strict window.IMPORT_COLUMNS sequence
-                    rowArray.forEach((val, index) => {
-                        if (window.IMPORT_COLUMNS[index]) {
-                            rowObj[window.IMPORT_COLUMNS[index]] = val ? String(val).trim() : '';
-                        }
-                    });
-
-                    // Ensure the row has an 'so' before adding it
-                    if (rowObj.so) {
-                        // Stage it in memory so the Submit button sees it as a new edit
-                        if (!window.editedOrders[rowObj.so]) {
-                            window.editedOrders[rowObj.so] = {};
-                        }
-                        window.editedOrders[rowObj.so] = { ...window.editedOrders[rowObj.so], ...rowObj };
-                        addedCount++;
-                        
-                        // Push it visually to the top of the table
-                        const existingIndex = window.databaseOrders.findIndex(o => String(o.so) === String(rowObj.so));
-                        if (existingIndex === -1) {
-                            window.databaseOrders.unshift(rowObj); 
-                        } else {
-                            // If it exists, update the visual data
-                            window.databaseOrders[existingIndex] = { ...window.databaseOrders[existingIndex], ...rowObj };
-                        }
-                    }
-                });
-
-                if (addedCount > 0) {
-                    alert(`${addedCount} order(s) staged from clipboard! Click 'Submit' to push to the database.`);
-                    renderTableStructure(); // Redraw the table to show the new rows
-                } else {
-                    alert("No valid Service Orders (SO) found in the clipboard data.");
-                }
-            },
-            error: function(err) {
-                alert("Error parsing clipboard data: " + err.message);
-            }
-        });
-    } catch (err) {
-        alert("Clipboard access failed. Please ensure you allow browser clipboard permissions. Error: " + err.message);
-    }
-});
-
 
 // --- NEW FEATURE: NEW BLANK ORDER ---
 document.getElementById('newBlankOrderBtn').addEventListener('click', () => {
@@ -1252,7 +1131,7 @@ function downloadGroupedVisibleText(tableBodyId, memoryMap, allColsArray, filena
 
     // 3. Construct File Content
     let fileContent = "";
-    Object.keys(groupedData).sort().forEach(tech => {
+    Object.keys(groupedData).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).forEach(tech => {
         fileContent += `${tech}\n--------------------\n`;
         groupedData[tech].forEach(line => {
             fileContent += line + "\n===========================\n";
@@ -1394,5 +1273,218 @@ if (resetColumnsBtn) {
         renderTableStructure();
         if (columnManagerModal) columnManagerModal.style.display = 'none';
         alert("Layout and columns reset to factory defaults.");
+    });
+}
+
+// ==========================================
+// --- SYSTEM DATE-RANGE EXPORT (MEDIA & DATA ZIP) ---
+// ==========================================
+function getSystemExportDateRange() {
+    const startVal = document.getElementById('systemStartDate')?.value || '';
+    const endVal = document.getElementById('systemEndDate')?.value || '';
+
+    if (!startVal || !endVal) {
+        alert("Please select both a Start and End date.");
+        return null;
+    }
+
+    const startTime = new Date(`${startVal}T00:00:00`);
+    const endTime = new Date(`${endVal}T23:59:59.999`);
+    if (startTime > endTime) {
+        alert("Start date cannot be after End date.");
+        return null;
+    }
+
+    const ddMmYyyyList = [];
+    const ordersDateList = [];
+    const cur = new Date(`${startVal}T00:00:00`);
+    const endDay = new Date(`${endVal}T00:00:00`);
+
+    while (cur <= endDay) {
+        const dd = String(cur.getDate()).padStart(2, '0');
+        const mm = String(cur.getMonth() + 1).padStart(2, '0');
+        const yyyy = cur.getFullYear();
+        ddMmYyyyList.push(`${dd}-${mm}-${yyyy}`);
+        ordersDateList.push(`${mm}.${dd}.${yyyy}`, `${mm}/${dd}/${yyyy}`, `${dd}.${mm}.${yyyy}`, `${dd}/${mm}/${yyyy}`);
+        cur.setDate(cur.getDate() + 1);
+    }
+
+    return {
+        startVal,
+        endVal,
+        startTime,
+        endTime,
+        startISO: startTime.toISOString(),
+        endISO: endTime.toISOString(),
+        ddMmYyyyList,
+        ordersDateList
+    };
+}
+
+async function fetchRecordsByTimestampRange(tableName, timestampCol, startISO, endISO) {
+    let allData = [];
+    let from = 0;
+    const step = 999;
+
+    while (true) {
+        const { data, error } = await window.supabaseClient
+            .from(tableName)
+            .select('*')
+            .gte(timestampCol, startISO)
+            .lte(timestampCol, endISO)
+            .range(from, from + step);
+
+        if (error) {
+            throw new Error(`${tableName}: ${error.message}`);
+        }
+        allData = allData.concat(data || []);
+        if (!data || data.length <= step) break;
+        from += step + 1;
+    }
+    return allData;
+}
+
+const btnSystemDownloadMedia = document.getElementById('btnSystemDownloadMedia');
+if (btnSystemDownloadMedia) {
+    btnSystemDownloadMedia.addEventListener('click', async () => {
+        const range = getSystemExportDateRange();
+        if (!range) return;
+
+        showGlobalLoader("");
+        const loaderText = document.getElementById('loaderText');
+        if (loaderText) {
+            loaderText.innerHTML = `
+                <div id="sysZipPhaseText" style="margin-bottom: 10px; font-size: 16px;">Scanning media bucket (${range.startVal} to ${range.endVal})...</div>
+                <div style="width: 300px; background: rgba(255, 255, 255, 0.2); border-radius: 4px; overflow: hidden; height: 18px; margin: 0 auto; border: 1px solid rgba(255,255,255,0.4);">
+                    <div id="sysZipProgressBar" style="width: 0%; background: #4caf50; height: 100%; transition: width 0.2s;"></div>
+                </div>
+                <div id="sysZipPercentText" style="margin-top: 8px; font-size: 14px; font-weight: normal;">0%</div>
+            `;
+        }
+
+        const phaseText = document.getElementById('sysZipPhaseText');
+        const progressBar = document.getElementById('sysZipProgressBar');
+        const percentText = document.getElementById('sysZipPercentText');
+
+        try {
+            let allFiles = [];
+            let offset = 0;
+            const pageSize = 1000;
+
+            while (true) {
+                const { data, error } = await window.supabaseClient
+                    .storage
+                    .from('repair_media')
+                    .list('', { limit: pageSize, offset });
+                if (error) throw new Error(error.message);
+                if (!data || data.length === 0) break;
+                allFiles = allFiles.concat(data);
+                if (data.length < pageSize) break;
+                offset += pageSize;
+            }
+
+            const matchingFiles = allFiles.filter(f => {
+                if (!f.name || f.name === '.emptyFolderPlaceholder') return false;
+                const rawDate = f.created_at || f.updated_at;
+                if (!rawDate) return false;
+                const fileDate = new Date(rawDate);
+                return fileDate >= range.startTime && fileDate <= range.endTime;
+            });
+
+            if (matchingFiles.length === 0) {
+                hideGlobalLoader();
+                alert(`No media files found between ${range.startVal} and ${range.endVal}.`);
+                return;
+            }
+
+            const zip = new JSZip();
+            const folder = zip.folder(`KE_Media_${range.startVal}_to_${range.endVal}`);
+            if (phaseText) phaseText.textContent = `Step 1 of 2: Downloading ${matchingFiles.length} file(s)...`;
+
+            for (let i = 0; i < matchingFiles.length; i++) {
+                const file = matchingFiles[i];
+                const { data: fileBlob, error: downloadErr } = await window.supabaseClient
+                    .storage
+                    .from('repair_media')
+                    .download(file.name);
+
+                if (!downloadErr && fileBlob) {
+                    folder.file(file.name, fileBlob);
+                }
+
+                const phasePercent = Math.round(((i + 1) / matchingFiles.length) * 50);
+                if (progressBar) progressBar.style.width = `${phasePercent}%`;
+                if (percentText) percentText.textContent = `Downloaded ${i + 1} of ${matchingFiles.length}`;
+            }
+
+            if (phaseText) phaseText.textContent = 'Step 2 of 2: Compressing files into Zip...';
+
+            const zipContent = await zip.generateAsync({ type: 'blob' }, (metadata) => {
+                const totalPercent = 50 + Math.round(metadata.percent / 2);
+                if (progressBar) progressBar.style.width = `${totalPercent}%`;
+                if (percentText) percentText.textContent = `Zipping: ${Math.round(metadata.percent)}%`;
+            });
+
+            hideGlobalLoader();
+
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(zipContent);
+            link.download = `KE_Media_${range.startVal}_to_${range.endVal}.zip`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        } catch (err) {
+            hideGlobalLoader();
+            alert("Failed to download media: " + err.message);
+        }
+    });
+}
+
+const btnSystemDownloadData = document.getElementById('btnSystemDownloadData');
+if (btnSystemDownloadData) {
+    btnSystemDownloadData.addEventListener('click', async () => {
+        const range = getSystemExportDateRange();
+        if (!range) return;
+
+        showGlobalLoader(`Exporting System Data (${range.startVal} to ${range.endVal})...`);
+
+        try {
+            const tableResults = [
+                { name: 'orders', rows: await fetchAllRecords('orders', 'date', range.ordersDateList) },
+                { name: 'repair_log', rows: await fetchAllRecords('repair_log', 'assign_date', range.ddMmYyyyList) },
+                { name: 'follow_up', rows: await fetchRecordsByTimestampRange('follow_up', 'submitted_at', range.startISO, range.endISO) },
+                { name: 'drivers_log', rows: await fetchAllRecords('drivers_log', 'action_date', range.ddMmYyyyList) },
+                { name: 'fleet_pairing', rows: await fetchAllRecords('fleet_pairing', 'date', range.ddMmYyyyList) },
+                { name: 'carried_in_devices', rows: await fetchAllRecords('carried_in_devices', 'carried_in_date', range.ddMmYyyyList) },
+                { name: 'inventory_log', rows: await fetchRecordsByTimestampRange('inventory_log', 'created_at', range.startISO, range.endISO) }
+            ];
+
+            const zip = new JSZip();
+            const folder = zip.folder(`KE_Data_${range.startVal}_to_${range.endVal}`);
+
+            tableResults.forEach(({ name, rows }) => {
+                const safeRows = (rows && rows.length > 0)
+                    ? rows
+                    : [{ Info: `No records found in ${name} between ${range.startVal} and ${range.endVal}` }];
+                const worksheet = XLSX.utils.json_to_sheet(safeRows);
+                const workbook = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(workbook, worksheet, name.substring(0, 31));
+                const xlsxBytes = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+                folder.file(`${name}.xlsx`, xlsxBytes);
+            });
+
+            const zipContent = await zip.generateAsync({ type: 'blob' });
+            hideGlobalLoader();
+
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(zipContent);
+            link.download = `KE_System_Data_${range.startVal}_to_${range.endVal}.zip`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        } catch (err) {
+            hideGlobalLoader();
+            alert("Failed to export system data: " + err.message);
+        }
     });
 }

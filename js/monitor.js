@@ -164,6 +164,10 @@ function executeIntraDayResolution(dataPool, driverPool = monitorDriverRows, pai
     }));
 //=========End Monitor Driver Roster & Scheduled Days Tracking=========
 
+    techArr.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    formattedCoordData.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    formattedDriverData.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+
     return { techData: techArr, coordData: formattedCoordData, driverData: formattedDriverData };
 }
 
@@ -256,16 +260,21 @@ function calculateStatusMetrics(dataToProcess = monitorTrackingRows) {
         });
     });
 
-    // Populate Status Dropdown
-    for (const [statusName, totalCount] of Object.entries(statusCounts)) {
+    // Populate Status Dropdown (keep "All Tracking Logs" first, alphabetize the rest)
+    Object.keys(statusCounts).sort((a, b) => {
+        if (a === "All Tracking Logs") return -1;
+        if (b === "All Tracking Logs") return 1;
+        return a.localeCompare(b, undefined, { sensitivity: 'base' });
+    }).forEach(statusName => {
+        const totalCount = statusCounts[statusName];
         const opt = document.createElement('option');
         opt.value = statusName; 
         opt.textContent = `${statusName} (${totalCount})`; 
         statusSelect.appendChild(opt);
-    }
+    });
 
     // Populate Technician Dropdown (Alphabetized for easy searching)
-    Object.keys(techCounts).sort().forEach(techName => {
+    Object.keys(techCounts).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })).forEach(techName => {
         const totalCount = techCounts[techName];
         const opt = document.createElement('option');
         opt.value = techName;

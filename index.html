@@ -160,32 +160,35 @@
     <!-- systemPage -->
     <div id="systemPage" class="page">
         
-        <div class="system-header">
-            <h2>System</h2>
-            <div class="system-actions">
-                <button id="btnUpdateDays" style="background-color: #fbc02d; color: black; border: 1px solid #f9a825; font-weight: bold; margin-right: 15px;">Update table data</button>
-                <button id="btnWipeSystem" style="background-color: #d32f2f; color: white; border: 1px solid #b71c1c; margin-right: 15px; font-weight: bold;">Wipe System Data</button>
-                <button id="btnWipeMedia" style="background-color: #d32f2f; color: white; border: 1px solid #b71c1c; font-weight: bold; margin-right: 5px;">Wipe All Media</button>
-                <button id="btnDownloadMedia" style="background-color: #1976d2; color: white; border: 1px solid #1565c0; font-weight: bold; margin-right: 15px;">Download All Media</button>
-                <button id="btnDownloadVisibleSystem" style="background-color: #2e7d32; color: white; border: 1px solid #1b5e20; font-weight: bold; margin-right: 15px;">Download Visible (Grouped)</button>
-                <button id="btnDownloadExcelSystem" style="background-color: #2e7d32; color: white; border: 1px solid #1b5e20; font-weight: bold; margin-right: 15px;">Download Excel</button>
-                <!-- System Backup & Restore Buttons -->
-                <button id="btnBackupCsv" style="background-color: #8e24aa; color: white; border: 1px solid #6a1b9a; font-weight: bold; margin-right: 5px;">Backup (CSV)</button>
-                <button id="btnBackupTxt" style="background-color: #8e24aa; color: white; border: 1px solid #6a1b9a; font-weight: bold; margin-right: 5px;">Backup (TXT)</button>
+        <div class="system-header" style="flex-wrap: wrap; gap: 12px; align-items: center;">
+            <h2 style="margin: 0;">System</h2>
+            <div class="system-actions" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+                <!-- Group 1: Export -->
+                <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap; background: var(--card-bg); padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 6px;">
+                    <button id="btnDownloadVisibleSystem" style="background-color: #2e7d32; color: white; border: 1px solid #1b5e20; font-weight: bold; padding: 6px 12px; border-radius: 4px; cursor: pointer;">Download Visible (Grouped)</button>
+                    <button id="btnDownloadExcelSystem" style="background-color: #2e7d32; color: white; border: 1px solid #1b5e20; font-weight: bold; padding: 6px 12px; border-radius: 4px; cursor: pointer;">Download Excel</button>
+                    <button id="btnSystemDownloadMedia" style="background-color: #1976d2; color: white; border: 1px solid #1565c0; font-weight: bold; padding: 6px 12px; border-radius: 4px; cursor: pointer;">Download Media</button>
+                    <button id="btnSystemDownloadData" style="background-color: #00796b; color: white; border: 1px solid #004d40; font-weight: bold; padding: 6px 12px; border-radius: 4px; cursor: pointer;">Download Data</button>
+                </div>
 
-                <!-- NEW: Darker Purple Restore Button -->
-                <button id="btnRestoreTxt" style="background-color: #4a148c; color: white; border: 1px solid #311b92; font-weight: bold; margin-right: 15px;">RESTORE (TXT)</button>
-                <input type="file" id="restoreTxtFileInput" accept=".txt" style="display: none;">
+                <!-- Group 2: Backup & Restore -->
+                <div style="display: flex; gap: 6px; align-items: center; background: var(--card-bg); padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 6px;">
+                    <button id="btnBackupCsv" style="background-color: #8e24aa; color: white; border: 1px solid #6a1b9a; font-weight: bold; padding: 6px 12px; border-radius: 4px; cursor: pointer;">Backup (CSV)</button>
+                    <button id="btnBackupTxt" style="background-color: #8e24aa; color: white; border: 1px solid #6a1b9a; font-weight: bold; padding: 6px 12px; border-radius: 4px; cursor: pointer;">Backup (TXT)</button>
+                    <button id="btnRestoreTxt" style="background-color: #4a148c; color: white; border: 1px solid #311b92; font-weight: bold; padding: 6px 12px; border-radius: 4px; cursor: pointer;">RESTORE (TXT)</button>
+                    <input type="file" id="restoreTxtFileInput" accept=".txt" style="display: none;">
+                </div>
 
+                <!-- Group 3: Import & Create -->
+                <div style="display: flex; gap: 6px; align-items: center; background: var(--card-bg); padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 6px;">
+                    <button id="csvUploadBtn" style="padding: 6px 12px; border-radius: 4px; cursor: pointer;">Upload a .csv</button>
+                    <input type="file" id="csvFileInput" accept=".csv" style="display: none;">
 
-                <button id="csvUploadBtn">Upload a .csv</button>
-                <input type="file" id="csvFileInput" accept=".csv" style="display: none;">
+                    <button id="txtUploadBtn" style="padding: 6px 12px; border-radius: 4px; cursor: pointer;">Upload a .txt</button>
+                    <input type="file" id="txtFileInput" accept=".txt" style="display: none;">
 
-                <button id="txtUploadBtn">Upload a .txt</button>
-                <input type="file" id="txtFileInput" accept=".txt" style="display: none;">
-
-                <button id="clipboardUploadBtn">Add a single order from clipboard</button>
-                <button id="newBlankOrderBtn">New blank order</button>
+                    <button id="newBlankOrderBtn" style="padding: 6px 12px; border-radius: 4px; cursor: pointer;">New Blank Order</button>
+                </div>
             </div>
         </div>
 
@@ -206,6 +209,7 @@
                     <button id="btnApplySystemDate" style="background-color: #1976d2; color: white; border: 1px solid #1565c0; padding: 6px 12px; font-weight: bold; cursor: pointer; border-radius: 4px;">Apply Range</button>
                     <div style="border-left: 2px solid var(--border-color); height: 24px; margin: 0 5px;"></div>
                     <button id="btnToggleGetList" style="background-color: #8e24aa; color: white; border: 1px solid #6a1b9a; padding: 6px 12px; font-weight: bold; cursor: pointer; border-radius: 4px; margin-left: 5px;">Get a List</button>
+                    <button id="btnGetLabOrders" style="background-color: #0288d1; color: white; border: 1px solid #01579b; padding: 6px 12px; font-weight: bold; cursor: pointer; border-radius: 4px; margin-left: 5px;">Get Lab</button>
                     <button id="btnToggleSendToCC" style="background-color: #ffb300; color: #000; border: 1px solid #ff8f00; padding: 6px 12px; font-weight: bold; cursor: pointer; border-radius: 4px; margin-left: 5px;">Send to CC</button>
                 </div>
 
@@ -454,6 +458,23 @@
                 </button>
             </div>
         </div>
+
+        <!-- NEW: Ready to Ship Carried-In Devices Table -->
+        <div id="readyToShipSection" style="display: none; width: 100%; margin-top: 30px; border-top: 3px solid var(--border-color); padding-top: 20px;">
+            <h3 style="margin-top: 0; color: #2e7d32; display: flex; align-items: center; gap: 10px;">
+                📦 Ready to Ship Back to Customer (جاهزة للعودة)
+                <span id="readyToShipCount" style="background: #2e7d32; color: white; padding: 2px 10px; border-radius: 10px; font-size: 14px;">0</span>
+            </h3>
+            
+            <div class="table-container" style="max-height: 40vh; margin-bottom: 15px;">
+                <table id="readyToShipTable">
+                    <thead>
+                        <tr id="readyToShipHeaderRow"></tr>
+                    </thead>
+                    <tbody id="readyToShipBody"></tbody>
+                </table>
+            </div>
+        </div>
     
     </div>
 
@@ -651,6 +672,30 @@
                         <div class="checkbox-group">
                             <label><input type="checkbox" id="smartThingsCheck"> Smart Things Configured</label>
                             <label><input type="checkbox" id="hassCheck"> Hass Configured</label>
+                        </div>
+
+                        <!-- EXPANDABLE CARRIED-IN DEVICE SECTION -->
+                        <div id="carriedInAccordion" style="margin: 15px 0; border: 1px solid var(--border-color); border-radius: 4px; overflow: hidden;">
+                            <button id="toggleCarriedInBtn" type="button" style="width: 100%; background: rgba(25, 118, 210, 0.12); border: none; padding: 10px 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; font-weight: bold; color: var(--text-color);">
+                                <span style="color: #1976d2;">📦 Carried-in Device (<span id="carriedInHeaderStatus">None</span>)</span>
+                                <span id="carriedInArrow">▼</span>
+                            </button>
+                            <div id="carriedInContent" style="display: none; padding: 12px; background: var(--bg-color); font-size: 14px;">
+                                <div class="checkbox-group" style="display: flex; flex-direction: column; gap: 8px;">
+                                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                                        <input type="checkbox" id="chkCarriedIn">
+                                        <span>Carried In (in_lab تم السحب)</span>
+                                    </label>
+                                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                                        <input type="checkbox" id="chkReadyToShip">
+                                        <span>Ready to Ship (ready_to_ship جاهزة للعودة)</span>
+                                    </label>
+                                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                                        <input type="checkbox" id="chkDelivered">
+                                        <span>Delivered (delivered تم التوصيل)</span>
+                                    </label>
+                                </div>
+                            </div>
                         </div>
 
                         <h4>Financials & Notes</h4>
@@ -1081,6 +1126,110 @@
                 <div id="fleetPermsSavedMsg" style="display: none; color: #4caf50; font-weight: bold; margin-top: 10px; text-align: center;">Fleet Permissions Saved Successfully!</div>
             </div>
 
+            <!-- SECTION 6: Clean-up (Admin Only) -->
+            <div style="background: var(--card-bg); border: 1px solid #d32f2f; padding: 20px; border-radius: 8px;">
+                <h3 style="margin-top: 0; color: #d32f2f; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">🧹 Clean-up</h3>
+                <p style="font-size: 13px; opacity: 0.8; margin-bottom: 15px;">Select a date range to permanently delete uploaded media or historical system records within that period.</p>
+
+                <div style="display: flex; gap: 15px; flex-wrap: wrap; margin-bottom: 15px;">
+                    <div style="flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 5px;">
+                        <label for="cleanupStartDate" style="font-size: 13px; font-weight: bold;">Start Date:</label>
+                        <input type="date" id="cleanupStartDate" style="padding: 8px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); border-radius: 4px;">
+                    </div>
+                    <div style="flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 5px;">
+                        <label for="cleanupEndDate" style="font-size: 13px; font-weight: bold;">End Date:</label>
+                        <input type="date" id="cleanupEndDate" style="padding: 8px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); border-radius: 4px;">
+                    </div>
+                </div>
+
+                <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+                    <button id="btnOpenCleanupMedia" type="button" class="primary-btn" style="flex: 1; min-width: 180px; background: #d32f2f; border-color: #b71c1c;">🗑️ Delete Media</button>
+                    <button id="btnOpenCleanupData" type="button" class="primary-btn" style="flex: 1; min-width: 180px; background: #b71c1c; border-color: #7f0000;">🗄️ Clean-up Data</button>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- CLEAN-UP MEDIA MODAL -->
+        <div id="cleanupMediaModal" class="modal-overlay" style="display: none; z-index: 1200;">
+            <div class="modal-content" style="max-width: 440px;">
+                <div class="modal-header">
+                    <h3>🗑️ Delete Media by Date Range</h3>
+                    <button id="closeCleanupMediaModalBtn" class="close-btn">X</button>
+                </div>
+                <div class="modal-body">
+                    <p id="cleanupMediaRangeText" style="font-size: 13px; opacity: 0.85; margin-top: 0;"></p>
+                    <div style="display: flex; flex-direction: column; gap: 10px; background: rgba(0,0,0,0.05); padding: 12px; border-radius: 4px; border: 1px solid var(--border-color);">
+                        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                            <input type="checkbox" class="cleanup-media-type" value="image" checked style="width: 18px; height: 18px;">
+                            <span>📷 Images (.jpg, .jpeg, .png, .webp, .heic, .gif)</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                            <input type="checkbox" class="cleanup-media-type" value="video" checked style="width: 18px; height: 18px;">
+                            <span>📹 Videos (.mp4, .mov, .webm, .avi, .mkv)</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                            <input type="checkbox" class="cleanup-media-type" value="audio" checked style="width: 18px; height: 18px;">
+                            <span>🔊 Audio / Call Recordings (.mp3, .wav, .m4a, .ogg, .aac)</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                            <input type="checkbox" class="cleanup-media-type" value="other" checked style="width: 18px; height: 18px;">
+                            <span>📄 Other Files</span>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-footer" style="justify-content: space-between;">
+                    <button id="cancelCleanupMediaBtn" type="button" class="secondary-btn">Cancel</button>
+                    <button id="confirmCleanupMediaBtn" type="button" class="primary-btn" style="background: #d32f2f; border-color: #b71c1c;">Confirm Delete Media</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- CLEAN-UP DATA MODAL -->
+        <div id="cleanupDataModal" class="modal-overlay" style="display: none; z-index: 1200;">
+            <div class="modal-content" style="max-width: 500px;">
+                <div class="modal-header">
+                    <h3>🗄️ Clean-up System Data</h3>
+                    <button id="closeCleanupDataModalBtn" class="close-btn">X</button>
+                </div>
+                <div class="modal-body" style="max-height: 65vh; overflow-y: auto;">
+                    <p id="cleanupDataRangeText" style="font-size: 13px; opacity: 0.85; margin-top: 0;"></p>
+                    <div id="cleanupTablesList" style="display: flex; flex-direction: column; gap: 10px; background: rgba(0,0,0,0.05); padding: 12px; border-radius: 4px; border: 1px solid var(--border-color);">
+                        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                            <input type="checkbox" class="cleanup-table-check" value="repair_log" checked style="width: 18px; height: 18px;">
+                            <span><strong>repair_log</strong> (Technician &amp; Coordinator Action Logs — by <code>assign_date</code>)</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                            <input type="checkbox" class="cleanup-table-check" value="follow_up" checked style="width: 18px; height: 18px;">
+                            <span><strong>follow_up</strong> (Call Center Queue &amp; History — by <code>submitted_at</code> / <code>created_at</code>)</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                            <input type="checkbox" class="cleanup-table-check" value="drivers_log" checked style="width: 18px; height: 18px;">
+                            <span><strong>drivers_log</strong> (Driver Arrival/Leave &amp; Branch Logs — by <code>action_date</code>)</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                            <input type="checkbox" class="cleanup-table-check" value="fleet_pairing" checked style="width: 18px; height: 18px;">
+                            <span><strong>fleet_pairing</strong> (Route Schedule Pairings — by <code>date</code>)</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                            <input type="checkbox" class="cleanup-table-check" value="carried_in_devices" checked style="width: 18px; height: 18px;">
+                            <span><strong>carried_in_devices</strong> (Carried-In Lab Devices — by <code>carried_in_date</code>)</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                            <input type="checkbox" class="cleanup-table-check" value="inventory_log" checked style="width: 18px; height: 18px;">
+                            <span><strong>inventory_log</strong> (Warehouse Parts Transactions — by <code>created_at</code>)</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                            <input type="checkbox" class="cleanup-table-check" value="orders" checked style="width: 18px; height: 18px;">
+                            <span><strong>orders</strong> (Main Orders Table — by <code>date</code>)</span>
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-footer" style="justify-content: space-between;">
+                    <button id="cancelCleanupDataBtn" type="button" class="secondary-btn">Cancel</button>
+                    <button id="confirmCleanupDataBtn" type="button" class="primary-btn" style="background: #b71c1c; border-color: #7f0000;">Confirm Clean-up Data</button>
+                </div>
+            </div>
         </div>
     </div>
 

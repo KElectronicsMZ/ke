@@ -289,7 +289,7 @@ window.ALL_COLUMNS = [
     "part_1", "qty_1", "part_2", "qty_2", "part_3", "qty_3", "part_4", "qty_4", "part_5", "qty_5",
 //=========This code for "Append priority to ALL_COLUMNS"=========
     "call_details", "img1", "calls", "location_link", "vid1", "arrived_at", "left_at", "history", 
-    "assigned_tech", "service_type", "agree_coord", "complete_coord", "complete_tech", "visit_sequence", "priority"
+    "assigned_tech", "service_type", "agree_coord", "complete_coord", "complete_tech", "visit_sequence", "priority", "carried_in_status"
 ];
 
 // 2. THE TRANSLATOR (Strictly for External Samsung/IPAAS Export Files)
@@ -1444,7 +1444,7 @@ function renderTickets(tickets, viewMode = 'technician') {
 //=========This code for "Inject priorityBadgeHtml in Driver view card"=========
             // --- PHASE 2: UI RENDERING (DRIVER VS STANDARD) ---
             if (viewMode === 'driver' && typeof getDriverTicketHtml === 'function') {
-                card.innerHTML = returnBadgeHtml + priorityBadgeHtml + getDriverTicketHtml(ticket);
+                card.innerHTML = returnBadgeHtml + priorityBadgeHtml + getCarriedInBadgeHtml(ticket.carried_in_status, false) + getDriverTicketHtml(ticket);
                 card.insertAdjacentHTML('beforeend', `<div class="ticket-row"><span>${p1}</span><span>${p2}</span></div>`);
                 if (typeof bindDriverTicketEvents === 'function') bindDriverTicketEvents(card, ticket);
             } else {
@@ -1482,7 +1482,7 @@ function renderTickets(tickets, viewMode = 'technician') {
                 `;
                 //=========This code for "Removed stray comment from ticket card HTML template"=========
                 
-                card.innerHTML = returnBadgeHtml + priorityBadgeHtml + ticketBodyHtml;
+                card.innerHTML = returnBadgeHtml + priorityBadgeHtml + getCarriedInBadgeHtml(ticket.carried_in_status, false) + ticketBodyHtml;
                 card.querySelector('.details-btn').addEventListener('click', () => openDetailsModal(ticket, viewMode));
             }
             
@@ -1682,6 +1682,104 @@ function fetchAndRenderTicketHistory(soNumber) {
         });
 }
 
+// --- HELPER: NORMALIZE USERNAMES FOR DATABASE WRITES ---
+function normalizeDbUsername(name) {
+    return name ? String(name).trim().toLowerCase() : '';
+}
+
+let activeCarriedInRecord = null;
+
+function getCarriedInBadgeHtml(statusVal, isModal = false) {
+    if (!statusVal || String(statusVal).trim() === '') return '';
+    const s = String(statusVal).trim();
+    let bg = '#1976d2';
+    let icon = '📦';
+    if (s.startsWith('ready_to_ship')) {
+        bg = '#2e7d32';
+        icon = '🚚';
+    } else if (s.startsWith('delivered')) {
+        bg = '#455a64';
+        icon = '✅';
+    }
+    const marginStyle = isModal ? 'margin-bottom: 12px;' : 'margin: -5px -15px 10px -15px;';
+    return `<div style="background-color: ${bg}; color: white; text-align: center; font-weight: bold; padding: 5px 10px; border-radius: 4px; ${marginStyle} font-size: 13px;">${icon} ${s}</div>`;
+}
+
+window.openCustomerOrdersModal = async function() {
+    const t = currentlyViewedTicket;
+    if (!t) return;
+
+    const phones = [...new Set(
+        [t.phone, t.phone_2, t.phone_3]
+            .map(p => (p ? String(p).trim() : ''))
+            .filter(Boolean)
+    )];
+
+    if (phones.length === 0) {
+        alert("No phone numbers found for this customer.");
+        return;
+    }
+
+    if (!navigator.onLine) {
+        alert("You must be online to search all customer orders.");
+        return;
+    }
+
+    if (typeof showGlobalLoader === 'function') showGlobalLoader("Searching customer orders...");
+
+    const quoted = phones.map(p => `"${p.replace(/"/g, '')}"`).join(',');
+    const orFilter = `phone.in.(${quoted}),phone_2.in.(${quoted}),phone_3.in.(${quoted})`;
+
+    const { data, error } = await supabaseClient
+        .from('orders')
+        .select('*')
+        .or(orFilter);
+
+    if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
+
+    if (error) {
+        alert("Failed to fetch customer orders: " + error.message);
+        return;
+    }
+
+    const orders = data || [];
+    const modal = document.getElementById('metricDetailsModal');
+    const listContainer = document.getElementById('metricModalList');
+    document.getElementById('metricModalTitle').textContent = `Customer Orders: ${t.name || 'N/A'}`;
+    document.getElementById('metricModalSubtitle').textContent = `Phones: ${phones.join(' | ')} — ${orders.length} order(s) found`;
+    listContainer.innerHTML = '';
+
+    if (orders.length === 0) {
+        listContainer.innerHTML = '<p style="opacity: 0.7;">No orders found for these phone numbers.</p>';
+    } else {
+        orders.forEach((ord, idx) => {
+            const isCurrent = String(ord.so) === String(t.so);
+            const currentBadge = isCurrent
+                ? `<span style="background: #1976d2; color: white; font-size: 10px; padding: 2px 6px; border-radius: 4px; margin-left: 8px;">Current</span>`
+                : '';
+            const card = document.createElement('div');
+            card.className = 'metric-card';
+            card.innerHTML = `
+                <div class="metric-so-link" style="cursor: pointer; display: flex; align-items: center; justify-content: space-between;">
+                    <div><span style="color: #1976d2; font-weight: bold; margin-right: 5px;">#${idx + 1}</span> SO: ${ord.so} ${currentBadge}</div>
+                    <span style="font-size: 12px; opacity: 0.8;">${ord.status || 'N/A'}</span>
+                </div>
+                <div style="font-size: 12px; margin-top: 4px;">
+                    <strong>Date:</strong> ${ord.date || 'N/A'} | <strong>Model:</strong> ${ord.model || 'N/A'} | <strong>Tech:</strong> ${ord.assigned_tech || 'N/A'}
+                </div>
+            `;
+            card.querySelector('.metric-so-link').addEventListener('click', () => {
+                modal.style.display = 'none';
+                if (typeof openViewOnlyModal === 'function') openViewOnlyModal(ord);
+            });
+            listContainer.appendChild(card);
+        });
+    }
+
+    modal.style.zIndex = '1200';
+    modal.style.display = 'flex';
+};
+
 // --- PHASE 4: PESSIMISTIC LOCKING ENGINE ---
 const LOCK_TIMEOUT_MINUTES = 5;
 const LOCK_TIMEOUT_MS = LOCK_TIMEOUT_MINUTES * 60 * 1000;
@@ -1707,7 +1805,7 @@ async function checkAndAcquireLock(soNumber) {
         const nowTime = new Date().getTime();
         const timeDiff = nowTime - lockTime;
 
-        if (lockData.locked_by !== currentUser.username && timeDiff < LOCK_TIMEOUT_MS) {
+        if (lockData.locked_by.toLowerCase() !== normalizeDbUsername(currentUser.username) && timeDiff < LOCK_TIMEOUT_MS) {
             isLockedByOther = true;
             const lockDateObj = new Date(lockData.locked_at);
             const unlockDateObj = new Date(lockTime + LOCK_TIMEOUT_MS);
@@ -1728,7 +1826,7 @@ async function checkAndAcquireLock(soNumber) {
     if (!isLockedByOther) {
         // Acquire or extend the lock
         await supabaseClient.from('orders')
-            .update({ locked_by: currentUser.username, locked_at: new Date().toISOString() })
+            .update({ locked_by: normalizeDbUsername(currentUser.username), locked_at: new Date().toISOString() })
             .eq('so', soNumber);
     }
 
@@ -1740,7 +1838,7 @@ async function releaseTicketLock(soNumber) {
     await supabaseClient.from('orders')
         .update({ locked_by: null, locked_at: null })
         .eq('so', soNumber)
-        .eq('locked_by', currentUser.username); // Strict safety: only unlock if WE hold the lock
+        .eq('locked_by', normalizeDbUsername(currentUser.username)); // Strict safety: only unlock if WE hold the lock
 }
 // -------------------------------------------
 
@@ -1830,7 +1928,7 @@ async function openDetailsModal(ticket, viewMode = 'technician') {
     const userRoleStr = currentUser && currentUser.role ? currentUser.role.toLowerCase() : '';
     const canEditPriority = (userRoleStr.includes('admin') || userRoleStr.includes('manager') || userRoleStr.includes('coordinator')) && !lockStatus.isLocked;
 
-    document.getElementById('modalReadOnlyDetails').innerHTML = lockStatus.message + returnModalBanner + priorityModalBanner + `
+    document.getElementById('modalReadOnlyDetails').innerHTML = lockStatus.message + returnModalBanner + priorityModalBanner + getCarriedInBadgeHtml(ticket.carried_in_status, true) + `
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
             <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: bold; cursor: ${canEditPriority ? 'pointer' : 'not-allowed'}; color: ${isPriorityTicket ? '#fbc02d' : 'var(--text-color)'};">
                 <input type="checkbox" id="modalPriorityCheck" ${isPriorityTicket ? 'checked' : ''} ${canEditPriority ? '' : 'disabled'} style="width: 18px; height: 18px; cursor: ${canEditPriority ? 'pointer' : 'not-allowed'};">
@@ -1838,7 +1936,7 @@ async function openDetailsModal(ticket, viewMode = 'technician') {
             </label>
             <span style="color:#ffb300; font-weight: bold; font-size: 15px;">Days: ${ticket.days || 0}</span>
         </div>
-        <div class="ticket-row"><span><strong>Name:</strong> ${ticket.name || 'N/A'}</span> <span>${p1}</span></div>
+        <div class="ticket-row"><span><strong>Name:</strong> ${ticket.name || 'N/A'} <button type="button" onclick="window.openCustomerOrdersModal()" style="background: #1976d2; color: white; border: none; padding: 2px 8px; border-radius: 4px; font-size: 11px; cursor: pointer; margin-left: 6px; font-weight: bold;">🔍 All Orders</button></span> <span>${p1}</span></div>
         <div class="ticket-row"><span><strong>Date:</strong> ${ticket.date || 'N/A'}</span> <span>${p2}</span></div>
         ${p3 ? `<div class="ticket-row"><span><strong>Other phone:</strong></span><span>${p3}</span></div>` : ''}
         <div class="ticket-row" style="margin-top: 5px;"><strong>Address:</strong> ${ticket.address || 'N/A'}</div>
@@ -1936,6 +2034,9 @@ async function openDetailsModal(ticket, viewMode = 'technician') {
         commentInput.value = '';
         document.getElementById('smartThingsCheck').checked = false;
         document.getElementById('hassCheck').checked = false;
+
+        // --- CARRIED-IN DEVICE ACCORDION INIT ---
+        initCarriedInAccordion(ticket);
 
         // Reset hidden fields
         document.getElementById('techCommentGroup').style.display = 'flex'; // ALWAYS show comment field
@@ -2093,7 +2194,53 @@ confirmTechBtn.addEventListener('click', async () => {
 
     // --- REPAIR EVALUATION ENGINE ---
     const isRepaired = (mainReason === "Repair صيانة" || subReason === "Installation تركيب");
-    const resolvedEndTech = isRepaired ? currentUser.username : '';
+    const resolvedEndTech = isRepaired ? normalizeDbUsername(currentUser.username) : '';
+
+    // --- CARRIED-IN DEVICE STATE ---
+    const chkCarriedInVal = document.getElementById('chkCarriedIn')?.checked || false;
+    const chkReadyToShipVal = document.getElementById('chkReadyToShip')?.checked || false;
+    const chkDeliveredVal = document.getElementById('chkDelivered')?.checked || false;
+
+    let newLabStatus = '';
+    if (chkDeliveredVal) newLabStatus = 'delivered تم التوصيل';
+    else if (chkReadyToShipVal) newLabStatus = 'ready_to_ship جاهزة للعودة';
+    else if (chkCarriedInVal) newLabStatus = 'in_lab تم السحب';
+
+    const prevLabStatus = activeCarriedInRecord?.lab_status || activeTechTicket.carried_in_status || '';
+    const hasCarriedInChange = newLabStatus !== '' && (newLabStatus !== prevLabStatus || !activeCarriedInRecord);
+
+    if (hasCarriedInChange) {
+        finalComment = `[${newLabStatus}] ${finalComment}`;
+    }
+
+    const buildCarriedInPayload = (dateStr, timeStr) => {
+        if (!hasCarriedInChange) return null;
+        const normalizedUser = normalizeDbUsername(currentUser.username);
+        const payload = {
+            so: activeTechTicket.so,
+            customer_name: activeTechTicket.name || '',
+            phone: activeTechTicket.phone || '',
+            phone_2: activeTechTicket.phone_2 || '',
+            phone_3: activeTechTicket.phone_3 || '',
+            address: activeTechTicket.address || '',
+            model: activeTechTicket.model || '',
+            serial: activeTechTicket.serial || '',
+            carried_in_by: activeCarriedInRecord?.carried_in_by || normalizedUser,
+            carried_in_date: activeCarriedInRecord?.carried_in_date || dateStr,
+            carried_in_time: activeCarriedInRecord?.carried_in_time || timeStr,
+            in_lab: newLabStatus !== 'delivered تم التوصيل',
+            ready_to_ship: newLabStatus === 'ready_to_ship جاهزة للعودة',
+            delivered: newLabStatus === 'delivered تم التوصيل',
+            lab_status: newLabStatus,
+            updated_at: new Date().toISOString()
+        };
+        if (newLabStatus === 'delivered تم التوصيل') {
+            payload.returned_by = normalizedUser;
+            payload.returned_date = dateStr;
+            payload.returned_time = timeStr;
+        }
+        return payload;
+    };
 
     // Replace the anchored lines with:
     // Override the collected_reason with the compounded string for database mapping
@@ -2134,7 +2281,7 @@ confirmTechBtn.addEventListener('click', async () => {
         const uploadedItem = currentSessionUploads.find(u => u.rowId === rowId);
         
         if (uploadedItem) {
-            const payload = { url: uploadedItem.url, label: label, uploader: currentUser.username };
+            const payload = { url: uploadedItem.url, label: label, uploader: normalizeDbUsername(currentUser.username) };
             if (type === 'image') newImagePayloads.push(payload);
             else if (type === 'video') newVideoPayloads.push(payload);
             else if (type === 'call') newCallPayloads.push(payload);
@@ -2181,7 +2328,7 @@ confirmTechBtn.addEventListener('click', async () => {
         const textData = {
             so: activeTechTicket.so,
             status: 'back_office',
-            assigned_by: currentUser.username,
+            assigned_by: normalizeDbUsername(currentUser.username),
             end_tech: resolvedEndTech, // <-- INJECTED REPAIR FLAG
             assign_date: `${dd}-${mm}-${yyyy}`,
             assign_time: `${hh}:${min}`,
@@ -2192,6 +2339,7 @@ confirmTechBtn.addEventListener('click', async () => {
             collected_reason: reasonForDb || '',
             comment: finalComment,
             scheduled_date: formattedScheduledDate, // NEW: Offline Vault Payload
+            carried_in_payload: buildCarriedInPayload(`${dd}-${mm}-${yyyy}`, `${hh}:${min}`),
             priority: Boolean(activeTechTicket.priority),
             // Preserve legacy media state for the sync engine JSON compiler
             img1: activeTechTicket.img1,
@@ -2275,7 +2423,7 @@ confirmTechBtn.addEventListener('click', async () => {
     const logPayload = {
         so: activeTechTicket.so,
         status: 'back_office',
-        assigned_by: currentUser.username,
+        assigned_by: normalizeDbUsername(currentUser.username),
         end_tech: resolvedEndTech, // <-- INJECTED REPAIR FLAG
         assign_date: `${dd}-${mm}-${yyyy}`,
         assign_time: `${hh}:${min}`,
@@ -2318,7 +2466,8 @@ confirmTechBtn.addEventListener('click', async () => {
             left_at: activeTechTicket.left_at,
             // --- NEW: Wipe visit sequence upon taking action ---
             visit_sequence: null,
-            scheduled_date: formattedScheduledDate // NEW: orders Payload
+            scheduled_date: formattedScheduledDate, // NEW: orders Payload
+            ...(hasCarriedInChange ? { carried_in_status: newLabStatus } : {})
             // ---------------------------------------------------
         })
         .eq('so', activeTechTicket.so);
@@ -2327,6 +2476,16 @@ confirmTechBtn.addEventListener('click', async () => {
         alert("Sync Failed (Orders): " + orderErr.message);
         validateTechForm(); 
         return;
+    }
+
+    const carriedInPayload = buildCarriedInPayload(`${dd}-${mm}-${yyyy}`, `${hh}:${min}`);
+    if (carriedInPayload) {
+        const { error: carriedErr } = await supabaseClient
+            .from('carried_in_devices')
+            .upsert(carriedInPayload, { onConflict: 'so' });
+        if (carriedErr) {
+            alert("Ticket saved, but failed to update carried_in_devices: " + carriedErr.message);
+        }
     }
 
     alert("Ticket Successfully Submitted with Media!");
@@ -2387,7 +2546,9 @@ coordStatusSelect.addEventListener('change', async (e) => {
                 .or('role.ilike.%technician%,role.ilike.%supervisor%');
             
             if (data && !error) {
-                availableTechnicians = data.map(d => d.username);
+                availableTechnicians = data
+                    .map(d => d.username)
+                    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
             }
         }
         
@@ -2411,6 +2572,13 @@ document.getElementById('coordCommentInput').addEventListener('input', validateC
 confirmCoordBtn.addEventListener('click', async () => {
     if (!activeTechTicket || !coordStatusSelect.value) return;
 
+    const currentCarriedStatus = activeTechTicket.carried_in_status || '';
+    if (coordStatusSelect.value === 'Complete' && (currentCarriedStatus.startsWith('in_lab') || currentCarriedStatus.startsWith('ready_to_ship'))) {
+        if (!confirm(`⚠️ This device is still marked as "${currentCarriedStatus}" and has NOT been marked Delivered (تم التوصيل). Are you sure you want to mark it Complete?`)) {
+            return;
+        }
+    }
+
     // Lock button to prevent double-clicks
     confirmCoordBtn.disabled = true;
     confirmCoordBtn.textContent = 'Processing...';
@@ -2432,26 +2600,26 @@ confirmCoordBtn.addEventListener('click', async () => {
     // --- NEW: RE-ASSIGN ROUTING LOGIC ---
     // Calculate the final status and assigned tech before saving to the database
     let finalOrderStatus = newStatus;
-    let finalAssignedTech = activeTechTicket.assigned_tech || ''; // Keep existing unless changed
+    let finalAssignedTech = normalizeDbUsername(activeTechTicket.assigned_tech); // Keep existing unless changed
 
     if (newStatus === 'Re-Assign') {
         finalOrderStatus = 'Technician'; // Push it live to the technician's phone
-        finalAssignedTech = selectedTech; // Assign the selected user
+        finalAssignedTech = normalizeDbUsername(selectedTech); // Assign the selected user
     } else if (newStatus === 'Complete' || newStatus === 'Cancel') {
         finalAssignedTech = ''; // Wipe the technician clean for completed/cancelled tickets
     }
 
     // 1. Log the action in repair_log
-    const previousTech = activeTechTicket.assigned_tech || ''; // Capture before wiping
+    const previousTech = normalizeDbUsername(activeTechTicket.assigned_tech); // Capture before wiping
     
     const logPayload = {
         so: activeTechTicket.so,
         status: finalOrderStatus, 
-        assigned_by: currentUser.username, 
+        assigned_by: normalizeDbUsername(currentUser.username), 
         assigned_tech: finalAssignedTech,
         end_tech: newStatus === 'Complete' ? previousTech : '',
 //=========This code for "Add priority to coordinator repair_log payload"=========
-        complete_coord: newStatus === 'Complete' ? currentUser.username : '',
+        complete_coord: newStatus === 'Complete' ? normalizeDbUsername(currentUser.username) : '',
         comment: coordComment, // <-- Push the Back Office comment to the history log!
         assign_date: `${dd}-${mm}-${yyyy}`,
         assign_time: `${hh}:${min}`,
@@ -2482,7 +2650,7 @@ confirmCoordBtn.addEventListener('click', async () => {
 
     if (newStatus === 'Complete') {
         orderUpdatePayload.complete_tech = previousTech;
-        orderUpdatePayload.complete_coord = currentUser.username;
+        orderUpdatePayload.complete_coord = normalizeDbUsername(currentUser.username);
     }
 
     const { error: orderErr } = await supabaseClient
@@ -2731,7 +2899,7 @@ offlineSyncBanner.addEventListener('click', async () => {
                 // fileData contains { file: File, label: string, type: string }
                 const url = await uploadMediaToSupabase(fileData.file, bundle.so, key);
                 if (url) {
-                    const payload = { url: url, label: fileData.label, uploader: bundle.textData.assigned_by };
+                    const payload = { url: url, label: fileData.label, uploader: normalizeDbUsername(bundle.textData.assigned_by) };
                     if (fileData.type === 'image') newImagePayloads.push(payload);
                     else if (fileData.type === 'video') newVideoPayloads.push(payload);
                     else if (fileData.type === 'call') newCallPayloads.push(payload);
@@ -2758,6 +2926,8 @@ offlineSyncBanner.addEventListener('click', async () => {
             // C. Attach the compiled JSON payloads to the text data
             const finalLogPayload = {
                 ...bundle.textData,
+                assigned_by: normalizeDbUsername(bundle.textData.assigned_by),
+                end_tech: normalizeDbUsername(bundle.textData.end_tech),
                 img1: finalImg1Str, 
                 calls: finalCallsStr, 
                 location_link: bundle.textData.location_link,
@@ -2766,6 +2936,8 @@ offlineSyncBanner.addEventListener('click', async () => {
                 left_at: bundle.textData.left_at
             };
             delete finalLogPayload.pbx_phone_slots; // Local UI metadata is not a repair_log column.
+            const offlineCarriedInPayload = finalLogPayload.carried_in_payload || null;
+            delete finalLogPayload.carried_in_payload; // Not a repair_log column.
 
             // D. Push the combined data to the repair_log table
             const { error: logErr } = await supabaseClient.from('repair_log').insert(finalLogPayload);
@@ -2779,19 +2951,25 @@ offlineSyncBanner.addEventListener('click', async () => {
             const { error: orderErr } = await supabaseClient.from('orders')
                 .update({ 
                     status: 'back_office',
-                    complete_tech: bundle.textData.end_tech, // <-- Fix: Inject complete_tech
+                    complete_tech: normalizeDbUsername(bundle.textData.end_tech), // <-- Fix: Inject complete_tech
                     img1: finalImg1Str, 
                     calls: finalCallsStr, 
                     location_link: bundle.textData.location_link,
                     vid1: finalVid1Str, 
                     arrived_at: bundle.textData.arrived_at, 
                     left_at: bundle.textData.left_at,
-                    visit_sequence: null // Ensure sequence resets on action
+                    visit_sequence: null, // Ensure sequence resets on action
+                    ...(offlineCarriedInPayload ? { carried_in_status: offlineCarriedInPayload.lab_status } : {})
                 })
                 .eq('so', bundle.so);
 
             // E. SUCCESS! Remove this ticket from the offline vault to free up phone storage
             if (!orderErr) {
+                if (offlineCarriedInPayload) {
+                    await supabaseClient
+                        .from('carried_in_devices')
+                        .upsert(offlineCarriedInPayload, { onConflict: 'so' });
+                }
                 const deleteTx = localDB.transaction('outbox', 'readwrite');
                 deleteTx.objectStore('outbox').delete(bundle.so);
             }
@@ -2812,6 +2990,7 @@ offlineSyncBanner.addEventListener('click', async () => {
 
 
 // --- WIPE ALL MEDIA BUTTON LOGIC ---
+/* Removed Wipe All Media and Download All Media handlers
 document.getElementById('btnWipeMedia').addEventListener('click', async () => {
     // 1. Strict confirmation to prevent accidents
     if (!confirm("⚠️ WARNING: This will permanently delete ALL media (images and videos) from the database bucket. This cannot be undone. Proceed?")) {
@@ -2950,6 +3129,7 @@ document.getElementById('btnDownloadMedia').addEventListener('click', async () =
 
 
 
+*/
 // --- COLUMN RESIZING ENGINE ---
 function applyResizableColumns(tableId, storageKey) {
     const table = document.getElementById(tableId);
@@ -3403,7 +3583,7 @@ async function openViewOnlyModal(ticket) {
     const userRoleStr = currentUser && currentUser.role ? currentUser.role.toLowerCase() : '';
     const canEditPriority = (userRoleStr.includes('admin') || userRoleStr.includes('manager') || userRoleStr.includes('coordinator')) && !lockStatus.isLocked;
 
-    document.getElementById('modalReadOnlyDetails').innerHTML = lockStatus.message + returnViewBanner + priorityViewBanner + `
+    document.getElementById('modalReadOnlyDetails').innerHTML = lockStatus.message + returnViewBanner + priorityViewBanner + getCarriedInBadgeHtml(ticket.carried_in_status, true) + `
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
             <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: bold; cursor: ${canEditPriority ? 'pointer' : 'not-allowed'}; color: ${isPriorityTicket ? '#fbc02d' : 'var(--text-color)'};">
                 <input type="checkbox" id="modalPriorityCheck" ${isPriorityTicket ? 'checked' : ''} ${canEditPriority ? '' : 'disabled'} style="width: 18px; height: 18px; cursor: ${canEditPriority ? 'pointer' : 'not-allowed'};">
@@ -3411,7 +3591,7 @@ async function openViewOnlyModal(ticket) {
             </label>
             <span style="color:#ffb300; font-weight: bold; font-size: 15px;">Days: ${ticket.days || 0}</span>
         </div>
-        <div class="ticket-row"><span><strong>Name:</strong> ${ticket.name || 'N/A'}</span> <span>${p1}</span></div>
+        <div class="ticket-row"><span><strong>Name:</strong> ${ticket.name || 'N/A'} <button type="button" onclick="window.openCustomerOrdersModal()" style="background: #1976d2; color: white; border: none; padding: 2px 8px; border-radius: 4px; font-size: 11px; cursor: pointer; margin-left: 6px; font-weight: bold;">🔍 All Orders</button></span> <span>${p1}</span></div>
         <div class="ticket-row"><span><strong>Date:</strong> ${ticket.date || 'N/A'}</span> <span>${p2}</span></div>
         ${p3 ? `<div class="ticket-row"><span><strong>Other phone:</strong></span><span>${p3}</span></div>` : ''}
         <div class="ticket-row" style="margin-top: 5px;"><strong>Address:</strong> ${ticket.address || 'N/A'}</div>
@@ -3853,6 +4033,85 @@ async function fetchAndRenderFollowUpHistory(soNumber) {
         `;
         contentBox.appendChild(card);
     });
+}
+
+// --- CARRIED-IN DEVICE ACCORDION ENGINE ---
+document.getElementById('toggleCarriedInBtn')?.addEventListener('click', () => {
+    const content = document.getElementById('carriedInContent');
+    const arrow = document.getElementById('carriedInArrow');
+    if (!content || !arrow) return;
+    if (content.style.display === 'none') {
+        content.style.display = 'block';
+        arrow.textContent = '▲';
+    } else {
+        content.style.display = 'none';
+        arrow.textContent = '▼';
+    }
+});
+
+async function initCarriedInAccordion(ticket) {
+    const content = document.getElementById('carriedInContent');
+    const arrow = document.getElementById('carriedInArrow');
+    const statusLabel = document.getElementById('carriedInHeaderStatus');
+    const chkCarriedIn = document.getElementById('chkCarriedIn');
+    const chkReadyToShip = document.getElementById('chkReadyToShip');
+    const chkDelivered = document.getElementById('chkDelivered');
+
+    if (!chkCarriedIn || !chkReadyToShip || !chkDelivered) return;
+
+    // Reset collapsed state
+    if (content) content.style.display = 'none';
+    if (arrow) arrow.textContent = '▼';
+    activeCarriedInRecord = null;
+
+    let deviceRow = null;
+    if (navigator.onLine) {
+        const { data, error } = await supabaseClient
+            .from('carried_in_devices')
+            .select('*')
+            .eq('so', ticket.so)
+            .maybeSingle();
+        if (!error && data) {
+            deviceRow = data;
+            activeCarriedInRecord = data;
+        }
+    }
+
+    const currentStatus = deviceRow?.lab_status || ticket.carried_in_status || '';
+    if (statusLabel) statusLabel.textContent = currentStatus || 'None';
+
+    const dbCarriedIn = Boolean(deviceRow?.in_lab || deviceRow?.ready_to_ship || deviceRow?.delivered || currentStatus !== '');
+    const dbReadyToShip = Boolean(deviceRow?.ready_to_ship || deviceRow?.delivered || currentStatus.startsWith('ready_to_ship') || currentStatus.startsWith('delivered'));
+    const dbDelivered = Boolean(deviceRow?.delivered || currentStatus.startsWith('delivered'));
+
+    chkCarriedIn.checked = dbCarriedIn;
+    chkReadyToShip.checked = dbReadyToShip;
+    chkDelivered.checked = dbDelivered;
+
+    // Lock already-completed DB stages; enable progressive next stages
+    const syncCheckboxStates = () => {
+        chkCarriedIn.disabled = dbCarriedIn;
+        chkReadyToShip.disabled = dbReadyToShip || !chkCarriedIn.checked;
+        if (!chkCarriedIn.checked) chkReadyToShip.checked = false;
+
+        chkDelivered.disabled = dbDelivered || !chkReadyToShip.checked;
+        if (!chkReadyToShip.checked) chkDelivered.checked = false;
+    };
+
+    chkCarriedIn.onchange = () => syncCheckboxStates();
+    chkReadyToShip.onchange = () => {
+        if (chkReadyToShip.checked) chkCarriedIn.checked = true;
+        syncCheckboxStates();
+    };
+    chkDelivered.onchange = () => {
+        if (chkDelivered.checked) {
+            chkCarriedIn.checked = true;
+            chkReadyToShip.checked = true;
+        }
+        syncCheckboxStates();
+    };
+
+    syncCheckboxStates();
 }
 
 // Attach the toggle button listener once globally

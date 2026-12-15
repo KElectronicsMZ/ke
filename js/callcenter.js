@@ -462,7 +462,7 @@
                 const fileName = `${fuData.so}_${Date.now()}.${fileExt}`;
                 
                 // Pointing to your specific folder route
-                const urlPath = `call_center_recordings/${fileName}`;
+                const urlPath = `${getMediaUploadDate()}/call_center_recordings/${fileName}`;
                 
                 const { data: uploadData, error: uploadErr } = await supabaseClient.storage
                     .from('repair_media')

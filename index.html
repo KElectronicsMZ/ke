@@ -132,6 +132,10 @@
 
         <!-- HUB SEARCH BAR -->
         <div id="hubSearchContainer" style="display: flex; gap: 10px; margin-bottom: 25px; align-items: center; justify-content: center; width: 100%; max-width: 600px;">
+            <select id="hubSearchType" style="padding: 12px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); border-radius: 4px; font-size: 16px; cursor: pointer;">
+                <option value="so">SO Number</option>
+                <option value="phone">Phone Number</option>
+            </select>
             <input type="text" id="hubSearchSoInput" placeholder="Enter SO Number..." style="padding: 12px; flex-grow: 1; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); border-radius: 4px; font-size: 16px;">
             <button id="btnHubSearchOrder" style="background-color: #1976d2; color: white; border: 1px solid #1565c0; padding: 12px 20px; font-weight: bold; cursor: pointer; border-radius: 4px; font-size: 16px;">Search Order</button>
         </div>
@@ -215,6 +219,10 @@
 
                 <!-- Right Side: Action Buttons -->
                 <div id="permanentOrderActions" style="display: flex; gap: 10px; align-items: center; background: var(--card-bg); padding: 10px; border: 1px solid var(--border-color); border-radius: 4px;">
+                    <select id="systemSearchType" style="padding: 6px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); border-radius: 4px; cursor: pointer;">
+                        <option value="so">SO Number</option>
+                        <option value="phone">Phone Number</option>
+                    </select>
                     <input type="text" id="systemSearchSoInput" placeholder="Enter SO Number..." style="padding: 6px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); width: 150px;">
                     <button id="btnSearchOrder" style="background-color: #1976d2; color: white; border: 1px solid #1565c0; padding: 6px 12px; font-weight: bold; cursor: pointer; border-radius: 4px;">Search Order</button>
                     

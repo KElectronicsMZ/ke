@@ -1,3 +1,58 @@
+// Export dates follow Cairo upload days; legacy filenames are a fallback only.
+function getRepairMediaUploadDay(file) {
+    const folderDay = file.name.match(/^(\d{4}-\d{2}-\d{2})\//);
+    if (folderDay) return folderDay[1];
+    const timestamp = file.created_at || file.updated_at;
+    if (timestamp && !Number.isNaN(Date.parse(timestamp))) return getMediaUploadDate(new Date(timestamp));
+    const legacyDay = file.name.match(/_(\d{2})-(\d{2})-(\d{4})_\d{2}-\d{2}\.[^.]+$/);
+    return legacyDay ? legacyDay[3] + '-' + legacyDay[2] + '-' + legacyDay[1] : null;
+}
+
+// Storage helpers support both legacy root objects and daily folders.
+function getMediaUploadDate(now = new Date()) {
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+    const value = type => parts.find(p => p.type === type).value;
+    return value('year') + '-' + value('month') + '-' + value('day');
+}
+function getRepairMediaPath(url) {
+    const parsed = new URL(url);
+    const marker = '/storage/v1/object/public/repair_media/';
+    if (parsed.origin !== SUPABASE_URL || !parsed.pathname.startsWith(marker)) throw new Error('Unexpected media URL');
+    return decodeURIComponent(parsed.pathname.slice(marker.length));
+}
+function parseMediaPayload(payload, label = 'Media') {
+    if (!payload) return [];
+    if (Array.isArray(payload)) return payload;
+    if (typeof payload === 'object') return [payload];
+    const text = payload.trim();
+    if (!text) return [];
+    if (text.startsWith('[') || text.startsWith('{')) return parseMediaPayload(JSON.parse(text), label);
+    return [{ url: text, label: 'Legacy ' + label, uploader: 'System' }];
+}
+async function listAllRepairMedia() {
+    const files = [], pending = [''];
+    try {
+        while (pending.length) {
+            const prefix = pending.pop();
+            let offset = 0;
+            while (true) {
+                const { data, error } = await supabaseClient.storage.from('repair_media').list(prefix, { limit: 100, offset, sortBy: { column: 'name', order: 'asc' } });
+                if (error) throw error;
+                if (!data || !data.length) break;
+                for (const entry of data) {
+                    const path = prefix ? prefix + '/' + entry.name : entry.name;
+                    if (entry.name === '.emptyFolderPlaceholder') continue;
+                    if (entry.id == null && entry.metadata == null) pending.push(path);
+                    else files.push({ ...entry, name: path });
+                }
+                offset += data.length;
+                // Continue until empty: the server may cap pages below the requested limit.
+            }
+        }
+        return { data: [...new Map(files.map(file => [file.name, file])).values()], error: null };
+    } catch (error) { return { data: null, error }; }
+}
+
 // --- 1. SUPABASE CONNECTION CONFIGURATION ---
 window.pbx_launch_day = false;
 
@@ -837,7 +892,29 @@ document.getElementById('techHubBtn').addEventListener('click', () => {
 
 
 // ---HUB SEARCH ORDER LOGIC ---
+document.getElementById('hubSearchType')?.addEventListener('change', (e) => {
+    const inp = document.getElementById('hubSearchSoInput');
+    if (inp) {
+        inp.placeholder = e.target.value === 'phone' ? 'Enter Phone (+2... or 0...)' : 'Enter SO Number...';
+    }
+});
+
 document.getElementById('btnHubSearchOrder').addEventListener('click', async () => {
+    const searchType = document.getElementById('hubSearchType')?.value || 'so';
+    const rawSearch = document.getElementById('hubSearchSoInput').value.trim();
+    if (searchType === 'phone') {
+        if (!rawSearch) {
+            alert("Please enter a phone number to search.");
+            return;
+        }
+        const cleanPhone = rawSearch.replace(/\s+/g, '');
+        if (!cleanPhone.startsWith('+2') && !cleanPhone.startsWith('0')) {
+            alert("Phone number must start with +2 or 0.");
+            return;
+        }
+        await window.searchOrdersByPhone([rawSearch]);
+        return;
+    }
     const searchInput = document.getElementById('hubSearchSoInput').value.trim();
     if (!searchInput) {
         alert("Please enter an SO number to search.");
@@ -1519,11 +1596,10 @@ function renderDynamicMediaLinks(imgPayload, vidPayload, callPayload) {
     container.innerHTML = ''; // Clear previous ticket's media
 
     const processPayload = (payload, baseLabel) => {
-        if (!payload || payload.trim() === '') return;
+        if (!payload) return;
         try {
             // Backward compatibility: If it's a raw URL from the old system, wrap it in our new format
-            const isJson = payload.trim().startsWith('[');
-            const mediaArray = isJson ? JSON.parse(payload) : [{ url: payload, label: `Legacy ${baseLabel}`, uploader: 'System' }];
+            const mediaArray = parseMediaPayload(payload, baseLabel);
 
                 mediaArray.forEach((media) => {
                     const el = document.createElement('span');
@@ -1705,23 +1781,36 @@ function getCarriedInBadgeHtml(statusVal, isModal = false) {
     return `<div style="background-color: ${bg}; color: white; text-align: center; font-weight: bold; padding: 5px 10px; border-radius: 4px; ${marginStyle} font-size: 13px;">${icon} ${s}</div>`;
 }
 
-window.openCustomerOrdersModal = async function() {
-    const t = currentlyViewedTicket;
-    if (!t) return;
+window.expandPhoneVariants = function(rawPhones) {
+    const variants = new Set();
+    (rawPhones || []).forEach(p => {
+        if (!p) return;
+        const trimmed = String(p).trim();
+        if (!trimmed) return;
+        variants.add(trimmed);
+        const noSpace = trimmed.replace(/\s+/g, '');
+        if (!noSpace) return;
+        variants.add(noSpace);
+        if (noSpace.startsWith('+20')) {
+            variants.add(noSpace.slice(2)); // 010...
+        } else if (noSpace.startsWith('+2')) {
+            variants.add(noSpace.slice(2)); // 0...
+        } else if (noSpace.startsWith('0')) {
+            variants.add('+2' + noSpace);  // +2010...
+        }
+    });
+    return Array.from(variants);
+};
 
-    const phones = [...new Set(
-        [t.phone, t.phone_2, t.phone_3]
-            .map(p => (p ? String(p).trim() : ''))
-            .filter(Boolean)
-    )];
-
+window.searchOrdersByPhone = async function(rawPhones, options = {}) {
+    const phones = window.expandPhoneVariants(rawPhones);
     if (phones.length === 0) {
-        alert("No phone numbers found for this customer.");
+        alert("No phone numbers provided.");
         return;
     }
 
     if (!navigator.onLine) {
-        alert("You must be online to search all customer orders.");
+        alert("You must be online to search orders by phone.");
         return;
     }
 
@@ -1745,15 +1834,16 @@ window.openCustomerOrdersModal = async function() {
     const orders = data || [];
     const modal = document.getElementById('metricDetailsModal');
     const listContainer = document.getElementById('metricModalList');
-    document.getElementById('metricModalTitle').textContent = `Customer Orders: ${t.name || 'N/A'}`;
-    document.getElementById('metricModalSubtitle').textContent = `Phones: ${phones.join(' | ')} — ${orders.length} order(s) found`;
+    const displayPhones = [...new Set((rawPhones || []).map(p => String(p || '').trim()).filter(Boolean))];
+    document.getElementById('metricModalTitle').textContent = options.title || `Orders for Phone: ${displayPhones.join(' | ')}`;
+    document.getElementById('metricModalSubtitle').textContent = `Phones: ${displayPhones.join(' | ')} — ${orders.length} order(s) found`;
     listContainer.innerHTML = '';
 
     if (orders.length === 0) {
         listContainer.innerHTML = '<p style="opacity: 0.7;">No orders found for these phone numbers.</p>';
     } else {
         orders.forEach((ord, idx) => {
-            const isCurrent = String(ord.so) === String(t.so);
+            const isCurrent = options.currentSo && String(ord.so) === String(options.currentSo);
             const currentBadge = isCurrent
                 ? `<span style="background: #1976d2; color: white; font-size: 10px; padding: 2px 6px; border-radius: 4px; margin-left: 8px;">Current</span>`
                 : '';
@@ -1765,7 +1855,7 @@ window.openCustomerOrdersModal = async function() {
                     <span style="font-size: 12px; opacity: 0.8;">${ord.status || 'N/A'}</span>
                 </div>
                 <div style="font-size: 12px; margin-top: 4px;">
-                    <strong>Date:</strong> ${ord.date || 'N/A'} | <strong>Model:</strong> ${ord.model || 'N/A'} | <strong>Tech:</strong> ${ord.assigned_tech || 'N/A'}
+                    <strong>Name:</strong> ${ord.name || 'N/A'} | <strong>Date:</strong> ${ord.date || 'N/A'} | <strong>Model:</strong> ${ord.model || 'N/A'} | <strong>Tech:</strong> ${ord.assigned_tech || 'N/A'}
                 </div>
             `;
             card.querySelector('.metric-so-link').addEventListener('click', () => {
@@ -1778,6 +1868,25 @@ window.openCustomerOrdersModal = async function() {
 
     modal.style.zIndex = '1200';
     modal.style.display = 'flex';
+};
+
+window.openCustomerOrdersModal = async function() {
+    const t = currentlyViewedTicket;
+    if (!t) return;
+
+    const rawPhones = [t.phone, t.phone_2, t.phone_3]
+        .map(p => (p ? String(p).trim() : ''))
+        .filter(Boolean);
+
+    if (rawPhones.length === 0) {
+        alert("No phone numbers found for this customer.");
+        return;
+    }
+
+    await window.searchOrdersByPhone(rawPhones, {
+        title: `Customer Orders: ${t.name || 'N/A'}`,
+        currentSo: t.so
+    });
 };
 
 // --- PHASE 4: PESSIMISTIC LOCKING ENGINE ---
@@ -1843,6 +1952,12 @@ async function releaseTicketLock(soNumber) {
 // -------------------------------------------
 
 async function openDetailsModal(ticket, viewMode = 'technician') {
+    if (navigator.onLine) {
+        const { data, error } = await supabaseClient.from('orders').select('*').eq('so', ticket.so).single();
+        if (error) { alert('Could not refresh order: ' + error.message); return; }
+        ticket = sanitizeKEPhoneCache(data);
+    }
+
     currentlyViewedTicket = ticket;
     activeTechTicket = ticket;
     
@@ -2396,13 +2511,7 @@ confirmTechBtn.addEventListener('click', async () => {
 
 
     // --- 4. JSON METADATA CONCATENATION ---
-    const parseLegacyMedia = (mediaString, baseLabel) => {
-        if (!mediaString || mediaString.trim() === '') return [];
-        if (mediaString.trim().startsWith('[')) {
-            try { return JSON.parse(mediaString); } catch(e) { return []; }
-        }
-        return [{ url: mediaString, label: `Legacy ${baseLabel}`, uploader: 'System' }];
-    };
+    const parseLegacyMedia = parseMediaPayload;
 
     const finalImageArray = [...parseLegacyMedia(activeTechTicket.img1, 'Image'), ...newImagePayloads];
     const finalVideoArray = [...parseLegacyMedia(activeTechTicket.vid1, 'Video'), ...newVideoPayloads];
@@ -2738,7 +2847,7 @@ async function uploadMediaToSupabase(fileObject, soNumber, fileTypeLabel, retrie
     const formattedTime = `${hh}-${min}`;
 
     // 3. Create the requested file name (USING finalFile instead of fileObject!)
-    const uniqueFileName = `${soNumber}_${fileTypeLabel}_${formattedDate}_${formattedTime}.${fileExtension}`;
+    const uniqueFileName = `${getMediaUploadDate(now)}/${soNumber}_${fileTypeLabel}_${formattedDate}_${formattedTime}.${fileExtension}`;
     
 
 
@@ -2907,13 +3016,7 @@ offlineSyncBanner.addEventListener('click', async () => {
             }
 
             // B. JSON Compilation
-            const parseLegacyMedia = (mediaString, baseLabel) => {
-                if (!mediaString || mediaString.trim() === '') return [];
-                if (mediaString.trim().startsWith('[')) {
-                    try { return JSON.parse(mediaString); } catch(e) { return []; }
-                }
-                return [{ url: mediaString, label: `Legacy ${baseLabel}`, uploader: 'System' }];
-            };
+            const parseLegacyMedia = parseMediaPayload;
 
             const finalImageArray = [...parseLegacyMedia(bundle.textData.img1, 'Image'), ...newImagePayloads];
             const finalVideoArray = [...parseLegacyMedia(bundle.textData.vid1, 'Video'), ...newVideoPayloads];
@@ -3506,6 +3609,12 @@ document.getElementById('modalCopyBtn').addEventListener('click', () => {
 });
 
 async function openViewOnlyModal(ticket) {
+    if (navigator.onLine) {
+        const { data, error } = await supabaseClient.from('orders').select('*').eq('so', ticket.so).single();
+        if (error) { alert('Could not refresh order: ' + error.message); return; }
+        ticket = sanitizeKEPhoneCache(data);
+    }
+
     currentlyViewedTicket = ticket;
     
     // --- PHASE 4: CHECK LOCK ---
@@ -3691,30 +3800,14 @@ document.getElementById('modalDownloadMediaBtn').addEventListener('click', async
     const progressBar = document.getElementById('modalZipProgressBar');
     const percentText = document.getElementById('modalZipPercentText');
 
-    // 3. Fetch all files from the bucket
-    const { data: files, error: listError } = await supabaseClient
-        .storage
-        .from('repair_media')
-        .list('', { limit: 5000 });
-
-    if (listError || !files || files.length === 0) {
-        hideGlobalLoader();
-        alert(listError ? "Error finding files: " + listError.message : "No media found in the database bucket.");
-        return;
+    // Resolve exact stored paths from this order, independent of filename format.
+    let ticketFiles;
+    try {
+        const entries = ['img1', 'vid1', 'calls'].flatMap(key => parseMediaPayload(currentlyViewedTicket[key]));
+        ticketFiles = [...new Set(entries.filter(item => item.url).map(item => getRepairMediaPath(item.url)))].map(name => ({ name }));
+    } catch (error) {
+        hideGlobalLoader(); alert('Could not read order media: ' + error.message); return;
     }
-
-    // 4. Filter the files to strictly match THIS ticket's SO number
-    const ticketFiles = files.filter(f => {
-        if (f.name === '.emptyFolderPlaceholder') return false;
-        
-        // Split the file name by the underscore and check if the first piece is the SO number
-        const prefix = f.name.split('_')[0];
-        
-        // Fallback for older files that don't have the underscore yet
-        const isOldFormat = f.name.startsWith(targetSO + 'img') || f.name.startsWith(targetSO + 'vid');
-        
-        return prefix === targetSO || isOldFormat;
-    });
 
     // If no matches were found, stop the process
     if (ticketFiles.length === 0) {
@@ -3729,6 +3822,7 @@ document.getElementById('modalDownloadMediaBtn').addEventListener('click', async
     
     phaseText.textContent = `Step 1 of 2: Downloading ${ticketFiles.length} files...`;
 
+    const failedFiles = [];
     // A. Download files from server
     for (let i = 0; i < ticketFiles.length; i++) {
         const file = ticketFiles[i];
@@ -3739,13 +3833,17 @@ document.getElementById('modalDownloadMediaBtn').addEventListener('click', async
         
         if (!downloadErr && fileBlob) {
             folder.file(file.name, fileBlob);
-        }
+        } else { failedFiles.push(file.name); }
 
         const phasePercent = Math.round(((i + 1) / ticketFiles.length) * 50);
         progressBar.style.width = phasePercent + '%';
         percentText.textContent = `Downloaded ${i + 1} of ${ticketFiles.length}`;
     }
 
+    if (failedFiles.length) {
+        folder.file("DOWNLOAD_ERRORS.txt", failedFiles.join("\n"));
+        alert(failedFiles.length + " media file(s) could not be downloaded. See DOWNLOAD_ERRORS.txt in the ZIP.");
+    }
     phaseText.textContent = `Step 2 of 2: Compressing files...`;
 
     // B. Compress and export
@@ -4355,7 +4453,7 @@ async function cleanupOrphanedUploads() {
     if (currentSessionUploads.length === 0) return;
     
     // Extract filenames from the Supabase public URLs
-    const fileNames = currentSessionUploads.map(file => file.url.split('/').pop());
+    const fileNames = currentSessionUploads.map(file => getRepairMediaPath(file.url));
     
     // Fire and forget deletion
     supabaseClient.storage.from('repair_media').remove(fileNames).then(({error}) => {
@@ -4434,7 +4532,7 @@ function createMediaStagingRow(type) {
             if (uploadedUrl) {
                 // Critical Safety Check: Did the user close the ticket or delete this row mid-upload?
                 if (!document.getElementById(rowId)) {
-                    const fileName = uploadedUrl.split('/').pop();
+                    const fileName = getRepairMediaPath(uploadedUrl);
                     supabaseClient.storage.from('repair_media').remove([fileName]).then(({error}) => {
                         if (error) console.error("Failed to destroy orphaned mid-upload file:", error);
                     });
@@ -4471,7 +4569,7 @@ function createMediaStagingRow(type) {
         const uploadIndex = currentSessionUploads.findIndex(u => u.rowId === rowId);
         if (uploadIndex > -1) {
             const urlObj = currentSessionUploads[uploadIndex];
-            const fileName = urlObj.url.split('/').pop();
+            const fileName = getRepairMediaPath(urlObj.url);
             supabaseClient.storage.from('repair_media').remove([fileName]).then(({error}) => {
                 if (error) console.error("Failed to delete removed row media:", error);
             });

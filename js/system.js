@@ -955,7 +955,38 @@ function getCurrentDateTime() {
 }
 
 // --- SEARCH ORDER LOGIC ---
+document.getElementById('systemSearchType')?.addEventListener('change', (e) => {
+    const inp = document.getElementById('systemSearchSoInput');
+    if (inp) {
+        inp.placeholder = e.target.value === 'phone' ? 'Enter Phone (+2... or 0...)' : 'Enter SO Number...';
+    }
+});
+
+document.getElementById('systemSearchSoInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        document.getElementById('btnSearchOrder').click();
+    }
+});
+
 document.getElementById('btnSearchOrder').addEventListener('click', async () => {
+    const searchType = document.getElementById('systemSearchType')?.value || 'so';
+    const rawSearch = document.getElementById('systemSearchSoInput').value.trim();
+    if (searchType === 'phone') {
+        if (!rawSearch) {
+            alert("Please enter a phone number to search.");
+            return;
+        }
+        const cleanPhone = rawSearch.replace(/\s+/g, '');
+        if (!cleanPhone.startsWith('+2') && !cleanPhone.startsWith('0')) {
+            alert("Phone number must start with +2 or 0.");
+            return;
+        }
+        if (typeof window.searchOrdersByPhone === 'function') {
+            await window.searchOrdersByPhone([rawSearch]);
+        }
+        return;
+    }
     const searchInput = document.getElementById('systemSearchSoInput').value.trim();
     if (!searchInput) {
         alert("Please enter an SO number to search.");
@@ -1367,33 +1398,20 @@ if (btnSystemDownloadMedia) {
         const percentText = document.getElementById('sysZipPercentText');
 
         try {
-            let allFiles = [];
-            let offset = 0;
-            const pageSize = 1000;
-
-            while (true) {
-                const { data, error } = await window.supabaseClient
-                    .storage
-                    .from('repair_media')
-                    .list('', { limit: pageSize, offset });
-                if (error) throw new Error(error.message);
-                if (!data || data.length === 0) break;
-                allFiles = allFiles.concat(data);
-                if (data.length < pageSize) break;
-                offset += pageSize;
+            const { data: allFiles, error: scanError } = await listAllRepairMedia(range.ddMmYyyyList.map(day => day.split('-').reverse().join('-')));
+            if (scanError) {
+                hideGlobalLoader(); alert('Could not list media: ' + scanError.message); return;
             }
 
             const matchingFiles = allFiles.filter(f => {
                 if (!f.name || f.name === '.emptyFolderPlaceholder') return false;
-                const rawDate = f.created_at || f.updated_at;
-                if (!rawDate) return false;
-                const fileDate = new Date(rawDate);
-                return fileDate >= range.startTime && fileDate <= range.endTime;
+                const uploadDay = getRepairMediaUploadDay(f);
+                return uploadDay && uploadDay >= range.startVal && uploadDay <= range.endVal;
             });
 
             if (matchingFiles.length === 0) {
                 hideGlobalLoader();
-                alert(`No media files found between ${range.startVal} and ${range.endVal}.`);
+                alert(`No accessible media files found between ${range.startVal} and ${range.endVal}. Storage returned ${allFiles.length} files. If files exist in Supabase, check storage SELECT permissions for your signed-in user.`);
                 return;
             }
 
@@ -1401,6 +1419,7 @@ if (btnSystemDownloadMedia) {
             const folder = zip.folder(`KE_Media_${range.startVal}_to_${range.endVal}`);
             if (phaseText) phaseText.textContent = `Step 1 of 2: Downloading ${matchingFiles.length} file(s)...`;
 
+            const failedFiles = [];
             for (let i = 0; i < matchingFiles.length; i++) {
                 const file = matchingFiles[i];
                 const { data: fileBlob, error: downloadErr } = await window.supabaseClient
@@ -1410,13 +1429,17 @@ if (btnSystemDownloadMedia) {
 
                 if (!downloadErr && fileBlob) {
                     folder.file(file.name, fileBlob);
-                }
+                } else { failedFiles.push(file.name); }
 
                 const phasePercent = Math.round(((i + 1) / matchingFiles.length) * 50);
                 if (progressBar) progressBar.style.width = `${phasePercent}%`;
                 if (percentText) percentText.textContent = `Downloaded ${i + 1} of ${matchingFiles.length}`;
             }
 
+            if (failedFiles.length) {
+                folder.file('DOWNLOAD_ERRORS.txt', failedFiles.join('\n'));
+                alert(failedFiles.length + ' media file(s) could not be downloaded. See DOWNLOAD_ERRORS.txt in the ZIP.');
+            }
             if (phaseText) phaseText.textContent = 'Step 2 of 2: Compressing files into Zip...';
 
             const zipContent = await zip.generateAsync({ type: 'blob' }, (metadata) => {

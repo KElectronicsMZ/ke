@@ -573,23 +573,9 @@
 
             if (typeof showGlobalLoader === 'function') showGlobalLoader("Scanning media bucket...");
 
-            let allFiles = [];
-            let offset = 0;
-            const pageSize = 1000;
-            while (true) {
-                const { data, error } = await supabaseClient
-                    .storage
-                    .from('repair_media')
-                    .list('', { limit: pageSize, offset });
-                if (error) {
-                    if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
-                    alert("Error listing media files: " + error.message);
-                    return;
-                }
-                if (!data || data.length === 0) break;
-                allFiles = allFiles.concat(data);
-                if (data.length < pageSize) break;
-                offset += pageSize;
+            const { data: allFiles, error: scanError } = await listAllRepairMedia();
+            if (scanError) {
+                hideGlobalLoader(); alert('Could not list media: ' + scanError.message); return;
             }
 
             const matchingFiles = allFiles.filter(f => {

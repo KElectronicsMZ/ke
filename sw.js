@@ -1,11 +1,12 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v4.28'; // Bumped version up!
+const CACHE_NAME = 'ke-tech-cache-v4.31'; // Bumped version up!
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
     './css/style.css',
+    './css/monitor.css',
     './js/app.js',
     './js/system.js',
     './js/warehouse.js',

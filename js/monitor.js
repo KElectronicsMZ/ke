@@ -194,10 +194,67 @@ function renderMonitorLeaderboard(dataPool = currentFilteredMonitorRows) {
     driverLeaderboardData = resolvedMetrics.driverData;
     monitorSortConfig = { table: '', col: '', dir: 'desc' }; 
 
+    monitorPage.classList.remove('monitor-results-entering');
+    requestAnimationFrame(() => monitorPage.classList.add('monitor-results-entering'));
+    window.setTimeout(() => monitorPage.classList.remove('monitor-results-entering'), 1800);
+
     // 2. DRAW TABLES
-    if (typeof drawTechLeaderboard === 'function') drawTechLeaderboard();
-    if (typeof drawCoordLeaderboard === 'function') drawCoordLeaderboard();
-    if (typeof drawDriverLeaderboard === 'function') drawDriverLeaderboard();
+    if (typeof drawTechLeaderboard === 'function') drawTechLeaderboard(true);
+    if (typeof drawCoordLeaderboard === 'function') drawCoordLeaderboard(true);
+    if (typeof drawDriverLeaderboard === 'function') drawDriverLeaderboard(true);
+
+    document.querySelectorAll('#monitorPage #monitorTableArea .table-container').forEach(container => {
+        container.scrollTop = 0;
+    });
+}
+
+function monitorMetricMarkup(value, animate) {
+    const safeValue = Number(value) || 0;
+    return animate
+        ? `<span class="monitor-count-up" data-count-to="${safeValue}">0</span>`
+        : String(value);
+}
+
+function prepareMonitorRow(row, index, animate) {
+    if (!animate) return;
+    row.classList.add('monitor-row-enter');
+    row.style.setProperty('--monitor-row-delay', `${Math.min(index, 16) * 28}ms`);
+}
+
+function animateMonitorCounts(container) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        container.querySelectorAll('.monitor-count-up').forEach(el => {
+            el.textContent = el.dataset.countTo;
+        });
+        return;
+    }
+
+    const duration = 1250;
+    container.querySelectorAll('.monitor-count-up').forEach(el => {
+        const target = Number(el.dataset.countTo) || 0;
+        const startedAt = performance.now();
+        const tick = now => {
+            const progress = Math.min((now - startedAt) / duration, 1);
+            const eased = 1 - Math.pow(1 - progress, 3);
+            el.textContent = String(Math.round(target * eased));
+            if (progress < 1) requestAnimationFrame(tick);
+            else el.textContent = String(target);
+        };
+        requestAnimationFrame(tick);
+    });
+}
+
+function enableMonitorMetricKeyboard(container) {
+    container.querySelectorAll('.metric-clickable').forEach(metric => {
+        metric.setAttribute('role', 'button');
+        metric.tabIndex = 0;
+        metric.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                metric.click();
+            }
+        });
+    });
 }
 
 // --- FAST DATE BUTTONS ---
@@ -221,9 +278,21 @@ document.getElementById('btnMonitorThisMonth').addEventListener('click', () => {
     document.getElementById('monitorEndDate').value = formatHtmlDate(now);
 });
 
-document.getElementById('monitorFilterDateBtn').addEventListener('click', () => {
-    // Only run the engine. The engine now triggers the leaderboard automatically!
-    loadMonitorDataEngine();
+document.getElementById('monitorFilterDateBtn').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.classList.add('is-loading');
+    button.setAttribute('aria-busy', 'true');
+    button.textContent = 'Loading…';
+    try {
+        await loadMonitorDataEngine();
+    } finally {
+        button.disabled = false;
+        button.classList.remove('is-loading');
+        button.removeAttribute('aria-busy');
+        button.textContent = originalText;
+    }
 });
 
 // UPDATED: Calculates counts and populates the Top Dropdowns
@@ -309,7 +378,7 @@ document.getElementById('monitorTechSelect').addEventListener('change', (e) => {
 });
 
 // --- TABLE DRAWING FUNCTIONS WITH CLICKABLE HEADERS ---
-function drawTechLeaderboard() {
+function drawTechLeaderboard(animate = false) {
     const tbody = document.getElementById('monitorTableBody');
     const theadRow = document.getElementById('monitorHeaderRow');
     tbody.innerHTML = '';
@@ -341,20 +410,23 @@ function drawTechLeaderboard() {
 
     techLeaderboardData.forEach((stats,index) => {
         const tr = document.createElement('tr');
+        prepareMonitorRow(tr, index, animate);
         tr.innerHTML = `
         <td style="padding: 10px; font-weight: bold; text-align: center;">${index + 1}</td>
             <td style="padding: 10px; font-weight: bold;">${stats.name}</td>
-            <td style="padding: 10px;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'assigned')">${stats.assigned}</span></td>
-            <td style="padding: 10px; color: #2e7d32;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'acted')">${stats.acted}</span></td>
-            <td style="padding: 10px; color: #d32f2f;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'pending')">${stats.pending}</span></td>
-            <td style="padding: 10px;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'finished')">${stats.finished}</span></td>
-            <td style="padding: 10px; color: #1976d2;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'collected')">${stats.collected}</span></td>
+            <td style="padding: 10px;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'assigned')">${monitorMetricMarkup(stats.assigned, animate)}</span></td>
+            <td style="padding: 10px; color: #2e7d32;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'acted')">${monitorMetricMarkup(stats.acted, animate)}</span></td>
+            <td style="padding: 10px; color: #d32f2f;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'pending')">${monitorMetricMarkup(stats.pending, animate)}</span></td>
+            <td style="padding: 10px;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'finished')">${monitorMetricMarkup(stats.finished, animate)}</span></td>
+            <td style="padding: 10px; color: #1976d2;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'collected')">${monitorMetricMarkup(stats.collected, animate)}</span></td>
         `;
         tbody.appendChild(tr);
     });
+    enableMonitorMetricKeyboard(tbody);
+    if (animate) animateMonitorCounts(tbody);
 }
 
-function drawCoordLeaderboard() {
+function drawCoordLeaderboard(animate = false) {
     const tbody = document.getElementById('coordTableBody');
     const theadRow = document.getElementById('coordHeaderRow');
     tbody.innerHTML = '';
@@ -382,14 +454,17 @@ function drawCoordLeaderboard() {
 
     coordLeaderboardData.forEach((stats, index) => { 
         const tr = document.createElement('tr');
+        prepareMonitorRow(tr, index, animate);
         tr.innerHTML = `
             <td style="padding: 10px; font-weight: bold; text-align: center;">${index + 1}</td>
             <td style="padding: 10px; font-weight: bold;">${stats.name}</td>
-            <td style="padding: 10px; color: #f57c00;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'agreed')">${stats.agree}</span></td>
-            <td style="padding: 10px; color: #2e7d32;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'completed')">${stats.complete}</span></td>
+            <td style="padding: 10px; color: #f57c00;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'agreed')">${monitorMetricMarkup(stats.agree, animate)}</span></td>
+            <td style="padding: 10px; color: #2e7d32;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'completed')">${monitorMetricMarkup(stats.complete, animate)}</span></td>
         `;
         tbody.appendChild(tr);
     });
+    enableMonitorMetricKeyboard(tbody);
+    if (animate) animateMonitorCounts(tbody);
 }
 
 // --- THE ACTUAL SORTING LOGIC ---
@@ -421,7 +496,7 @@ function triggerMonitorSort(tableType, colKey) {
     if (tableType === 'driver') drawDriverLeaderboard();
 }
 
-function drawDriverLeaderboard() {
+function drawDriverLeaderboard(animate = false) {
     const tbody = document.getElementById('driverTableBody');
     const theadRow = document.getElementById('driverHeaderRow');
     tbody.innerHTML = '';
@@ -454,16 +529,19 @@ function drawDriverLeaderboard() {
 //=========This code for "Monitor Driver Roster & Scheduled Days Tracking"=========
     driverLeaderboardData.forEach((stats, index) => {
         const tr = document.createElement('tr');
+        prepareMonitorRow(tr, index, animate);
         tr.innerHTML = `
             <td style="padding: 10px; font-weight: bold; text-align: center;">${index + 1}</td>
             <td style="padding: 10px; font-weight: bold;">${stats.name}</td>
-            <td style="padding: 10px; font-weight: bold; color: #2e7d32;">${stats.scheduledDays}</td>
-            <td style="padding: 10px; color: #1976d2;"><span class="metric-clickable" onclick="openMetricDetails('driver', '${stats.name}', 'orderVisits')">${stats.orderVisits}</span></td>
-            <td style="padding: 10px; color: #f57c00;"><span class="metric-clickable" onclick="openMetricDetails('driver', '${stats.name}', 'branchVisits')">${stats.branchVisits}</span></td>
+            <td style="padding: 10px; font-weight: bold; color: #2e7d32;">${monitorMetricMarkup(stats.scheduledDays, animate)}</td>
+            <td style="padding: 10px; color: #1976d2;"><span class="metric-clickable" onclick="openMetricDetails('driver', '${stats.name}', 'orderVisits')">${monitorMetricMarkup(stats.orderVisits, animate)}</span></td>
+            <td style="padding: 10px; color: #f57c00;"><span class="metric-clickable" onclick="openMetricDetails('driver', '${stats.name}', 'branchVisits')">${monitorMetricMarkup(stats.branchVisits, animate)}</span></td>
             <td style="padding: 10px; font-size: 13px; opacity: 0.9;">${stats.branches}</td>
         `;
         tbody.appendChild(tr);
     });
+    enableMonitorMetricKeyboard(tbody);
+    if (animate) animateMonitorCounts(tbody);
 //=========End Monitor Driver Roster & Scheduled Days Tracking=========
 }
 
@@ -689,8 +767,8 @@ async function loadMonitorDataEngine() {
         if (headerEl) headerEl.textContent = 'Select a Status or Technician from the Left';
         return;
     }
-    showGlobalLoader("Analyzing Monitor Logs..."); // Trigger Loader
-
+    showGlobalLoader("Analyzing Monitor Logs...");
+    try {
     // 2. Generate the exact list of DD-MM-YYYY text strings to look for
     const start = new Date(startDateVal);
     const end = new Date(endDateVal);
@@ -743,8 +821,12 @@ async function loadMonitorDataEngine() {
     
     calculateStatusMetrics();
     renderMonitorLeaderboard(currentFilteredMonitorRows); 
-    
-    hideGlobalLoader(); // Hide when finished rendering
+    } catch (error) {
+        console.error('Failed to load Monitor data:', error);
+        if (headerEl) headerEl.textContent = 'Could not load Monitor data. Please try again.';
+    } finally {
+        hideGlobalLoader();
+    }
 }
 
 // Bind Monitor CSV Export (Using PapaParse)

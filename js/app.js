@@ -813,23 +813,62 @@ async function applyRoleBasedMenuVisibility() {
     }
 
     // 4. Show buttons based EXACTLY on what the database says
-    if (btnMyOrders && perms.can_view_my_orders) btnMyOrders.style.display = 'block';
-    if (btnMonitor && perms.can_view_monitor) btnMonitor.style.display = 'block';
-    if (btnBonuses && perms.can_view_bonuses) btnBonuses.style.display = 'block';
-    if (btnAssignation && perms.can_view_assignation) btnAssignation.style.display = 'block';
-    if (btnSystem && perms.can_view_system) btnSystem.style.display = 'block';
-    if (btnCallCenter && perms.can_view_call_center) btnCallCenter.style.display = 'block';
+    if (btnMyOrders && perms.can_view_my_orders) btnMyOrders.style.display = 'flex';
+    if (btnMonitor && perms.can_view_monitor) btnMonitor.style.display = 'flex';
+    if (btnBonuses && perms.can_view_bonuses) btnBonuses.style.display = 'flex';
+    if (btnAssignation && perms.can_view_assignation) btnAssignation.style.display = 'flex';
+    if (btnSystem && perms.can_view_system) btnSystem.style.display = 'flex';
+    if (btnCallCenter && perms.can_view_call_center) btnCallCenter.style.display = 'flex';
     if (btnSettings && perms.can_view_settings) btnSettings.style.display = 'block';
-    if (btnWarehouse && perms.can_view_warehouse) btnWarehouse.style.display = 'block';
+    if (btnWarehouse && perms.can_view_warehouse) btnWarehouse.style.display = 'flex';
     if (btnAccounting && perms.can_view_accounting) btnAccounting.style.display = 'block';
-    if (btnTracking && perms.can_view_tracking) btnTracking.style.display = 'block';
+    if (btnTracking && perms.can_view_tracking) btnTracking.style.display = 'flex';
     
     // --- PHASE 3: DATABASE-DRIVEN VISIBILITY ---
-    if (btnMyTeam && perms.can_view_my_team) btnMyTeam.style.display = 'block';
-    if (btnFleetManager && perms.can_view_fleet) btnFleetManager.style.display = 'block';
+    if (btnMyTeam && perms.can_view_my_team) btnMyTeam.style.display = 'flex';
+    if (btnFleetManager && perms.can_view_fleet) btnFleetManager.style.display = 'flex';
+
+    // Animate only the buttons this role can see, after permissions are applied.
+    animateHubMenuButtons();
     
 }
 // ---------------------------------------------------
+
+function animateHubMenuButtons() {
+    const menuGrid = menuPage?.querySelector('.menu-grid');
+    if (!menuGrid || !menuPage.classList.contains('active')) return;
+
+    const menuButtons = Array.from(menuGrid.querySelectorAll('.menu-btn'));
+    const visibleButtons = menuButtons.filter(button => getComputedStyle(button).display !== 'none');
+
+    menuButtons.forEach(button => {
+        button.style.removeProperty('--hub-enter-index');
+        button.classList.remove('hub-center-last');
+    });
+    if (visibleButtons.length === 0) return;
+
+    visibleButtons.forEach((button, index) => {
+        button.style.setProperty('--hub-enter-index', index);
+    });
+
+    const columnCount = getComputedStyle(menuGrid).gridTemplateColumns.trim().split(/\s+/).length || 3;
+    if (visibleButtons.length > columnCount && visibleButtons.length % columnCount === 1) {
+        visibleButtons[visibleButtons.length - 1].classList.add('hub-center-last');
+    }
+
+    // Removing and re-adding the class restarts the entrance on every hub visit.
+    menuGrid.classList.remove('hub-enter');
+    void menuGrid.offsetWidth;
+    menuGrid.classList.add('hub-enter');
+}
+
+// Subpages return to the hub by adding its active class; replay the entrance then.
+if (menuPage) {
+    const hubPageObserver = new MutationObserver(() => {
+        if (menuPage.classList.contains('active')) animateHubMenuButtons();
+    });
+    hubPageObserver.observe(menuPage, { attributes: true, attributeFilter: ['class'] });
+}
 
 
 // --- SETTINGS PAGE NAVIGATION ---
@@ -1297,12 +1336,35 @@ async function loadActiveTickets(managerOverrideUser = null) {
 
             const { data } = await query; 
             if (data) {
-                data.sort((a,b) => a.username.localeCompare(b.username)).forEach(p => {
-                    const opt = document.createElement('option');
-                    opt.value = p.username;
-                    opt.textContent = p.username;
-                    opt.dataset.role = p.role.toLowerCase(); // Save the role secretly in the dropdown
-                    userSelect.appendChild(opt);
+                const getUserRoleGroup = (profile) => {
+                    const profileRole = (profile.role || '').toLowerCase();
+                    // Check compound roles from highest-priority group down.
+                    if (profileRole.includes('admin') || profileRole.includes('manager')) return 'Managers & Admins';
+                    if (profileRole.includes('supervisor')) return 'Supervisors';
+                    if (profileRole.includes('technician')) return 'Technicians';
+                    if (profileRole.includes('coordinator')) return 'Coordinators';
+                    if (profileRole.includes('driver')) return 'Drivers';
+                    return 'Other Users';
+                };
+                const roleGroupOrder = ['Managers & Admins', 'Supervisors', 'Technicians', 'Coordinators', 'Drivers', 'Other Users'];
+                const usersByRole = new Map(roleGroupOrder.map(group => [group, []]));
+
+                data.forEach(profile => usersByRole.get(getUserRoleGroup(profile)).push(profile));
+
+                roleGroupOrder.forEach(groupName => {
+                    const users = usersByRole.get(groupName);
+                    if (users.length === 0) return;
+
+                    const group = document.createElement('optgroup');
+                    group.label = groupName;
+                    users.sort((a, b) => a.username.localeCompare(b.username)).forEach(profile => {
+                        const option = document.createElement('option');
+                        option.value = profile.username;
+                        option.textContent = profile.username;
+                        option.dataset.role = (profile.role || '').toLowerCase(); // Save the role secretly in the dropdown
+                        group.appendChild(option);
+                    });
+                    userSelect.appendChild(group);
                 });
             }
         }
@@ -1469,9 +1531,10 @@ function renderTickets(tickets, viewMode = 'technician') {
     }
 
     try {
-        tickets.forEach(ticket => {
+        tickets.forEach((ticket, index) => {
             const card = document.createElement('div');
             card.className = 'ticket-card';
+            card.style.setProperty('--ticket-enter-index', Math.min(index, 9));
             
             // --- PHASE 2: RETURN & REDO ORDER CARD STYLING ---
             let returnBadgeHtml = '';

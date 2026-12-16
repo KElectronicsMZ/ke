@@ -1,0 +1,294 @@
+/* Monitor page layout and page-specific interactions. */
+#monitorPage {
+    justify-content: flex-start;
+    align-items: stretch;
+}
+
+#monitorPage .monitor-layout {
+    display: flex;
+    gap: 20px;
+    width: 100%;
+    flex-grow: 1;
+}
+
+#monitorPage .monitor-sidebar {
+    width: 250px;
+    background-color: var(--card-bg);
+    border: 2px solid var(--border-color);
+    padding: 20px;
+    box-sizing: border-box;
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+}
+
+#monitorPage .monitor-sidebar h3 {
+    margin-top: 0;
+    border-bottom: 2px solid var(--border-color);
+    padding-bottom: 10px;
+}
+
+#monitorPage .monitor-sidebar ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+#monitorPage .monitor-sidebar li {
+    padding: 12px;
+    background-color: var(--btn-bg);
+    border: 1px solid var(--border-color);
+    cursor: pointer;
+    font-weight: bold;
+    display: flex;
+    justify-content: space-between;
+    border-radius: 4px;
+    transition: background 0.2s, transform 0.18s, box-shadow 0.18s;
+}
+
+#monitorPage .monitor-sidebar li:hover {
+    background-color: var(--btn-hover);
+    transform: translateX(2px);
+}
+
+#monitorPage .monitor-main {
+    flex-grow: 1;
+    min-width: 0;
+    background-color: var(--card-bg);
+    border: 2px solid var(--border-color);
+    padding: 20px;
+    box-sizing: border-box;
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+#monitorPage .active-monitor-btn {
+    background-color: #1976d2 !important;
+    color: white !important;
+    border-color: #1565c0 !important;
+}
+
+#monitorPage .active-monitor-btn span:last-child {
+    background: #115293 !important;
+    color: white !important;
+}
+
+/* Small, theme-aware feedback for Monitor controls. */
+#monitorPage .monitor-sidebar button.menu-btn {
+    transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+#monitorPage .monitor-sidebar button.menu-btn:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 5px 14px rgb(0 0 0 / 14%);
+    filter: brightness(1.04);
+}
+
+#monitorPage .monitor-sidebar button.menu-btn:active:not(:disabled) {
+    transform: translateY(0) scale(0.985);
+}
+
+#monitorPage .monitor-sidebar button.menu-btn:focus-visible,
+#monitorPage select:focus-visible,
+#monitorPage input:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--text-color) 55%, transparent);
+    outline-offset: 2px;
+}
+
+#monitorPage #monitorFilterDateBtn.is-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    cursor: progress;
+    opacity: 0.85;
+}
+
+#monitorPage #monitorFilterDateBtn.is-loading::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    flex: 0 0 14px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: monitor-control-spin 0.7s linear infinite;
+}
+
+/* Leaderboard section headings and their inline vector illustrations. */
+#monitorPage .monitor-section-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+#monitorPage .monitor-section-icon {
+    width: 25px;
+    height: 25px;
+    flex: 0 0 25px;
+    overflow: visible;
+    fill: none;
+    stroke: var(--text-color);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transform-box: fill-box;
+    transform-origin: center;
+}
+
+#monitorPage .monitor-section-icon--tech {
+    transform-origin: center;
+    animation: monitor-gear-spin 10s linear infinite;
+}
+
+#monitorPage .monitor-section-icon--coord {
+    stroke: var(--text-color);
+}
+
+#monitorPage .monitor-coord-node {
+    fill: var(--card-bg);
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: monitor-node-breathe 1.8s ease-in-out infinite;
+}
+
+#monitorPage .monitor-coord-node--two { animation-delay: 450ms; }
+#monitorPage .monitor-coord-node--three { animation-delay: 900ms; }
+#monitorPage .monitor-coord-node--four { animation-delay: 1350ms; }
+
+#monitorPage .monitor-section-icon--driver {
+    stroke: #f57c00;
+    stroke-width: 3;
+}
+
+#monitorPage .monitor-route-path {
+    stroke-dasharray: 8 5;
+    animation: monitor-route-dash 1.2s linear infinite;
+}
+
+#monitorPage .monitor-route-marker {
+    animation: monitor-route-shuttle 2.2s ease-in-out infinite alternate;
+}
+
+#monitorPage .monitor-route-stop {
+    fill: var(--card-bg);
+}
+
+#monitorPage .monitor-route-marker {
+    fill: #f57c00;
+    stroke: var(--card-bg);
+}
+
+#monitorPage.monitor-results-entering .monitor-section-title {
+    animation: monitor-heading-enter 420ms ease-out both;
+}
+
+#monitorPage.monitor-results-entering #coordTableContainer .monitor-section-title {
+    animation-delay: 100ms;
+}
+
+#monitorPage.monitor-results-entering #driverTableContainer .monitor-section-title {
+    animation-delay: 200ms;
+}
+
+#monitorPage.monitor-results-entering .monitor-section-icon--tech {
+    animation: monitor-gear-spin 10s linear infinite;
+}
+
+#monitorPage.monitor-results-entering .monitor-coord-node {
+    animation: monitor-node-breathe 1.8s ease-in-out infinite;
+}
+
+#monitorPage.monitor-results-entering .monitor-route-path {
+    animation: monitor-route-dash 1.2s linear infinite;
+}
+
+#monitorPage.monitor-results-entering .monitor-route-marker {
+    animation: monitor-route-shuttle 2.2s ease-in-out infinite alternate;
+}
+
+/* Data rows appear in a short cascade; numeric cells count to their true totals. */
+#monitorPage .monitor-row-enter {
+    animation: monitor-row-enter 360ms cubic-bezier(.2, .75, .3, 1) both;
+    animation-delay: var(--monitor-row-delay, 0ms);
+}
+
+#monitorPage .monitor-count-up {
+    display: inline-block;
+    font-variant-numeric: tabular-nums;
+}
+
+#monitorPage tbody tr {
+    transition: background-color 160ms ease;
+}
+
+#monitorPage tbody tr:hover {
+    background-color: color-mix(in srgb, var(--btn-hover) 48%, var(--card-bg));
+}
+
+#monitorPage .metric-clickable {
+    border-radius: 3px;
+    transition: opacity 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+#monitorPage .metric-clickable:hover,
+#monitorPage .metric-clickable:focus-visible {
+    opacity: 1;
+    background-color: color-mix(in srgb, var(--btn-hover) 35%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--btn-hover) 35%, transparent);
+    outline: none;
+}
+
+@keyframes monitor-control-spin { to { transform: rotate(360deg); } }
+@keyframes monitor-heading-enter {
+    from { opacity: 0; transform: translateY(7px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+@keyframes monitor-gear-spin { to { transform: rotate(360deg); } }
+@keyframes monitor-node-breathe {
+    0%, 100% { opacity: 0.65; transform: scale(0.8); }
+    50% { opacity: 1; transform: scale(1.25); }
+}
+@keyframes monitor-route-dash { to { stroke-dashoffset: -26; } }
+@keyframes monitor-route-shuttle {
+    from { transform: translate(0, 0); }
+    to { transform: translate(21px, 0); }
+}
+@keyframes monitor-row-enter {
+    from { opacity: 0; transform: translateX(-12px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+@media (max-width: 768px) {
+    #monitorPage .monitor-layout {
+        flex-direction: column;
+    }
+
+    #monitorPage .monitor-sidebar {
+        width: 100%;
+    }
+
+    #monitorPage .monitor-main {
+        padding: 12px;
+    }
+
+    #monitorPage #monitorDropdownControls {
+        flex-direction: column;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #monitorPage *,
+    #monitorPage *::before,
+    #monitorPage *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}

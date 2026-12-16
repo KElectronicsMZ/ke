@@ -14,6 +14,7 @@
         }
     </script>
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/monitor.css">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
     <!-- Add this new line for the Zip functionality -->
@@ -143,17 +144,67 @@
 
 
         <div class="menu-grid">
-            <button class="menu-btn" id="btnMyOrders">My orders</button>
-            <button class="menu-btn" id="btnMonitor">Monitor</button>
-            <button class="menu-btn" id="btnBonuses">Bonuses</button>
-            <button class="menu-btn" id="btnAssignation">Daily Assignation</button>
-            <button class="menu-btn" id="btnSystem">System</button>
-            <button class="menu-btn" id="btnCallCenter">Call Center</button>
+            <button class="menu-btn" id="btnMyOrders">
+                <span class="hub-icon hub-icon--orders" aria-hidden="true">
+                    <svg viewBox="0 0 48 48"><rect x="12" y="7" width="24" height="34" rx="3"/><path d="M18 17h12M18 24h12M18 31h6"/><circle class="orders-status" cx="31" cy="33" r="3"/></svg>
+                </span>
+                <span class="hub-button-label">My orders</span>
+            </button>
+            <button class="menu-btn" id="btnMonitor">
+                <span class="hub-icon hub-icon--monitor" aria-hidden="true">
+                    <span class="monitor-ripple"></span><span class="monitor-ripple"></span><span class="monitor-ripple"></span><span class="monitor-ripple"></span><span class="monitor-dot"></span>
+                </span>
+                <span class="hub-button-label">Monitor</span>
+            </button>
+            <button class="menu-btn" id="btnBonuses">
+                <span class="hub-icon hub-icon--bonus" aria-hidden="true">
+                    <svg viewBox="0 0 48 48"><path class="bonus-star" d="m24 5 4.4 13.2L42 19l-10.8 8.1L35 41 24 33l-11 8 3.8-13.9L6 19l13.6-.8L24 5Z"/><path class="bonus-glint" d="M38 5v8M34 9h8"/></svg>
+                </span>
+                <span class="hub-button-label">Bonuses</span>
+            </button>
+            <button class="menu-btn" id="btnAssignation">
+                <span class="hub-icon hub-icon--assign" aria-hidden="true">
+                    <svg viewBox="0 0 48 48"><rect x="8" y="11" width="32" height="29" rx="4"/><path d="M16 7v8M32 7v8M8 19h32"/><path class="assign-check" d="m15 29 5 5 12-11"/></svg>
+                </span>
+                <span class="hub-button-label">Daily Assignation</span>
+            </button>
+            <button class="menu-btn" id="btnSystem">
+                <span class="hub-icon hub-icon--system" aria-hidden="true">
+                    <svg viewBox="0 0 48 48"><path d="M24 5v5M24 38v5M5 24h5M38 24h5M10.6 10.6l3.5 3.5m19.8 19.8 3.5 3.5m0-26.8-3.5 3.5m-19.8 19.8-3.5 3.5"/><circle cx="24" cy="24" r="13"/><circle cx="24" cy="24" r="5"/></svg>
+                </span>
+                <span class="hub-button-label">System</span>
+            </button>
+            <button class="menu-btn" id="btnCallCenter">
+                <span class="hub-icon hub-icon--call" aria-hidden="true">
+                    <svg viewBox="0 0 48 48"><path d="M9 25v-3a15 15 0 0 1 30 0v3M9 24h6v12H9a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Zm30 0h-6v12h6a3 3 0 0 0 3-3v-6a3 3 0 0 0-3-3ZM33 37c-2 3-5 4-10 4"/><path class="call-wave call-wave--one" d="M18 29v4"/><path class="call-wave call-wave--two" d="M24 26v10"/><path class="call-wave call-wave--three" d="M30 29v4"/></svg>
+                </span>
+                <span class="hub-button-label">Call Center</span>
+            </button>
             <!-- =========This code for "Remove Dead btnAccounting"========= -->
-            <button class="menu-btn" id="btnWarehouse">Warehouse</button>
-            <button class="menu-btn" id="btnTracking">Tracking</button>
-            <button class="menu-btn" id="btnMyTeam">My Team</button>
-            <button class="menu-btn" id="btnFleetManager">Rout Schedule</button>            
+            <button class="menu-btn" id="btnWarehouse">
+                <span class="hub-icon hub-icon--warehouse" aria-hidden="true">
+                    <svg viewBox="0 0 48 48"><path d="m6 21 18-12 18 12v21H6V21Zm0 0h36M13 27h8v10h-8zM27 27h8v10h-8z"/><path class="warehouse-lift" d="M13 27h8M27 27h8"/></svg>
+                </span>
+                <span class="hub-button-label">Warehouse</span>
+            </button>
+            <button class="menu-btn" id="btnTracking">
+                <span class="hub-icon hub-icon--tracking" aria-hidden="true">
+                    <svg viewBox="0 0 48 48"><path d="M24 43S39 28 39 18a15 15 0 1 0-30 0c0 10 15 25 15 25Z"/><circle class="tracking-pulse" cx="24" cy="18" r="6"/><circle cx="24" cy="18" r="2"/></svg>
+                </span>
+                <span class="hub-button-label">Tracking</span>
+            </button>
+            <button class="menu-btn" id="btnMyTeam">
+                <span class="hub-icon hub-icon--team" aria-hidden="true">
+                    <svg viewBox="0 0 48 48"><circle cx="18" cy="16" r="6"/><circle cx="32" cy="18" r="5"/><path d="M6 39c0-7 5-12 12-12s12 5 12 12M29 29c7-2 13 3 13 10"/></svg>
+                </span>
+                <span class="hub-button-label">My Team</span>
+            </button>
+            <button class="menu-btn" id="btnFleetManager">
+                <span class="hub-icon hub-icon--route" aria-hidden="true">
+                    <svg viewBox="0 0 48 48"><path d="M8 11h11v11h10v10h11v7"/><circle cx="8" cy="11" r="3"/><circle cx="40" cy="39" r="3"/><circle class="route-runner" cx="19" cy="22" r="3"/></svg>
+                </span>
+                <span class="hub-button-label">Rout Schedule</span>
+            </button>
         </div>
         <div class="center-cancel">
             <button id="menuCancelBtn">Cancel (Logout)</button>
@@ -334,7 +385,17 @@
                 <div id="monitorTableArea" style="display: none; width: 100%;">
                     
                     <!-- NEW: Specific Title for Techs -->
-                    <h3 id="techTableTitle" style="margin: 0 0 10px 0;">Technician Leaderboard</h3>
+                    <h3 id="techTableTitle" class="monitor-section-title" style="margin: 0 0 10px 0;">
+                        <svg class="monitor-section-icon monitor-section-icon--tech" viewBox="0 0 48 48" aria-hidden="true">
+                            <path d="M19 5h10l2 6a14 14 0 0 1 4 2l6-1 5 9-4 5v4l4 5-5 9-6-1a14 14 0 0 1-4 2l-2 6H19l-2-6a14 14 0 0 1-4-2l-6 1-5-9 4-5v-4l-4-5 5-9 6 1a14 14 0 0 1 4-2z" transform="translate(2 -2) scale(.92)" />
+                            <circle cx="24" cy="24" r="7" />
+                        </svg>
+                        <span>Technician Leaderboard</span>
+                        <svg class="monitor-section-icon monitor-section-icon--tech monitor-section-icon--trailing" viewBox="0 0 48 48" aria-hidden="true">
+                            <path d="M19 5h10l2 6a14 14 0 0 1 4 2l6-1 5 9-4 5v4l4 5-5 9-6-1a14 14 0 0 1-4 2l-2 6H19l-2-6a14 14 0 0 1-4-2l-6 1-5-9 4-5v-4l-4-5 5-9 6 1a14 14 0 0 1 4-2z" transform="translate(2 -2) scale(.92)" />
+                            <circle cx="24" cy="24" r="7" />
+                        </svg>
+                    </h3>
                     <div class="table-container" style="max-height: 40vh; overflow-y: auto; margin-bottom: 20px;">
                         <table id="monitorDataTable">
                             <thead>
@@ -346,7 +407,25 @@
                     
                     <!-- Dedicated Coordinator Table -->
                     <div id="coordTableContainer" style="display: none;">
-                        <h3 style="margin: 0 0 10px 0;">Coordinator Leaderboard</h3>
+                        <h3 class="monitor-section-title" style="margin: 0 0 10px 0;">
+                            <svg class="monitor-section-icon monitor-section-icon--coord" viewBox="0 0 48 48" aria-hidden="true">
+                                <path d="M12 24 24 12l12 12-12 12z" />
+                                <path d="M12 24h24M24 12v24" />
+                                <circle class="monitor-coord-node monitor-coord-node--one" cx="12" cy="24" r="4" />
+                                <circle class="monitor-coord-node monitor-coord-node--two" cx="24" cy="12" r="4" />
+                                <circle class="monitor-coord-node monitor-coord-node--three" cx="36" cy="24" r="4" />
+                                <circle class="monitor-coord-node monitor-coord-node--four" cx="24" cy="36" r="4" />
+                            </svg>
+                            <span>Coordinator Leaderboard</span>
+                            <svg class="monitor-section-icon monitor-section-icon--coord monitor-section-icon--trailing" viewBox="0 0 48 48" aria-hidden="true">
+                                <path d="M12 24 24 12l12 12-12 12z" />
+                                <path d="M12 24h24M24 12v24" />
+                                <circle class="monitor-coord-node monitor-coord-node--one" cx="12" cy="24" r="4" />
+                                <circle class="monitor-coord-node monitor-coord-node--two" cx="24" cy="12" r="4" />
+                                <circle class="monitor-coord-node monitor-coord-node--three" cx="36" cy="24" r="4" />
+                                <circle class="monitor-coord-node monitor-coord-node--four" cx="24" cy="36" r="4" />
+                            </svg>
+                        </h3>
                         <div class="table-container" style="max-height: 30vh; overflow-y: auto;">
                             <table id="coordDataTable">
                                 <thead>
@@ -359,7 +438,21 @@
                     
                     <!-- Dedicated Driver Table -->
                     <div id="driverTableContainer" style="display: none; margin-top: 20px;">
-                        <h3 style="margin: 0 0 10px 0; color: #f57c00;">🚐 Driver Leaderboard</h3>
+                        <h3 class="monitor-section-title monitor-section-title--driver" style="margin: 0 0 10px 0; color: #f57c00;">
+                            <svg class="monitor-section-icon monitor-section-icon--driver" viewBox="0 0 64 40" aria-hidden="true">
+                                <path class="monitor-route-path" d="M5 30h11l8-18h14l8 18h13" />
+                                <circle class="monitor-route-stop" cx="6" cy="30" r="3" />
+                                <circle class="monitor-route-stop" cx="58" cy="30" r="3" />
+                                <circle class="monitor-route-marker" cx="5" cy="30" r="4" />
+                            </svg>
+                            <span>Driver Leaderboard</span>
+                            <svg class="monitor-section-icon monitor-section-icon--driver monitor-section-icon--trailing" viewBox="0 0 64 40" aria-hidden="true">
+                                <path class="monitor-route-path" d="M5 30h11l8-18h14l8 18h13" />
+                                <circle class="monitor-route-stop" cx="6" cy="30" r="3" />
+                                <circle class="monitor-route-stop" cx="58" cy="30" r="3" />
+                                <circle class="monitor-route-marker" cx="5" cy="30" r="4" />
+                            </svg>
+                        </h3>
                         <div class="table-container" style="max-height: 30vh; overflow-y: auto;">
                             <table id="driverDataTable">
                                 <thead>

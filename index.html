@@ -15,6 +15,7 @@
     </script>
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/monitor.css">
+    <link rel="stylesheet" href="css/worker_status.css">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
     <!-- Add this new line for the Zip functionality -->
@@ -57,9 +58,21 @@
 
     <div id="globalUserBanner" style="display: none; background: var(--btn-bg); color: var(--text-color); padding: 8px 15px; font-weight: bold; font-size: 14px; text-align: center; letter-spacing: 1px; border-bottom: 2px solid var(--border-color); z-index: 9999; position: sticky; top: 0;">
 
-        <!--Left Side (Version & Notifications) -->
-        <div id="bannerLeftSide" style="position: absolute; left: 15px; top: 50%; transform: translateY(-50%); display: flex; gap: 15px; align-items: center;">
+        <!--Left Side (Version & Automation Status) -->
+        <div id="bannerLeftSide" style="position: absolute; left: 15px; top: 50%; transform: translateY(-50%); display: flex; gap: 10px; align-items: center;">
             <span id="appVersionDisplay" style="font-size: 12px; font-family: monospace; opacity: 0.8; font-weight: normal; background: rgba(0,0,0,0.1); padding: 2px 6px; border-radius: 4px;" title="Current System Version"></span>
+            <button id="btnGspnWorkerStatus" type="button" class="gspn-auto-btn is-offline" data-gspn-worker-indicator title="GSPN Automation: Offline (no active workers). Click to view queue." aria-label="GSPN Automation Status">
+                <span class="gspn-auto-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                        <circle class="gspn-orbit" cx="12" cy="12" r="9.5" stroke-dasharray="3 3"/>
+                        <g class="gspn-gear">
+                            <path d="M12 6.5v1.6M12 15.9v1.6M6.5 12h1.6M15.9 12h1.6M8.1 8.1l1.1 1.1M14.8 14.8l1.1 1.1M15.9 8.1l-1.1 1.1M9.2 14.8l-1.1 1.1"/>
+                            <circle cx="12" cy="12" r="3.6"/>
+                        </g>
+                    </svg>
+                </span>
+                <span id="gspnAutoCount" class="gspn-auto-count"></span>
+            </button>
         </div>
         
         <!-- Center: User Info -->
@@ -241,6 +254,19 @@
 
                     <button id="txtUploadBtn" style="padding: 6px 12px; border-radius: 4px; cursor: pointer;">Upload a .txt</button>
                     <input type="file" id="txtFileInput" accept=".txt" style="display: none;">
+
+                    <button id="btnGspnSync" type="button" class="gspn-sync-btn is-offline" data-gspn-worker-indicator title="Request a GSPN worker to fetch &amp; collect orders">
+                        <span class="gspn-auto-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24">
+                                <circle class="gspn-orbit" cx="12" cy="12" r="9.5" stroke-dasharray="3 3"/>
+                                <g class="gspn-gear">
+                                    <path d="M12 6.5v1.6M12 15.9v1.6M6.5 12h1.6M15.9 12h1.6M8.1 8.1l1.1 1.1M14.8 14.8l1.1 1.1M15.9 8.1l-1.1 1.1M9.2 14.8l-1.1 1.1"/>
+                                    <circle cx="12" cy="12" r="3.6"/>
+                                </g>
+                            </svg>
+                        </span>
+                        <span>Sync</span>
+                    </button>
 
                     <button id="newBlankOrderBtn" style="padding: 6px 12px; border-radius: 4px; cursor: pointer;">New Blank Order</button>
                 </div>
@@ -1560,6 +1586,137 @@
     <script src="js/drivers_fleet.js"></script>
     <script src="js/bonuses.js"></script>
     <script src="js/telephony.js"></script>
+    <script src="js/worker_status.js"></script>
+    <script src="js/gspn_sync.js"></script>
+
+    <!-- GSPN AUTOMATION WORKERS & QUEUE MODAL (WITH MY TASKS SWITCH) -->
+    <div id="gspnWorkerModal" class="gspn-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="gspnWorkerModalTitle">
+        <div class="gspn-modal">
+            <div class="gspn-modal-header">
+                <h3 id="gspnWorkerModalTitle">GSPN Automation Workers &amp; Queue</h3>
+                <button id="btnCloseGspnWorkerModal" type="button" class="gspn-modal-close" aria-label="Close">X</button>
+            </div>
+            <div class="gspn-modal-body">
+                <div>
+                    <div class="gspn-section-title">
+                        <span>Workers</span>
+                        <span id="gspnModalSummary" style="font-weight: normal; text-transform: none; letter-spacing: 0;">0 online · 0 queued</span>
+                    </div>
+                    <div id="gspnModalWorkers" class="gspn-workers-list">
+                        <div class="gspn-empty">Loading workers...</div>
+                    </div>
+                </div>
+                <div>
+                    <div class="gspn-section-title">
+                        <span>Tasks</span>
+                        <div class="gspn-tab-switch">
+                            <button id="gspnTabAll" type="button" class="gspn-tab-btn is-active">All Queue &amp; History</button>
+                            <button id="gspnTabMine" type="button" class="gspn-tab-btn">My Tasks (0)</button>
+                        </div>
+                    </div>
+                    <div id="gspnModalJobs" class="gspn-jobs-list">
+                        <div class="gspn-empty">Loading queue...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- GSPN SYSTEM SYNC REQUEST MODAL -->
+    <div id="gspnSyncModal" class="gspn-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="gspnSyncModalTitle">
+        <div class="gspn-modal" style="max-width: 560px;">
+            <div class="gspn-modal-header">
+                <h3 id="gspnSyncModalTitle">Sync Orders from GSPN (Worker)</h3>
+                <button id="btnCloseGspnSyncModal" type="button" class="gspn-modal-close" aria-label="Close">X</button>
+            </div>
+            <div class="gspn-modal-body">
+                <div class="gspn-sync-form">
+                    <div>
+                        <div class="gspn-section-title" style="margin-bottom: 5px;">
+                            <span>Branches to Scan</span>
+                            <span class="gspn-meta" style="text-transform: none; letter-spacing: 0;">Quick Search (Open Data)</span>
+                        </div>
+                        <div id="syncBranchesGrid" class="gspn-sync-grid"></div>
+                    </div>
+
+                    <div>
+                        <div class="gspn-section-title" style="margin-bottom: 5px;">
+                            <span>Statuses</span>
+                            <span style="text-transform: none; letter-spacing: 0;">
+                                <button id="syncStatusAll" type="button" class="gspn-sync-mini-link">All</button>
+                                <button id="syncStatusNone" type="button" class="gspn-sync-mini-link">None</button>
+                            </span>
+                        </div>
+                        <div id="syncStatusList" class="gspn-sync-status-list"></div>
+                    </div>
+
+                    <details id="syncReasonsDock" class="gspn-sync-dock">
+                        <summary>
+                            <span id="syncReasonsTitle">Reasons (all checked by default)</span>
+                            <span class="gspn-meta" style="font-weight: normal;">Uncheck to exclude</span>
+                        </summary>
+                        <div class="gspn-sync-dock-body">
+                            <div id="syncReasonGroups" style="display:flex; flex-direction:column; gap:6px;"></div>
+                        </div>
+                    </details>
+
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-weight:600;">
+                        <input id="syncEnableDateFilter" type="checkbox" /> Filter by Date Range
+                    </label>
+                    <div id="syncDateWrap" style="display:none; flex-direction:column; gap:6px; padding:8px; border:1px solid var(--border-color, #334155); border-radius:6px; background:rgba(0,0,0,0.14);">
+                        <div class="gspn-sync-date-row">
+                            <select id="syncDateField" style="padding:3px 6px; border-radius:5px; border:1px solid var(--border-color,#475569); background:rgba(0,0,0,0.25); color:inherit; font-size:11.5px;">
+                                <option value="appDate" selected>App Date</option>
+                                <option value="createdDate">Created Date</option>
+                            </select>
+                            <label><input id="syncIncludeBlankDate" type="checkbox" checked /> Keep 00.00.0000</label>
+                        </div>
+                        <div class="gspn-sync-date-row">
+                            <label>From <input id="syncDateFrom" type="date" /></label>
+                            <label>To <input id="syncDateTo" type="date" /></label>
+                        </div>
+                    </div>
+
+                    <details class="gspn-sync-dock">
+                        <summary>
+                            <span id="syncWarrantyTitle">Warranty Status (2/2)</span>
+                            <span>
+                                <button id="syncWtyAll" type="button" class="gspn-sync-mini-link">All</button>
+                                <button id="syncWtyNone" type="button" class="gspn-sync-mini-link">None</button>
+                            </span>
+                        </summary>
+                        <div class="gspn-sync-dock-body">
+                            <div id="syncWarrantyGrid" class="gspn-sync-grid">
+                                <label><input type="checkbox" value="IW" checked /> In Warranty</label>
+                                <label><input type="checkbox" value="OW" checked /> Out of Warranty</label>
+                            </div>
+                        </div>
+                    </details>
+
+                    <details class="gspn-sync-dock">
+                        <summary>
+                            <span id="syncDevicesTitle">Device Types (12/12)</span>
+                            <span>
+                                <button id="syncDevAll" type="button" class="gspn-sync-mini-link">All</button>
+                                <button id="syncDevNone" type="button" class="gspn-sync-mini-link">None</button>
+                            </span>
+                        </summary>
+                        <div class="gspn-sync-dock-body">
+                            <div id="syncDevicesGrid" class="gspn-sync-grid"></div>
+                        </div>
+                    </details>
+
+                    <div class="gspn-meta">
+                        This queues a task for any online GSPN worker. You can close this window and keep working — we'll notify you when it finishes, and your results will stay saved in <strong>My Tasks</strong>.
+                    </div>
+                </div>
+            </div>
+            <div class="gspn-modal-footer">
+                <button id="btnCancelGspnSync" type="button" class="gspn-action-btn">Cancel</button>
+                <button id="btnSubmitSyncJob" type="button" class="gspn-action-btn is-primary">Start Sync</button>
+            </div>
+        </div>
+    </div>
     
 
     <!-- USER HISTORY SIDE PANEL -->

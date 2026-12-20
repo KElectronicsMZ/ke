@@ -1,0 +1,668 @@
+/* ============================================================================
+   GSPN Automation Workers & Queue Viewer — Isolated Styles
+   Kept separate from css/style.css so future worker features can grow cleanly.
+   ============================================================================ */
+
+.gspn-auto-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(0, 0, 0, 0.2);
+    color: var(--text-color, #fff);
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.gspn-auto-btn:hover {
+    background: rgba(0, 0, 0, 0.34);
+}
+
+.gspn-auto-btn .gspn-auto-icon {
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.gspn-auto-btn .gspn-auto-icon svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* Offline (default): crisp dark red & completely stopped */
+.gspn-auto-btn.is-offline {
+    color: #b91c1c;
+    border-color: rgba(185, 28, 28, 0.72);
+    background: rgba(185, 28, 28, 0.14);
+}
+
+.gspn-auto-btn.is-offline .gspn-gear,
+.gspn-auto-btn.is-offline .gspn-orbit {
+    animation: none;
+}
+
+/* Online / working: rich dark green & smoothly animated */
+.gspn-auto-btn.is-online {
+    color: #166534;
+    border-color: rgba(21, 128, 61, 0.8);
+    background: rgba(21, 128, 61, 0.16);
+    box-shadow: 0 0 8px rgba(21, 128, 61, 0.3);
+}
+
+.gspn-auto-btn.is-online .gspn-gear {
+    transform-origin: 12px 12px;
+    animation: gspnWorkerSpin 4.5s linear infinite;
+}
+
+.gspn-auto-btn.is-online .gspn-orbit {
+    transform-origin: 12px 12px;
+    animation: gspnWorkerPulse 1.8s ease-in-out infinite;
+}
+
+/* Busy (actively executing a queued task): faster spin + stronger glow */
+.gspn-auto-btn.is-busy {
+    color: #14532d;
+    border-color: rgba(21, 128, 61, 0.95);
+    background: rgba(21, 128, 61, 0.24);
+    box-shadow: 0 0 12px rgba(21, 128, 61, 0.45);
+}
+
+.gspn-auto-btn.is-busy .gspn-gear {
+    transform-origin: 12px 12px;
+    animation: gspnWorkerSpin 1.8s linear infinite;
+}
+
+.gspn-auto-btn.is-busy .gspn-orbit {
+    transform-origin: 12px 12px;
+    animation: gspnWorkerPulse 1s ease-in-out infinite;
+}
+
+.gspn-auto-count {
+    font-family: monospace;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+@keyframes gspnWorkerSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+@keyframes gspnWorkerPulse {
+    0%, 100% { opacity: 0.45; transform: scale(0.95); }
+    50% { opacity: 1; transform: scale(1.06); }
+}
+
+/* Read-only Workers & Queue Modal */
+.gspn-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.62);
+    z-index: 10050;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.gspn-modal-backdrop.is-open {
+    display: flex;
+}
+
+.gspn-modal {
+    width: 100%;
+    max-width: 720px;
+    max-height: 82vh;
+    background: var(--card-bg, #1f242c);
+    color: var(--text-color, #f1f5f9);
+    border: 1px solid var(--border-color, #334155);
+    border-radius: 10px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    text-align: left;
+    font-weight: normal;
+    letter-spacing: normal;
+}
+
+.gspn-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border-color, #334155);
+}
+
+.gspn-modal-header h3 {
+    margin: 0;
+    font-size: 15px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.gspn-modal-close {
+    background: transparent;
+    border: 1px solid var(--border-color, #475569);
+    color: var(--text-color, #f1f5f9);
+    border-radius: 6px;
+    width: 28px;
+    height: 28px;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+.gspn-modal-close:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.gspn-modal-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.gspn-section-title {
+    margin: 0 0 8px 0;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    opacity: 0.78;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.gspn-workers-list,
+.gspn-jobs-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.gspn-empty {
+    font-size: 12.5px;
+    opacity: 0.7;
+    padding: 10px 12px;
+    border: 1px dashed var(--border-color, #475569);
+    border-radius: 8px;
+    text-align: center;
+}
+
+.gspn-worker-item {
+    border: 1px solid var(--border-color, #334155);
+    border-radius: 8px;
+    padding: 9px 11px;
+    background: rgba(0, 0, 0, 0.14);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+}
+
+.gspn-worker-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.gspn-pill {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    text-transform: uppercase;
+}
+
+.gspn-pill.is-idle { background: rgba(21, 128, 61, 0.16); color: #166534; }
+.gspn-pill.is-busy { background: rgba(2, 132, 199, 0.16); color: #0369a1; }
+.gspn-pill.is-paused { background: rgba(180, 83, 9, 0.16); color: #92400e; }
+.gspn-pill.is-offline { background: rgba(185, 28, 28, 0.16); color: #991b1b; }
+.gspn-pill.is-queued { background: rgba(71, 85, 105, 0.18); color: #334155; }
+.gspn-pill.is-running { background: rgba(2, 132, 199, 0.16); color: #0369a1; }
+.gspn-pill.is-completed { background: rgba(21, 128, 61, 0.16); color: #166534; }
+.gspn-pill.is-failed,
+.gspn-pill.is-interrupted { background: rgba(185, 28, 28, 0.18); color: #991b1b; }
+.gspn-pill.is-cancelled { background: rgba(71, 85, 105, 0.16); color: #475569; }
+
+.gspn-meta {
+    font-size: 11px;
+    opacity: 0.78;
+}
+
+.gspn-job-item {
+    border: 1px solid var(--border-color, #334155);
+    border-radius: 8px;
+    padding: 9px 11px;
+    background: rgba(0, 0, 0, 0.14);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+}
+
+.gspn-job-item.is-interrupted {
+    border-color: rgba(248, 113, 113, 0.65);
+    background: rgba(239, 68, 68, 0.08);
+}
+
+.gspn-job-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.gspn-queue-pos {
+    font-family: monospace;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.gspn-progress-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+}
+
+.gspn-progress-fill {
+    height: 100%;
+    background: #15803d;
+    transition: width 0.25s ease;
+}
+
+.gspn-progress-fill.is-interrupted {
+    background: #b91c1c;
+}
+
+.gspn-checkpoints {
+    margin: 2px 0 0 0;
+    padding-left: 16px;
+    font-size: 11px;
+    opacity: 0.85;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.gspn-interrupted-note {
+    font-size: 11px;
+    color: #fca5a5;
+    font-weight: 600;
+}
+
+/* Shared animated gear styling for ANY button that triggers a GSPN worker */
+[data-gspn-worker-indicator] .gspn-auto-icon {
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+[data-gspn-worker-indicator] .gspn-auto-icon svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+[data-gspn-worker-indicator].is-offline {
+    color: #b91c1c !important;
+    border-color: rgba(185, 28, 28, 0.72) !important;
+    background: rgba(185, 28, 28, 0.14) !important;
+}
+
+[data-gspn-worker-indicator].is-offline .gspn-gear,
+[data-gspn-worker-indicator].is-offline .gspn-orbit {
+    animation: none;
+}
+
+[data-gspn-worker-indicator].is-online {
+    color: #166534 !important;
+    border-color: rgba(21, 128, 61, 0.8) !important;
+    background: rgba(21, 128, 61, 0.16) !important;
+    box-shadow: 0 0 8px rgba(21, 128, 61, 0.28);
+}
+
+[data-gspn-worker-indicator].is-online .gspn-gear {
+    transform-origin: 12px 12px;
+    animation: gspnWorkerSpin 4.5s linear infinite;
+}
+
+[data-gspn-worker-indicator].is-online .gspn-orbit {
+    transform-origin: 12px 12px;
+    animation: gspnWorkerPulse 1.8s ease-in-out infinite;
+}
+
+[data-gspn-worker-indicator].is-busy {
+    color: #14532d !important;
+    border-color: rgba(21, 128, 61, 0.95) !important;
+    background: rgba(21, 128, 61, 0.24) !important;
+    box-shadow: 0 0 12px rgba(21, 128, 61, 0.45);
+}
+
+[data-gspn-worker-indicator].is-busy .gspn-gear {
+    transform-origin: 12px 12px;
+    animation: gspnWorkerSpin 1.8s linear infinite;
+}
+
+[data-gspn-worker-indicator].is-busy .gspn-orbit {
+    transform-origin: 12px 12px;
+    animation: gspnWorkerPulse 1s ease-in-out infinite;
+}
+
+/* System Sync button (compact button next to Upload a .txt) */
+.gspn-sync-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.gspn-sync-btn:hover {
+    background: rgba(0, 0, 0, 0.36);
+}
+
+/* Queue / My Tasks switch inside modal */
+.gspn-tab-switch {
+    display: inline-flex;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 7px;
+    border: 1px solid var(--border-color, #334155);
+    background: rgba(0, 0, 0, 0.2);
+}
+
+.gspn-tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-color, #e2e8f0);
+    opacity: 0.72;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.gspn-tab-btn.is-active {
+    opacity: 1;
+    background: #15803d;
+    color: #ffffff;
+}
+
+.gspn-job-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin-top: 2px;
+}
+
+.gspn-action-btn {
+    padding: 4px 9px;
+    border-radius: 5px;
+    border: 1px solid var(--border-color, #475569);
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-color, #f1f5f9);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.gspn-action-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.gspn-action-btn.is-primary {
+    background: #15803d;
+    border-color: #166534;
+    color: #fff;
+}
+
+.gspn-action-btn.is-primary:hover:not(:disabled) {
+    background: #166534;
+}
+
+.gspn-action-btn.is-danger {
+    background: rgba(185, 28, 28, 0.14);
+    border-color: rgba(185, 28, 28, 0.65);
+    color: #991b1b;
+}
+
+.gspn-action-btn.is-danger:hover:not(:disabled) {
+    background: #b91c1c;
+    color: #fff;
+}
+
+.gspn-action-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+/* Toast notification banner (non-blocking when user's task completes) */
+.gspn-toast-wrap {
+    position: fixed;
+    top: 52px;
+    right: 16px;
+    z-index: 10060;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 340px;
+}
+
+.gspn-toast {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    background: #14532d;
+    color: #ecfdf5;
+    border: 1px solid #4ade80;
+    border-radius: 8px;
+    padding: 10px 12px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    font-size: 12px;
+    cursor: pointer;
+    text-align: left;
+}
+
+.gspn-toast.is-info {
+    background: #1e3a5f;
+    border-color: #60a5fa;
+    color: #eff6ff;
+}
+
+.gspn-toast.is-error {
+    background: #7f1d1d;
+    border-color: #f87171;
+    color: #fef2f2;
+}
+
+.gspn-toast-close {
+    background: transparent;
+    border: none;
+    color: inherit;
+    opacity: 0.75;
+    font-weight: bold;
+    cursor: pointer;
+    padding: 0 2px;
+}
+
+/* Sync Request Modal form styles (collapsible docks mirroring extension) */
+.gspn-sync-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 12px;
+}
+
+.gspn-sync-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px 10px;
+}
+
+.gspn-sync-grid label,
+.gspn-sync-status-list label,
+.gspn-sync-reason-list label {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    cursor: pointer;
+    line-height: 1.3;
+}
+
+.gspn-sync-status-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color, #334155);
+    background: rgba(0, 0, 0, 0.16);
+    max-height: 155px;
+    overflow-y: auto;
+}
+
+.gspn-sync-dock {
+    border: 1px solid var(--border-color, #334155);
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.14);
+    overflow: hidden;
+}
+
+.gspn-sync-dock > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 12px;
+    user-select: none;
+}
+
+.gspn-sync-dock-body {
+    padding: 8px 10px;
+    border-top: 1px solid var(--border-color, #334155);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.gspn-sync-reason-group {
+    border: 1px solid var(--border-color, #334155);
+    border-radius: 5px;
+    background: rgba(0, 0, 0, 0.15);
+    overflow: hidden;
+}
+
+.gspn-sync-reason-group > summary {
+    padding: 5px 8px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 11.5px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.gspn-sync-reason-list {
+    padding: 6px 8px;
+    border-top: 1px solid var(--border-color, #334155);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 140px;
+    overflow-y: auto;
+    font-size: 11.5px;
+}
+
+.gspn-sync-mini-link {
+    border: none;
+    background: none;
+    color: #60a5fa;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 0 3px;
+}
+
+.gspn-sync-date-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.gspn-sync-date-row label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+}
+
+.gspn-sync-date-row input[type="date"] {
+    padding: 3px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--border-color, #475569);
+    background: rgba(0, 0, 0, 0.25);
+    color: inherit;
+    font-size: 11.5px;
+}
+
+.gspn-modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border-color, #334155);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .gspn-auto-btn .gspn-gear,
+    .gspn-auto-btn .gspn-orbit,
+    [data-gspn-worker-indicator] .gspn-gear,
+    [data-gspn-worker-indicator] .gspn-orbit {
+        animation: none !important;
+    }
+}

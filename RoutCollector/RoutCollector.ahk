@@ -4,7 +4,7 @@ SetWorkingDir %A_ScriptDir%
 
 ; --- LOCAL SCRIPT EXPIRATION SAFETY GATEKEEPER ---
 ; Target expiration stamp: July 1st, 2026 (Format: YYYYMMDD)
-ExpirationDate := "20261201" ;chnge this to add more time
+ExpirationDate := "20271201" ;chnge this to add more time
 
 ; A_YYYY . A_MM . A_DD builds today's local date string (e.g., 20260616)
 CurrentLocalDate := A_YYYY . A_MM . A_DD

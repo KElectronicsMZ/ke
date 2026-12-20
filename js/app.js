@@ -1131,10 +1131,13 @@ function sortMyOrders(colKey) {
             const parseDateValue = (str) => {
                 if (!str) return 0;
                 if (typeof str !== 'string') return 0;
-                const parts = str.trim().split(/[\.\/\-]/);
+                const cleanStr = str.trim();
+                const isDotMdy = cleanStr.includes('.');
+                const parts = cleanStr.split(/[\.\/\-]/);
                 if (parts.length !== 3) return 0;
-                const m = parseInt(parts[0], 10) - 1;
-                const d = parseInt(parts[1], 10);
+                // DD-MM-YYYY (KE standard) vs legacy dotted MM.DD.YYYY (GSPN)
+                const d = parseInt(isDotMdy ? parts[1] : parts[0], 10);
+                const m = parseInt(isDotMdy ? parts[0] : parts[1], 10) - 1;
                 let y = parseInt(parts[2], 10);
                 if (isNaN(m) || isNaN(d) || isNaN(y)) return 0;
                 if (y < 100) y += 2000;
@@ -2424,12 +2427,12 @@ confirmTechBtn.addEventListener('click', async () => {
     // Override the collected_reason with the compounded string for database mapping
     const reasonForDb = combinedReason;
 
-    // --- FORMAT DATE TO MM.DD.YYYY ---
+    // --- FORMAT DATE TO DD-MM-YYYY (KE standard) ---
     let formattedScheduledDate = '';
     if (mainReason === 'Scheduled تأجيل' && scheduledDateInput.value) {
         const parts = scheduledDateInput.value.split('-'); // HTML5 input="date" strictly outputs YYYY-MM-DD
         if (parts.length === 3) {
-            formattedScheduledDate = `${parts[1]}.${parts[2]}.${parts[0]}`; // Reassemble to MM.DD.YYYY
+            formattedScheduledDate = `${parts[2]}-${parts[1]}-${parts[0]}`; // Reassemble to DD-MM-YYYY
         }
     }
     // --------------------------------------

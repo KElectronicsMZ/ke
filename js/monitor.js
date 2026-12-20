@@ -193,6 +193,7 @@ function renderMonitorLeaderboard(dataPool = currentFilteredMonitorRows) {
     coordLeaderboardData = resolvedMetrics.coordData;
     driverLeaderboardData = resolvedMetrics.driverData;
     monitorSortConfig = { table: '', col: '', dir: 'desc' }; 
+    document.dispatchEvent(new CustomEvent('monitor-leaderboard-updated'));
 
     monitorPage.classList.remove('monitor-results-entering');
     requestAnimationFrame(() => monitorPage.classList.add('monitor-results-entering'));

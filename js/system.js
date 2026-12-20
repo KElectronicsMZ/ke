@@ -64,8 +64,8 @@ async function loadDatabaseData() {
     let data = [];
     
     if (startInput && endInput) {
-        const start = new Date(startInput);
-        const end = new Date(endInput);
+        const start = new Date(`${startInput}T00:00:00`);
+        const end = new Date(`${endInput}T00:00:00`);
         
         let dateStringsToFetch = [];
         let currentDay = new Date(start);
@@ -76,9 +76,10 @@ async function loadDatabaseData() {
             const mm = String(currentDay.getMonth() + 1).padStart(2, '0');
             const yyyy = currentDay.getFullYear();
             
-            // Build the string formats that match your database entries exactly
-            dateStringsToFetch.push(`${mm}.${dd}.${yyyy}`); // Example: 07.28.2026
-            dateStringsToFetch.push(`${mm}/${dd}/${yyyy}`); // Example: 07/28/2026
+            // Primary KE standard DD-MM-YYYY + fallbacks for legacy formats
+            dateStringsToFetch.push(`${dd}-${mm}-${yyyy}`); // Example: 28-07-2026
+            dateStringsToFetch.push(`${mm}.${dd}.${yyyy}`); // Legacy: 07.28.2026
+            dateStringsToFetch.push(`${mm}/${dd}/${yyyy}`); // Legacy: 07/28/2026
             dateStringsToFetch.push(`${dd}.${mm}.${yyyy}`); // Fallback
             dateStringsToFetch.push(`${dd}/${mm}/${yyyy}`); // Fallback
             
@@ -903,14 +904,21 @@ function sortColumn(colKey) {
             return currentDir === 'asc' ? Number(valA) - Number(valB) : Number(valB) - Number(valA);
         }
 
-        // 2. DATA TYPE: DATE (Convert dd/mm/yy format to computer-readable time)
+        // 2. DATA TYPE: DATE (Supports DD-MM-YYYY, DD/MM/YY, and legacy MM.DD.YYYY)
         if (colKey === 'date' && valA && valB) {
-            const partsA = valA.split('/');
-            const partsB = valB.split('/');
-            // Assumes 20yy for the year part
-            const dateA = new Date(`20${partsA[2]}`, partsA[1] - 1, partsA[0]);
-            const dateB = new Date(`20${partsB[2]}`, partsB[1] - 1, partsB[0]);
-            return currentDir === 'asc' ? dateA - dateB : dateB - dateA;
+            const parseKeDate = (str) => {
+                const s = String(str).trim();
+                const isDotMdy = s.includes('.');
+                const parts = s.split(/[\.\/\-]/);
+                if (parts.length !== 3) return 0;
+                const d = parseInt(isDotMdy ? parts[1] : parts[0], 10);
+                const m = parseInt(isDotMdy ? parts[0] : parts[1], 10) - 1;
+                let y = parseInt(parts[2], 10);
+                if (isNaN(d) || isNaN(m) || isNaN(y)) return 0;
+                if (y < 100) y += 2000;
+                return new Date(y, m, d).getTime();
+            };
+            return currentDir === 'asc' ? parseKeDate(valA) - parseKeDate(valB) : parseKeDate(valB) - parseKeDate(valA);
         }
 
         // 3. DATA TYPE: DEFAULT TEXT STRINGS
@@ -1336,7 +1344,7 @@ function getSystemExportDateRange() {
         const mm = String(cur.getMonth() + 1).padStart(2, '0');
         const yyyy = cur.getFullYear();
         ddMmYyyyList.push(`${dd}-${mm}-${yyyy}`);
-        ordersDateList.push(`${mm}.${dd}.${yyyy}`, `${mm}/${dd}/${yyyy}`, `${dd}.${mm}.${yyyy}`, `${dd}/${mm}/${yyyy}`);
+        ordersDateList.push(`${dd}-${mm}-${yyyy}`, `${mm}.${dd}.${yyyy}`, `${mm}/${dd}/${yyyy}`, `${dd}.${mm}.${yyyy}`, `${dd}/${mm}/${yyyy}`);
         cur.setDate(cur.getDate() + 1);
     }
 

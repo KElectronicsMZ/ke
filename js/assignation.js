@@ -1230,12 +1230,22 @@ function sortAssignationColumn(colKey) {
         }
 
         if (colKey === 'date' && valA && valB) {
-            const partsA = valA.split('/');
-            const partsB = valB.split('/');
-            if(partsA.length === 3 && partsB.length === 3) {
-                const dateA = new Date(`20${partsA[2]}`, partsA[1] - 1, partsA[0]);
-                const dateB = new Date(`20${partsB[2]}`, partsB[1] - 1, partsB[0]);
-                return currentDir === 'asc' ? dateA - dateB : dateB - dateA;
+            const parseKeDate = (str) => {
+                const s = String(str).trim();
+                const isDotMdy = s.includes('.');
+                const parts = s.split(/[\.\/\-]/);
+                if (parts.length !== 3) return 0;
+                const d = parseInt(isDotMdy ? parts[1] : parts[0], 10);
+                const m = parseInt(isDotMdy ? parts[0] : parts[1], 10) - 1;
+                let y = parseInt(parts[2], 10);
+                if (isNaN(d) || isNaN(m) || isNaN(y)) return 0;
+                if (y < 100) y += 2000;
+                return new Date(y, m, d).getTime();
+            };
+            const timeA = parseKeDate(valA);
+            const timeB = parseKeDate(valB);
+            if (timeA || timeB) {
+                return currentDir === 'asc' ? timeA - timeB : timeB - timeA;
             }
         }
 

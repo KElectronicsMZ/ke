@@ -519,7 +519,7 @@
             const mm = String(cur.getMonth() + 1).padStart(2, '0');
             const yyyy = cur.getFullYear();
             ddMmYyyyList.push(`${dd}-${mm}-${yyyy}`);
-            ordersDateList.push(`${mm}.${dd}.${yyyy}`, `${mm}/${dd}/${yyyy}`, `${dd}.${mm}.${yyyy}`, `${dd}/${mm}/${yyyy}`);
+            ordersDateList.push(`${dd}-${mm}-${yyyy}`, `${mm}.${dd}.${yyyy}`, `${mm}/${dd}/${yyyy}`, `${dd}.${mm}.${yyyy}`, `${dd}/${mm}.${yyyy}`);
             cur.setDate(cur.getDate() + 1);
         }
 

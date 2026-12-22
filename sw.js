@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v4.49'; // Mirror extension shared modules into js/shared_from_CollectorExtension
+const CACHE_NAME = 'ke-tech-cache-v4.52'; // Add 100-row pagination to KE System parts viewer
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [
@@ -34,7 +34,6 @@ const ASSETS_TO_CACHE = [
     './js/gspn_sync.js',
     './js/gspn_parts.js',
     './js/shared_from_CollectorExtension/pricing_equations.js',
-    './js/shared_from_CollectorExtension/pricing_ha.js',
     './js/shared_from_CollectorExtension/part_keywords.js',
     './manifest.json' 
 ];

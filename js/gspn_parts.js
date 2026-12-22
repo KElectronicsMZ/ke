@@ -1,7 +1,7 @@
 // ============================================================================
 // KE System — GSPN Expandable Parts Dock & Mobile-First Parts Viewer Modal
 // - Loaded as <script type="module"> so it directly imports the extension's
-//   shared pure ES modules (pricing_equations.js, pricing_ha.js, part_keywords.js)
+//   shared pure ES modules (pricing_equations.js, part_keywords.js)
 // - Manager & Admin only; gated by live [data-gspn-worker-indicator] gear state
 // - Queues `get_part_data` and `get_part_alternatives` in `public.gspn_jobs`
 // ============================================================================
@@ -9,19 +9,17 @@
 import {
     TV_ITEM_TYPES,
     TV_REGIONS,
+    HA_CATEGORIES,
+    HA_ITEM_TYPES,
+    HA_TIER_NOTES,
     parseUnitPrice,
     parseTvSizeFromModel,
     decodeSamsungModel,
     guessTvItemType,
-    calculateTvQuote,
-} from "./shared_from_CollectorExtension/pricing_equations.js";
-import {
-    HA_CATEGORIES,
-    HA_ITEM_TYPES,
-    HA_TIER_NOTES,
     guessHaItemType,
+    calculateTvQuote,
     calculateHaQuote,
-} from "./shared_from_CollectorExtension/pricing_ha.js";
+} from "./shared_from_CollectorExtension/pricing_equations.js";
 import { matchPartTechKeywords } from "./shared_from_CollectorExtension/part_keywords.js";
 
 const GEAR_SVG = `
@@ -36,6 +34,8 @@ const GEAR_SVG = `
     </span>
 `;
 
+const PARTS_PAGE_SIZE = 100;
+
 const partsUIState = {
     dockTicket: null,
     dockExpanded: false,
@@ -48,6 +48,7 @@ const partsUIState = {
     modalPendingVersions: [],
     allRows: [],
     filteredRows: [],
+    page: 0,
     keywords: "",
     colFilters: {},
     viewMode: window.innerWidth <= 760 ? "cards" : "table",
@@ -388,7 +389,7 @@ function renderDock() {
 }
 
 // ============================================================================
-// Price Calculator (shared pricing_equations.js + pricing_ha.js)
+// Price Calculator (unified pricing_equations.js — TV + HA)
 // ============================================================================
 function computeActiveQuote() {
     const decoded = decodeSamsungModel(partsUIState.modalModel || "");
@@ -436,6 +437,7 @@ function addPartToCalculator(partRow) {
         description: partRow.description || "",
         techKeyword: partRow.techKeyword || getTechKeywordForRow(partRow, modelCode),
         partPrice: parsedPrice,
+        qty: 1,
         itemType,
     });
 
@@ -449,8 +451,11 @@ function renderBreakdownHtml(quote) {
     const partBlocks = quote.parts
         .map((p) => {
             const b = p.breakdown || {};
+            const baseLabel = b.qty > 1
+                ? `Base Price (${formatMoney(b.unitPrice)} × ${b.qty})`
+                : "Base Price (GSPN Unit Price)";
             const lines = [
-                `<div class="gspn-bd-row"><span>Base Price (GSPN Unit Price)</span><strong>${formatMoney(b.basePrice)} EGP</strong></div>`,
+                `<div class="gspn-bd-row"><span>${baseLabel}</span><strong>${formatMoney(b.basePrice)} EGP</strong></div>`,
             ];
             if (b.multiplierLabel && b.multiplierAmount) {
                 lines.push(`<div class="gspn-bd-row"><span>${escapeHtml(b.multiplierLabel)}</span><span>+${formatMoney(b.multiplierAmount)}</span></div>`);
@@ -531,6 +536,7 @@ function renderPartsModalCalculator() {
                     <div class="gspn-calc-row-controls">
                         <select data-calc-type="${escapeHtml(p.id)}">${opts}</select>
                         <input type="number" step="0.01" min="0" data-calc-price="${escapeHtml(p.id)}" value="${escapeHtml(p.partPrice)}" title="GSPN Unit Price (tax-excluded)" />
+                        <input type="number" step="1" min="1" data-calc-qty="${escapeHtml(p.id)}" value="${escapeHtml(p.qty || 1)}" title="Quantity (labor charged once per part)" style="width:52px;text-align:center;" />
                         <span class="gspn-calc-final" data-calc-final="${escapeHtml(p.id)}" title="Click to view price breakdown">${formatMoney(p.finalPrice)} EGP</span>
                     </div>
                 </div>
@@ -620,6 +626,20 @@ function renderPartsModalCalculator() {
             const target = partsUIState.calcParts.find((x) => x.id === inp.dataset.calcPrice);
             if (!target) return;
             target.partPrice = parseUnitPrice(inp.value);
+            const q = computeActiveQuote();
+            partsUIState.lastQuote = q;
+            const rowEl = inp.closest(".gspn-calc-row");
+            const computed = q.parts.find((x) => x.id === target.id);
+            const finalEl = rowEl?.querySelector(".gspn-calc-final");
+            if (finalEl && computed) finalEl.textContent = `${formatMoney(computed.finalPrice)} EGP`;
+            updateCalcTotalsOnly(q);
+        });
+    });
+    box.querySelectorAll("[data-calc-qty]").forEach((inp) => {
+        inp.addEventListener("input", () => {
+            const target = partsUIState.calcParts.find((x) => x.id === inp.dataset.calcQty);
+            if (!target) return;
+            target.qty = Math.max(1, Math.floor(Number(inp.value) || 1));
             const q = computeActiveQuote();
             partsUIState.lastQuote = q;
             const rowEl = inp.closest(".gspn-calc-row");
@@ -875,14 +895,59 @@ function wireRowActions(scopeEl, rowsToShow) {
     });
 }
 
+function getPagedSlice(rows) {
+    const total = rows.length;
+    const totalPages = Math.max(1, Math.ceil(total / PARTS_PAGE_SIZE));
+    if (partsUIState.page >= totalPages) partsUIState.page = 0;
+    if (partsUIState.page < 0) partsUIState.page = 0;
+    const startIdx = partsUIState.page * PARTS_PAGE_SIZE;
+    const rowsToShow = rows.slice(startIdx, startIdx + PARTS_PAGE_SIZE);
+    return { rowsToShow, startIdx, endIdx: startIdx + rowsToShow.length, total, totalPages, page: partsUIState.page };
+}
+
+function buildPagerHtml(paged) {
+    if (paged.total === 0) return "";
+    if (paged.totalPages <= 1) {
+        return `<div class="gspn-meta" style="padding:6px 4px;text-align:center;">Showing ${paged.startIdx + 1}–${paged.endIdx} of ${paged.total}</div>`;
+    }
+    return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 4px;">
+            <button type="button" class="gspn-action-btn" data-parts-page="prev" ${paged.page <= 0 ? "disabled" : ""}>&larr; Prev</button>
+            <span class="gspn-meta">Showing ${paged.startIdx + 1}–${paged.endIdx} of ${paged.total} (Page ${paged.page + 1}/${paged.totalPages})</span>
+            <button type="button" class="gspn-action-btn" data-parts-page="next" ${paged.page >= paged.totalPages - 1 ? "disabled" : ""}>Next &rarr;</button>
+        </div>
+    `;
+}
+
+function wirePagerButtons(scopeEl, totalPages) {
+    if (!scopeEl) return;
+    scopeEl.querySelector('[data-parts-page="prev"]')?.addEventListener("click", () => {
+        if (partsUIState.page > 0) {
+            partsUIState.page--;
+            renderPartsList();
+        }
+    });
+    scopeEl.querySelector('[data-parts-page="next"]')?.addEventListener("click", () => {
+        if (partsUIState.page < totalPages - 1) {
+            partsUIState.page++;
+            renderPartsList();
+        }
+    });
+}
+
 function refreshTableBodyInPlace() {
     partsUIState.filteredRows = getFilteredRows();
     updateSummaryText();
     const tbody = el("gspnPartsTableBody");
     if (!tbody) return;
-    const rowsToShow = partsUIState.filteredRows.slice(0, 200);
-    tbody.innerHTML = buildTableRowsHtml(rowsToShow);
-    wireRowActions(tbody, rowsToShow);
+    const paged = getPagedSlice(partsUIState.filteredRows);
+    tbody.innerHTML = buildTableRowsHtml(paged.rowsToShow);
+    wireRowActions(tbody, paged.rowsToShow);
+    const pager = el("gspnPartsPager");
+    if (pager) {
+        pager.innerHTML = buildPagerHtml(paged);
+        wirePagerButtons(pager, paged.totalPages);
+    }
 }
 
 function renderPartsList() {
@@ -946,7 +1011,8 @@ function renderPartsList() {
         return;
     }
 
-    const rowsToShow = partsUIState.filteredRows.slice(0, 200);
+    const paged = getPagedSlice(partsUIState.filteredRows);
+    const rowsToShow = paged.rowsToShow;
 
     if (partsUIState.viewMode === "table") {
         container.innerHTML = `
@@ -967,8 +1033,10 @@ function renderPartsList() {
                     <tbody id="gspnPartsTableBody">${buildTableRowsHtml(rowsToShow)}</tbody>
                 </table>
             </div>
+            <div id="gspnPartsPager">${buildPagerHtml(paged)}</div>
         `;
         wireRowActions(el("gspnPartsTableBody"), rowsToShow);
+        wirePagerButtons(el("gspnPartsPager"), paged.totalPages);
         container.querySelectorAll("[data-col-filter]").forEach((inp) => {
             inp.addEventListener("input", () => {
                 partsUIState.colFilters[inp.dataset.colFilter] = inp.value;
@@ -1019,8 +1087,10 @@ function renderPartsList() {
                     )
                     .join("")}
             </div>
+            <div id="gspnPartsPager">${buildPagerHtml(paged)}</div>
         `;
         wireRowActions(container, rowsToShow);
+        wirePagerButtons(el("gspnPartsPager"), paged.totalPages);
     }
 }
 

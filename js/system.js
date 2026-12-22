@@ -1,5 +1,32 @@
 let activeInputTarget = null; // Tracks the currently selected table cell input
 let sortDirection = {}; // Tracks if column is sorting 'asc' or 'desc'
+const SYSTEM_PAGE_SIZE = 100;
+let systemCurrentPage = 0;
+let lastSystemDisplayData = [];
+
+function parseSystemOrderDateMs(val) {
+    const s = String(val || '').trim();
+    if (!s) return 0;
+    let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() || 0;
+    m = s.match(/^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})/);
+    if (m) {
+        const a = Number(m[1]);
+        const b = Number(m[3]);
+        const y = Number(m[4]);
+        const isMonthFirst = (m[2] === '.' || m[2] === '/') && a <= 12 && b > 12;
+        const day = isMonthFirst ? b : a;
+        const month = isMonthFirst ? a : b;
+        return new Date(y, month - 1, day).getTime() || 0;
+    }
+    const fallback = Date.parse(s);
+    return Number.isNaN(fallback) ? 0 : fallback;
+}
+
+function sortSystemOrdersNewestFirst(list) {
+    if (!Array.isArray(list)) return [];
+    return list.sort((a, b) => parseSystemOrderDateMs(b?.date) - parseSystemOrderDateMs(a?.date));
+}
 
 // --- 1. SYSTEM MENU ENTRY ---
 document.getElementById('btnSystem').addEventListener('click', () => {
@@ -100,7 +127,8 @@ async function loadDatabaseData() {
         return;
     }
     
-    window.databaseOrders = data || [];
+    window.databaseOrders = sortSystemOrdersNewestFirst(data || []);
+    systemCurrentPage = 0;
     window.editedOrders = {};
     renderTableStructure();
     
@@ -169,7 +197,8 @@ if (btnFetchSystemList && systemBatchSoInput) {
         }
 
         // Wipe the existing table memory and replace it with ONLY the new data
-        window.databaseOrders = data || [];
+        window.databaseOrders = sortSystemOrdersNewestFirst(data || []);
+    systemCurrentPage = 0;
         window.editedOrders = {}; // Wipe unsaved edits to prevent ghost data from showing up
         
         // Force the table to redraw with the new limited dataset
@@ -225,7 +254,8 @@ if (btnGetLabOrders) {
             return;
         }
 
-        window.databaseOrders = data || [];
+        window.databaseOrders = sortSystemOrdersNewestFirst(data || []);
+    systemCurrentPage = 0;
         window.editedOrders = {};
         renderTableStructure();
     });
@@ -355,11 +385,55 @@ function renderTableStructure() {
     attachClickMoveLogic('headerRow', window.activeColumns, 'sys_order', renderTableStructure);
 }
 
+function renderSystemTablePager(startIdx, endIdx, total, totalPages, page) {
+    const pager = document.getElementById('systemTablePager');
+    if (!pager) return;
+    if (total === 0) {
+        pager.style.display = 'none';
+        pager.innerHTML = '';
+        return;
+    }
+    pager.style.display = 'flex';
+    if (totalPages <= 1) {
+        pager.innerHTML = '<span style="font-size:13px; color: var(--text-muted, #94a3b8); margin: 0 auto;">Showing ' + (startIdx + 1) + '–' + endIdx + ' of ' + total + '</span>';
+        return;
+    }
+    const btnBase = 'background:#1976d2; color:#ffffff; border:none; border-radius:5px; padding:6px 14px; font-size:13px; font-weight:bold;';
+    pager.innerHTML =
+        '<button type="button" id="btnSysPrevPage" ' + (page <= 0 ? 'disabled' : '') + ' style="' + btnBase + ' cursor:' + (page <= 0 ? 'not-allowed' : 'pointer') + '; opacity:' + (page <= 0 ? '0.45' : '1') + ';">&larr; Prev</button>' +
+        '<span style="font-size:13px; font-weight:500; color: var(--text-color, #1e293b); padding:0 4px;">Showing <strong>' + (startIdx + 1) + '–' + endIdx + '</strong> of <strong>' + total + '</strong> (Page ' + (page + 1) + ' / ' + totalPages + ')</span>' +
+        '<button type="button" id="btnSysNextPage" ' + (page >= totalPages - 1 ? 'disabled' : '') + ' style="' + btnBase + ' cursor:' + (page >= totalPages - 1 ? 'not-allowed' : 'pointer') + '; opacity:' + (page >= totalPages - 1 ? '0.45' : '1') + ';">Next &rarr;</button>';
+    document.getElementById('btnSysPrevPage')?.addEventListener('click', () => {
+        if (systemCurrentPage > 0) {
+            systemCurrentPage--;
+            populateTableRows(lastSystemDisplayData);
+            const tc = document.querySelector('#systemPage .table-container');
+            if (tc) tc.scrollTop = 0;
+        }
+    });
+    document.getElementById('btnSysNextPage')?.addEventListener('click', () => {
+        if (systemCurrentPage < totalPages - 1) {
+            systemCurrentPage++;
+            populateTableRows(lastSystemDisplayData);
+            const tc = document.querySelector('#systemPage .table-container');
+            if (tc) tc.scrollTop = 0;
+        }
+    });
+}
+
 function populateTableRows(dataToDisplay) {
+    lastSystemDisplayData = Array.isArray(dataToDisplay) ? dataToDisplay : [];
+    const total = lastSystemDisplayData.length;
+    const totalPages = Math.max(1, Math.ceil(total / SYSTEM_PAGE_SIZE));
+    if (systemCurrentPage >= totalPages) systemCurrentPage = 0;
+    if (systemCurrentPage < 0) systemCurrentPage = 0;
+    const startIdx = systemCurrentPage * SYSTEM_PAGE_SIZE;
+    const pageRows = lastSystemDisplayData.slice(startIdx, startIdx + SYSTEM_PAGE_SIZE);
+    const endIdx = startIdx + pageRows.length;
     const tbody = document.getElementById('tableBody');
     tbody.innerHTML = '';
 
-    dataToDisplay.forEach((row, index) => { 
+    pageRows.forEach((row, index) => { 
         const tr = document.createElement('tr');
         const currentSO = row.so;
 
@@ -372,7 +446,7 @@ function populateTableRows(dataToDisplay) {
 
         // --- Inject Row Number Cell ---
         const indexTd = document.createElement('td');
-        indexTd.textContent = index + 1; // +1 so it starts at 1 instead of 0
+        indexTd.textContent = startIdx + index + 1; // True row number across pages
         indexTd.style.textAlign = 'center';
         indexTd.style.fontWeight = 'bold';
         tr.appendChild(indexTd);
@@ -514,6 +588,7 @@ function populateTableRows(dataToDisplay) {
         });
         tbody.appendChild(tr);
     });
+    renderSystemTablePager(startIdx, endIdx, total, totalPages, systemCurrentPage);
 }
 
 // --- 7. FILTERING SYSTEM ---
@@ -574,6 +649,7 @@ function runFilters() {
         }
     });
 
+    systemCurrentPage = 0;
     populateTableRows(filteredData);
 }
 

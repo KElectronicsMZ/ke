@@ -450,3 +450,32 @@ export function getSearchHintForTerm(term) {
     null
   );
 }
+
+/**
+ * Refines "كارت مين" badges across a list of matched rows (grouped per version).
+ * - If any "كارت مين" row in a version has Location === "MAIN", keep the badge ONLY on those rows.
+ * - If none in that version has Location === "MAIN", keep all "كارت مين" badges (fallback).
+ */
+export function refineMainboardKeywords(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+  const groups = new Map();
+  for (const row of rows) {
+    if (String(row?.techKeyword || "").trim() !== "كارت مين") continue;
+    const key = String(row?.version || "__ALL__").trim().toUpperCase();
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  for (const groupRows of groups.values()) {
+    const hasMainLoc = groupRows.some(
+      (r) => String(r?.location || "").trim().toUpperCase() === "MAIN"
+    );
+    if (hasMainLoc) {
+      for (const r of groupRows) {
+        if (String(r?.location || "").trim().toUpperCase() !== "MAIN") {
+          r.techKeyword = "";
+        }
+      }
+    }
+  }
+  return rows;
+}

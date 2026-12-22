@@ -20,7 +20,7 @@ import {
     calculateTvQuote,
     calculateHaQuote,
 } from "./shared_from_CollectorExtension/pricing_equations.js";
-import { matchPartTechKeywords } from "./shared_from_CollectorExtension/part_keywords.js";
+import { matchPartTechKeywords, refineMainboardKeywords } from "./shared_from_CollectorExtension/part_keywords.js";
 
 const GEAR_SVG = `
     <span class="gspn-auto-icon" aria-hidden="true">
@@ -291,9 +291,27 @@ function renderDock() {
     } else if (latestCompleted) {
         const res = latestCompleted.result || {};
         if (res.status === "multiple_versions" && Array.isArray(res.versions) && res.versions.length > 0) {
+            const verItemsHtml = res.versions
+                .map((v, idx) => {
+                    const verCode = typeof v === "string" ? v : (v?.version || "");
+                    const verModel = typeof v === "object" && v?.model ? v.model : (res.model || ticket.model || "");
+                    return `
+                        <label class="gspn-version-item" style="padding:4px 8px;font-size:11px;">
+                            <input type="checkbox" class="gspn-dock-ver-chk" value="${escapeHtml(verCode)}" ${idx === 0 ? "checked" : ""} />
+                            <span><strong>${escapeHtml(verCode)}</strong>${verModel ? ` <span class="gspn-meta">(${escapeHtml(verModel)})</span>` : ""}</span>
+                        </label>
+                    `;
+                })
+                .join("");
             statusHtml += `
                 <div class="gspn-parts-status is-warn">
-                    Model <strong>${escapeHtml(res.model || "")}</strong> has <strong>${res.versions.length}</strong> version(s). Click <strong>Pick Version</strong> to choose which one(s) to collect.
+                    Model <strong>${escapeHtml(res.model || "")}</strong> has <strong>${res.versions.length}</strong> version(s). Check the version(s) to collect:
+                    <div class="gspn-version-grid" style="margin-top:6px;">${verItemsHtml}</div>
+                    <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+                        <button type="button" id="btnDockVerAll" class="gspn-action-btn">Select All</button>
+                        <button type="button" id="btnDockVerNone" class="gspn-action-btn">None</button>
+                        <button type="button" id="btnDockVerCollect" class="gspn-sync-btn ${indicatorClass}" data-gspn-worker-indicator ${!online ? "disabled" : ""}>${GEAR_SVG}<span>Collect Selected</span></button>
+                    </div>
                 </div>
             `;
         } else if (Array.isArray(res.parts) && res.parts.length > 0) {
@@ -385,6 +403,23 @@ function renderDock() {
 
     el("btnGspnDockView")?.addEventListener("click", () => {
         if (latestCompleted) openFromJob(latestCompleted, partsUIState.dockKeywords);
+    });
+
+    el("btnDockVerAll")?.addEventListener("click", () => {
+        mount.querySelectorAll(".gspn-dock-ver-chk").forEach((c) => (c.checked = true));
+    });
+    el("btnDockVerNone")?.addEventListener("click", () => {
+        mount.querySelectorAll(".gspn-dock-ver-chk").forEach((c) => (c.checked = false));
+    });
+    el("btnDockVerCollect")?.addEventListener("click", async () => {
+        const chosen = Array.from(mount.querySelectorAll(".gspn-dock-ver-chk:checked")).map((c) => c.value).filter(Boolean);
+        if (chosen.length === 0) return toast("Select at least one version.", "error");
+        const model = latestCompleted?.result?.model || ticket.model || "";
+        await queuePartsJob(
+            { so, model, selectedVersions: chosen, allVersions: false },
+            `Get Parts: SO ${so} (${chosen.join(", ")})`
+        );
+        renderDock();
     });
 }
 
@@ -965,14 +1000,16 @@ function renderPartsList() {
             </div>
             <div class="gspn-version-grid">
                 ${partsUIState.modalPendingVersions
-                    .map(
-                        (v, idx) => `
+                    .map((v, idx) => {
+                        const verCode = typeof v === "string" ? v : (v?.version || "");
+                        const verModel = typeof v === "object" && v?.model ? v.model : partsUIState.modalModel;
+                        return `
                     <label class="gspn-version-item">
-                        <input type="checkbox" class="gspn-ver-chk" value="${escapeHtml(v.version)}" ${idx === 0 ? "checked" : ""} />
-                        <span>${escapeHtml(v.version)} <span class="gspn-meta">(${escapeHtml(v.model || partsUIState.modalModel)})</span></span>
+                        <input type="checkbox" class="gspn-ver-chk" value="${escapeHtml(verCode)}" ${idx === 0 ? "checked" : ""} />
+                        <span>${escapeHtml(verCode)} <span class="gspn-meta">(${escapeHtml(verModel)})</span></span>
                     </label>
-                `
-                    )
+                `;
+                    })
                     .join("")}
             </div>
             <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
@@ -1002,6 +1039,7 @@ function renderPartsList() {
             row.techKeyword = getTechKeywordForRow(row, partsUIState.modalModel);
         }
     });
+    refineMainboardKeywords(partsUIState.allRows);
 
     partsUIState.filteredRows = getFilteredRows();
     updateSummaryText();

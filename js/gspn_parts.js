@@ -14,15 +14,15 @@ import {
     decodeSamsungModel,
     guessTvItemType,
     calculateTvQuote,
-} from "../RoutCollectorExtension/data/pricing_equations.js";
+} from "./shared_from_CollectorExtension/pricing_equations.js";
 import {
     HA_CATEGORIES,
     HA_ITEM_TYPES,
     HA_TIER_NOTES,
     guessHaItemType,
     calculateHaQuote,
-} from "../RoutCollectorExtension/data/pricing_ha.js";
-import { matchPartTechKeywords } from "../RoutCollectorExtension/data/part_keywords.js";
+} from "./shared_from_CollectorExtension/pricing_ha.js";
+import { matchPartTechKeywords } from "./shared_from_CollectorExtension/part_keywords.js";
 
 const GEAR_SVG = `
     <span class="gspn-auto-icon" aria-hidden="true">

@@ -31,6 +31,12 @@
     const saveFleetPermsBtn = document.getElementById('save-fleet-perms-btn');
     const fleetPermsSavedMsg = document.getElementById('fleetPermsSavedMsg');
 
+    // GSPN Worker Task Access UI elements
+    const workerPermRoleSelect = document.getElementById('workerPermRoleSelect');
+    const workerPermsContainer = document.getElementById('workerPermsContainer');
+    const saveWorkerPermsBtn = document.getElementById('save-worker-perms-btn');
+    const workerPermsSavedMsg = document.getElementById('workerPermsSavedMsg');
+
     // Maps database columns to clean labels for the UI
     const permissionMap = [
         { col: 'can_view_my_orders', label: 'My Orders' },
@@ -91,6 +97,7 @@
                 // Populate BOTH Role Dropdowns
                 roleSelectDropdown.innerHTML = '<option value="">-- Choose Role --</option>';
                 assignRoleDropdown.innerHTML = '<option value="">-- Choose Role --</option>';
+                if (workerPermRoleSelect) workerPermRoleSelect.innerHTML = '<option value="">-- Choose Role --</option>';
                 
                 Array.from(uniqueRoles).sort().forEach(role => {
                     const opt1 = document.createElement('option');
@@ -102,6 +109,13 @@
                     opt2.value = role;
                     opt2.textContent = role.toUpperCase();
                     assignRoleDropdown.appendChild(opt2);
+
+                    if (workerPermRoleSelect) {
+                        const opt3 = document.createElement('option');
+                        opt3.value = role;
+                        opt3.textContent = role.toUpperCase();
+                        workerPermRoleSelect.appendChild(opt3);
+                    }
                 });
             }
         });
@@ -194,6 +208,89 @@
             } else {
                 permSettingsSavedMsg.style.display = 'block';
                 setTimeout(() => permSettingsSavedMsg.style.display = 'none', 3000);
+            }
+        });
+    }
+
+    // 5B. GSPN Worker Task Access (Extensible JSONB map per role)
+    if (workerPermRoleSelect && workerPermsContainer && saveWorkerPermsBtn) {
+        workerPermRoleSelect.addEventListener('change', async (e) => {
+            const selectedRole = e.target.value;
+            if (workerPermsSavedMsg) workerPermsSavedMsg.style.display = 'none';
+            if (!selectedRole) {
+                workerPermsContainer.style.display = 'none';
+                saveWorkerPermsBtn.style.display = 'none';
+                return;
+            }
+
+            workerPermsContainer.innerHTML = '<span style="color: gray;">Loading worker access settings...</span>';
+            workerPermsContainer.style.display = 'flex';
+
+            const ui = window.GspnWorkerUI;
+            const items = (ui && Array.isArray(ui.WORKER_PERMISSION_ITEMS)) ? ui.WORKER_PERMISSION_ITEMS : [];
+            let saved = {};
+            try {
+                const { data } = await supabaseClient
+                    .from('role_permissions')
+                    .select('worker_permissions')
+                    .eq('role', selectedRole)
+                    .maybeSingle();
+                if (data && data.worker_permissions && typeof data.worker_permissions === 'object') {
+                    saved = data.worker_permissions;
+                }
+            } catch {
+                // ignore if table not yet created
+            }
+
+            workerPermsContainer.innerHTML = '';
+            const isAdminRole = selectedRole.toLowerCase().includes('admin');
+            items.forEach(item => {
+                const label = document.createElement('label');
+                label.style.cssText = 'display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 14px;';
+                const fallback = ui && typeof ui.getDefaultForKey === 'function'
+                    ? ui.getDefaultForKey(item.key, selectedRole)
+                    : Boolean(item.defaultAll);
+                const checked = isAdminRole
+                    ? true
+                    : (typeof saved[item.key] === 'boolean' ? saved[item.key] : fallback);
+                label.innerHTML = `
+                    <input type="checkbox" data-worker-perm="${item.key}" ${checked ? 'checked' : ''} ${isAdminRole ? 'disabled' : ''} style="width: 18px; height: 18px; cursor: ${isAdminRole ? 'not-allowed' : 'pointer'};">
+                    <span>${item.label}${isAdminRole ? ' <em style="opacity:0.65;font-size:12px;">(Always enabled for Admin)</em>' : ''}</span>
+                `;
+                workerPermsContainer.appendChild(label);
+            });
+            saveWorkerPermsBtn.style.display = isAdminRole ? 'none' : 'block';
+        });
+
+        saveWorkerPermsBtn.addEventListener('click', async () => {
+            const selectedRole = workerPermRoleSelect.value;
+            if (!selectedRole) return;
+            saveWorkerPermsBtn.disabled = true;
+            saveWorkerPermsBtn.textContent = 'Saving...';
+            if (workerPermsSavedMsg) workerPermsSavedMsg.style.display = 'none';
+
+            const permissions = {};
+            workerPermsContainer.querySelectorAll('input[data-worker-perm]').forEach(box => {
+                permissions[box.dataset.workerPerm] = box.checked;
+            });
+
+            const { error } = await supabaseClient
+                .from('role_permissions')
+                .upsert({ role: selectedRole, worker_permissions: permissions }, { onConflict: 'role' });
+
+            saveWorkerPermsBtn.disabled = false;
+            saveWorkerPermsBtn.textContent = '💾 Save Worker Task Access';
+
+            if (error) {
+                alert("Error saving worker task access: " + error.message + "\n(Make sure you added the worker_permissions jsonb column to public.role_permissions.)");
+            } else {
+                if (window.GspnWorkerUI && typeof window.GspnWorkerUI.refreshPermissions === 'function') {
+                    await window.GspnWorkerUI.refreshPermissions();
+                }
+                if (workerPermsSavedMsg) {
+                    workerPermsSavedMsg.style.display = 'block';
+                    setTimeout(() => workerPermsSavedMsg.style.display = 'none', 3000);
+                }
             }
         });
     }

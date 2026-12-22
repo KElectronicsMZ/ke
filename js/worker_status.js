@@ -11,12 +11,73 @@
     const REFRESH_INTERVAL_MS = 15 * 1000;
     const NOTIFIED_KEY = "gspnNotifiedCompletedJobs";
 
+    // Central extensible registry of every KE System UI area that sends tasks to a GSPN worker.
+    // To add a future task area, simply append one entry here (no SQL migration needed).
+    const WORKER_PERMISSION_ITEMS = [
+        { key: "worker_gear", label: "Top-Left Worker Gear & Queue Modal", defaultAll: true },
+        { key: "system_sync", label: "System Page — Sync Button", defaultAll: true },
+        { key: "order_parts", label: "Order Modal — Get Parts & Pricing Dock", defaultAll: false },
+    ];
+
     let workersCache = [];
     let jobsCache = [];
+    let workerPermsCache = {}; // { "<role_lowercase>": { worker_gear: bool, system_sync: bool, order_parts: bool, ... } }
+    const savingJobIds = new Set();
+    const savingJobProgress = new Map();
     let activeTab = "all"; // "all" | "mine"
     let realtimeChannel = null;
     let pollTimer = null;
     let subscribed = false;
+
+    function getDefaultForKey(key, roleLower = "") {
+        if (roleLower.includes("admin")) return true;
+        if (key === "order_parts") {
+            return roleLower.includes("manager") || roleLower.includes("admin");
+        }
+        const item = WORKER_PERMISSION_ITEMS.find((p) => p.key === key);
+        return item ? Boolean(item.defaultAll) : false;
+    }
+
+    function canUseWorkerTask(key) {
+        const roleLower = getCurrentRole().toLowerCase().trim();
+        if (roleLower.includes("admin")) return true;
+        const rolePerms = workerPermsCache[roleLower];
+        if (rolePerms && typeof rolePerms[key] === "boolean") {
+            return rolePerms[key];
+        }
+        return getDefaultForKey(key, roleLower);
+    }
+
+    function applyWorkerTaskVisibility() {
+        const gearBtn = document.getElementById("btnGspnWorkerStatus");
+        if (gearBtn) {
+            gearBtn.style.display = canUseWorkerTask("worker_gear") ? "" : "none";
+        }
+        const syncBtn = document.getElementById("btnGspnSync");
+        if (syncBtn) {
+            syncBtn.style.display = canUseWorkerTask("system_sync") ? "" : "none";
+        }
+        // Parts dock visibility is synced via gspn-worker-state-updated event
+    }
+
+    async function fetchWorkerPermissions() {
+        const client = getClient();
+        if (!client) return;
+        try {
+            const { data, error } = await client.from("role_permissions").select("role, worker_permissions");
+            if (!error && Array.isArray(data)) {
+                const map = {};
+                data.forEach((row) => {
+                    const r = String(row.role || "").toLowerCase().trim();
+                    if (r) map[r] = row.worker_permissions && typeof row.worker_permissions === "object" ? row.worker_permissions : {};
+                });
+                workerPermsCache = map;
+            }
+        } catch {
+            // Silent fallback to defaults before table exists
+        }
+        applyWorkerTaskVisibility();
+    }
 
     function getClient() {
         return window.supabaseClient || window._supabase || window.db || null;
@@ -188,6 +249,39 @@
         showToast(`Downloaded ${filename}`, "info");
     }
 
+    function downloadExcelForJob(job) {
+        const res = job && job.result ? job.result : {};
+        const tsv = String(res.tsv_text || "").trim();
+        if (!tsv) {
+            showToast(`Job #${job.id} has no downloadable orders.`, "error");
+            return;
+        }
+        if (typeof XLSX === "undefined" || typeof Papa === "undefined" || !Array.isArray(window.IMPORT_COLUMNS)) {
+            showToast("Excel export library not ready on this page.", "error");
+            return;
+        }
+
+        const parsed = Papa.parse(tsv, { header: false, delimiter: "\t", skipEmptyLines: true });
+        const rows = (Array.isArray(parsed.data) ? parsed.data : []).map((rowArr) =>
+            window.IMPORT_COLUMNS.map((col, idx) => {
+                let v = rowArr[idx] != null ? String(rowArr[idx]).trim() : "";
+                if (v.startsWith("'")) v = v.substring(1);
+                return v;
+            })
+        );
+
+        const headers = window.IMPORT_COLUMNS.map((c, i) => c || `col_${i + 1}`);
+        const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Orders");
+
+        const stamp = new Date(job.finished_at || Date.now()).toISOString().slice(0, 10);
+        const slug = String(res.branch_slug || "Orders").replace(/[^A-Za-z0-9_]/g, "");
+        const filename = `orders_${slug || "Orders"}_${stamp}.xlsx`;
+        XLSX.writeFile(wb, filename);
+        showToast(`Downloaded ${filename}`, "info");
+    }
+
     async function addJobResultToDatabase(job, btnEl) {
         const client = getClient();
         if (!client) return showToast("Database client not ready.", "error");
@@ -198,10 +292,12 @@
             return showToast("Import parser not ready on this page.", "error");
         }
 
-        if (btnEl) {
-            btnEl.disabled = true;
-            btnEl.textContent = "Saving...";
-        }
+        const jobKey = String(job.id);
+        if (savingJobIds.has(jobKey)) return;
+
+        savingJobIds.add(jobKey);
+        savingJobProgress.set(jobKey, "Preparing...");
+        renderModal();
 
         try {
             const parsed = Papa.parse(tsv, { header: false, delimiter: "\t", skipEmptyLines: true });
@@ -258,13 +354,12 @@
             job.result = updatedResult;
 
             showToast(`Added Job #${job.id} to database: +${inserted} new, ${updated} updated.`, "success");
-            renderModal();
         } catch (err) {
             showToast(`Import failed: ${(err && err.message) || err}`, "error");
-            if (btnEl) {
-                btnEl.disabled = false;
-                btnEl.textContent = "Add to Database";
-            }
+        } finally {
+            savingJobIds.delete(jobKey);
+            savingJobProgress.delete(jobKey);
+            renderModal();
         }
     }
 
@@ -303,6 +398,100 @@
         const finished = job.status === "completed" || job.status === "failed" || job.status === "cancelled" || isJobInterrupted(job);
         if (!finished) return false;
         return isMyJob(job);
+    }
+
+    function canCancelJob(job) {
+        if (!job || job.status !== "queued") return false;
+        return isMyJob(job);
+    }
+
+    async function cancelQueuedJob(job, btnEl) {
+        const client = getClient();
+        if (!client || !job) return;
+        if (!isMyJob(job)) {
+            showToast("You can only cancel your own queued tasks.", "error");
+            return;
+        }
+        if (job.status !== "queued") {
+            showToast("This task is no longer queued and cannot be cancelled.", "error");
+            return;
+        }
+        const ok = confirm(`Cancel queued Task #${job.id} (${job.title || job.task_type})?`);
+        if (!ok) return;
+
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.textContent = "Cancelling...";
+        }
+
+        try {
+            // Conditional update: only cancels if a worker has NOT already claimed it
+            const { data, error } = await client
+                .from("gspn_jobs")
+                .update({
+                    status: "cancelled",
+                    current_checkpoint: `Cancelled by ${getCurrentUsername() || "user"}`,
+                    finished_at: new Date().toISOString(),
+                })
+                .eq("id", job.id)
+                .eq("status", "queued")
+                .select("id");
+            if (error) throw error;
+            if (!data || data.length === 0) {
+                showToast(`Too late — a worker has already started processing Task #${job.id}.`, "error");
+                await fetchWorkerState();
+                return;
+            }
+            showToast(`Cancelled Task #${job.id}.`, "info");
+            await fetchWorkerState();
+        } catch (err) {
+            showToast(`Cancel failed: ${(err && err.message) || err}`, "error");
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.textContent = "Cancel Task";
+            }
+        }
+    }
+
+    async function deleteMyCompletedTasks(btnEl) {
+        const client = getClient();
+        if (!client) return;
+        const myCompleted = jobsCache.filter((j) => isMyJob(j) && j.status === "completed");
+        if (myCompleted.length === 0) {
+            showToast("You have no completed tasks to delete.", "info");
+            return;
+        }
+        const me = getCurrentUsername() || "you";
+        const ok = confirm(
+            `Delete all ${myCompleted.length} completed task(s) created by ${me}?\n\nQueued or running tasks and other users' tasks will NOT be touched. Orders already added to KE System will NOT be deleted.`
+        );
+        if (!ok) return;
+
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.textContent = "Deleting...";
+        }
+
+        try {
+            const ids = myCompleted.map((j) => j.id);
+            const { error } = await client
+                .from("gspn_jobs")
+                .delete()
+                .in("id", ids)
+                .eq("status", "completed");
+            if (error) throw error;
+            const idSet = new Set(ids.map(String));
+            jobsCache = jobsCache.filter((j) => !idSet.has(String(j.id)));
+            showToast(`Deleted ${myCompleted.length} completed task(s).`, "success");
+            renderModal();
+        } catch (err) {
+            showToast(`Bulk delete failed: ${(err && err.message) || err}`, "error");
+        } finally {
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.textContent = "Delete Completed Tasks";
+            }
+        }
     }
 
     function checkCompletedJobNotifications() {
@@ -391,6 +580,15 @@
 
         const listToShow = activeTab === "mine" ? jobsCache.filter(isMyJob) : jobsCache;
 
+        const bulkDelBtn = document.getElementById("btnDeleteMyCompletedTasks");
+        if (bulkDelBtn) {
+            const myCompletedCount = jobsCache.filter((j) => isMyJob(j) && j.status === "completed").length;
+            bulkDelBtn.style.display = activeTab === "mine" && myCompletedCount > 0 ? "inline-flex" : "none";
+            if (myCompletedCount > 0) {
+                bulkDelBtn.textContent = `Delete Completed Tasks (${myCompletedCount})`;
+            }
+        }
+
         if (listToShow.length === 0) {
             jobsEl.innerHTML = `<div class="gspn-empty">${activeTab === "mine" ? "You have not sent any tasks yet." : "Queue is empty."}</div>`;
             return;
@@ -405,8 +603,18 @@
                 const cps = Array.isArray(job.checkpoints) ? job.checkpoints : [];
                 const res = job.result || {};
                 const hasTsv = Boolean(res.tsv_text && String(res.tsv_text).trim().length > 0);
+                const isPartsJob = job.task_type === "get_part_data";
+                const isAltJob = job.task_type === "get_part_alternatives";
+                const canViewParts = job.status === "completed" && isPartsJob && (
+                    (Array.isArray(res.parts) && res.parts.length > 0) ||
+                    (res.status === "multiple_versions" && Array.isArray(res.versions) && res.versions.length > 0)
+                );
+                const canViewAlts = job.status === "completed" && isAltJob;
                 const canAct = job.status === "completed" && hasTsv;
-                const showDelete = canDeleteJob(job);
+                const isSaving = savingJobIds.has(String(job.id));
+                const savingLabel = savingJobProgress.get(String(job.id)) || "Saving...";
+                const showDelete = canDeleteJob(job) && !isSaving;
+                const showCancel = canCancelJob(job);
 
                 return `
                     <div class="gspn-job-item ${interrupted ? "is-interrupted" : ""}" data-job-id="${escapeHtml(job.id)}">
@@ -429,14 +637,20 @@
                         </div>
                         ${interrupted ? `<div class="gspn-interrupted-note">⚠ Worker stopped sending heartbeats mid-task. Last saved progress is ${pct}%.</div>` : ""}
                         ${job.error ? `<div class="gspn-interrupted-note">Error: ${escapeHtml(job.error)}</div>` : ""}
-                        ${(canAct || showDelete) ? `
+                        ${(canAct || canViewParts || canViewAlts || showDelete || showCancel) ? `
                             <div class="gspn-job-actions">
+                                ${canViewParts ? `<button type="button" class="gspn-action-btn is-primary" data-action="view-parts" data-job-id="${escapeHtml(job.id)}">${res.status === "multiple_versions" ? `Pick Version (${res.versions.length})` : `View Parts (${Array.isArray(res.parts) ? res.parts.length : 0})`}</button>` : ""}
+                                ${canViewAlts ? `<button type="button" class="gspn-action-btn is-primary" data-action="view-alts" data-job-id="${escapeHtml(job.id)}">View Alternatives (${Array.isArray(res.alternatives) ? res.alternatives.length : 0})</button>` : ""}
                                 ${canAct ? `<button type="button" class="gspn-action-btn" data-action="download-txt" data-job-id="${escapeHtml(job.id)}">Download .txt</button>` : ""}
+                                ${canAct ? `<button type="button" class="gspn-action-btn" data-action="download-excel" data-job-id="${escapeHtml(job.id)}">Download Excel</button>` : ""}
                                 ${canAct ? (res.db_saved
                                     ? `<span class="gspn-pill is-completed">Saved to DB</span>`
+                                    : isSaving
+                                    ? `<button type="button" class="gspn-action-btn is-primary is-saving" disabled><span class="gspn-btn-spinner" aria-hidden="true"></span><span>${escapeHtml(savingLabel)}</span></button>`
                                     : `<button type="button" class="gspn-action-btn is-primary" data-action="add-to-db" data-job-id="${escapeHtml(job.id)}">Add to Database</button>`
                                 ) : ""}
                                 ${canAct && typeof res.collected === "number" ? `<span class="gspn-meta">${res.collected} collected · ${res.skipped || 0} skipped</span>` : ""}
+                                ${showCancel ? `<button type="button" class="gspn-action-btn is-danger" style="margin-left: auto;" data-action="cancel-job" data-job-id="${escapeHtml(job.id)}">Cancel Task</button>` : ""}
                                 ${showDelete ? `<button type="button" class="gspn-action-btn is-danger" style="margin-left: auto;" data-action="delete-job" data-job-id="${escapeHtml(job.id)}">Delete</button>` : ""}
                             </div>
                         ` : ""}
@@ -453,6 +667,17 @@
             })
             .join("");
 
+        jobsEl.querySelectorAll('[data-action="view-parts"], [data-action="view-alts"]').forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
+                if (job && window.GspnPartsUI && typeof window.GspnPartsUI.openFromJob === "function") {
+                    window.GspnPartsUI.openFromJob(job);
+                } else {
+                    showToast("Parts viewer module is still loading.", "info");
+                }
+            });
+        });
+
         jobsEl.querySelectorAll('[data-action="download-txt"]').forEach((btn) => {
             btn.addEventListener("click", () => {
                 const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
@@ -460,10 +685,24 @@
             });
         });
 
+        jobsEl.querySelectorAll('[data-action="download-excel"]').forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
+                if (job) downloadExcelForJob(job);
+            });
+        });
+
         jobsEl.querySelectorAll('[data-action="add-to-db"]').forEach((btn) => {
             btn.addEventListener("click", () => {
                 const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
                 if (job) addJobResultToDatabase(job, btn);
+            });
+        });
+
+        jobsEl.querySelectorAll('[data-action="cancel-job"]').forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
+                if (job) cancelQueuedJob(job, btn);
             });
         });
 
@@ -489,12 +728,14 @@
             if (!jRes.error && Array.isArray(jRes.data)) jobsCache = jRes.data;
 
             updateAllIndicators();
+            applyWorkerTaskVisibility();
             checkCompletedJobNotifications();
 
             const modal = document.getElementById("gspnWorkerModal");
             if (modal && modal.classList.contains("is-open")) {
                 renderModal();
             }
+            window.dispatchEvent(new CustomEvent("gspn-worker-state-updated"));
         } catch {
             // Silent fail until Supabase tables exist
         }
@@ -509,6 +750,7 @@
                 .channel("gspn_worker_status_live")
                 .on("postgres_changes", { event: "*", schema: "public", table: "gspn_workers" }, () => fetchWorkerState())
                 .on("postgres_changes", { event: "*", schema: "public", table: "gspn_jobs" }, () => fetchWorkerState())
+                .on("postgres_changes", { event: "*", schema: "public", table: "role_permissions" }, () => fetchWorkerPermissions().then(() => window.dispatchEvent(new CustomEvent("gspn-worker-state-updated"))))
                 .subscribe();
         } catch {
             subscribed = false;
@@ -516,6 +758,10 @@
     }
 
     function openModal(tab = null) {
+        if (!canUseWorkerTask("worker_gear")) {
+            showToast("You do not have permission to access the GSPN Worker Queue.", "error");
+            return;
+        }
         const modal = document.getElementById("gspnWorkerModal");
         if (!modal) return;
         if (tab === "all" || tab === "mine") activeTab = tab;
@@ -531,10 +777,28 @@
 
     // Shared API for gspn_sync.js and any future worker-powered buttons
     window.GspnWorkerUI = {
+        WORKER_PERMISSION_ITEMS,
         getClient,
         getCurrentUsername,
         getCurrentRole,
+        getDefaultForKey,
+        canUseWorkerTask,
+        applyWorkerTaskVisibility,
+        getPermissionsMap: () => ({ ...workerPermsCache }),
+        refreshPermissions: async () => {
+            await fetchWorkerPermissions();
+            window.dispatchEvent(new CustomEvent("gspn-worker-state-updated"));
+        },
         getOnlineWorkersCount: () => workersCache.filter(isWorkerAlive).length,
+        getJobs: () => jobsCache.slice(),
+        getQueuePosition: (jobId) => {
+            const queuedSorted = jobsCache
+                .filter((j) => j.status === "queued")
+                .sort((a, b) => (b.priority || 0) - (a.priority || 0) || new Date(a.created_at) - new Date(b.created_at));
+            const idx = queuedSorted.findIndex((j) => String(j.id) === String(jobId));
+            return idx === -1 ? null : idx + 1;
+        },
+        isJobInterrupted,
         refresh: fetchWorkerState,
         openModal,
         showToast,
@@ -547,8 +811,10 @@
         const backdrop = document.getElementById("gspnWorkerModal");
         const tabAllBtn = document.getElementById("gspnTabAll");
         const tabMineBtn = document.getElementById("gspnTabMine");
+        const bulkDelBtn = document.getElementById("btnDeleteMyCompletedTasks");
 
         if (btn) btn.addEventListener("click", () => openModal());
+        if (bulkDelBtn) bulkDelBtn.addEventListener("click", () => deleteMyCompletedTasks(bulkDelBtn));
         if (closeBtn) closeBtn.addEventListener("click", closeModal);
         if (backdrop) {
             backdrop.addEventListener("click", (e) => {
@@ -563,6 +829,7 @@
             tries++;
             if (getClient()) {
                 clearInterval(bootTimer);
+                fetchWorkerPermissions();
                 fetchWorkerState();
                 ensureRealtime();
                 if (pollTimer) clearInterval(pollTimer);

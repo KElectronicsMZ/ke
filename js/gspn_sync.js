@@ -132,6 +132,8 @@
         ).join("");
     }
 
+    const PENDING_STATUS_CODES = ["ST010", "ST015", "ST025", "ST030"];
+
     function renderStatuses() {
         const el = document.getElementById("syncStatusList");
         if (!el) return;
@@ -140,8 +142,28 @@
         ).join("");
         el.querySelectorAll('input[type="checkbox"]').forEach((chk) => {
             chk.addEventListener("change", () => {
-                if (chk.checked) selectedStatuses.add(chk.value);
-                else selectedStatuses.delete(chk.value);
+                const val = chk.value;
+                if (val === "ALL") {
+                    selectedStatuses.clear();
+                    if (chk.checked) {
+                        selectedStatuses.add("ALL");
+                        PENDING_STATUS_CODES.forEach((c) => selectedStatuses.add(c));
+                    }
+                } else if (chk.checked) {
+                    selectedStatuses.add(val);
+                    if (val === "ST035") {
+                        selectedStatuses.delete("ALL");
+                    } else {
+                        const allPendingChecked =
+                            PENDING_STATUS_CODES.every((c) => selectedStatuses.has(c)) &&
+                            !selectedStatuses.has("ST035");
+                        if (allPendingChecked) selectedStatuses.add("ALL");
+                    }
+                } else {
+                    selectedStatuses.delete(val);
+                    selectedStatuses.delete("ALL");
+                }
+                renderStatuses();
                 renderReasonGroups();
             });
         });
@@ -260,6 +282,10 @@
 
     async function submitSyncRequest() {
         const api = window.GspnWorkerUI;
+        if (api && typeof api.canUseWorkerTask === "function" && !api.canUseWorkerTask("system_sync")) {
+            alert("You do not have permission to send Sync jobs.");
+            return;
+        }
         const client = api ? api.getClient() : null;
         if (!client) {
             alert("Database connection is not ready yet.");
@@ -272,7 +298,14 @@
             return;
         }
 
-        const statuses = Array.from(selectedStatuses);
+        const hasExcludedPendingReason = PENDING_STATUS_CODES.some(
+            (c) => excludedReasonsByStatus[c] && excludedReasonsByStatus[c].size > 0
+        );
+        const statuses = selectedStatuses.has("ALL") && !selectedStatuses.has("ST035")
+            ? hasExcludedPendingReason
+                ? [...PENDING_STATUS_CODES]
+                : ["ALL"]
+            : Array.from(selectedStatuses);
         if (statuses.length === 0) {
             alert("Please select at least one status.");
             return;
@@ -378,7 +411,13 @@
         renderDeviceTypes();
         updateDockSummaries();
 
-        openBtn.addEventListener("click", openSyncModal);
+        openBtn.addEventListener("click", () => {
+            if (window.GspnWorkerUI && typeof window.GspnWorkerUI.canUseWorkerTask === "function" && !window.GspnWorkerUI.canUseWorkerTask("system_sync")) {
+                alert("You do not have permission to send Sync jobs.");
+                return;
+            }
+            openSyncModal();
+        });
         if (closeBtn) closeBtn.addEventListener("click", closeSyncModal);
         if (cancelBtn) cancelBtn.addEventListener("click", closeSyncModal);
         if (sendBtn) sendBtn.addEventListener("click", submitSyncRequest);

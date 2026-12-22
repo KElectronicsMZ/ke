@@ -1,0 +1,534 @@
+// ==========================================
+// --- MEDIA STORAGE, UPLOAD & VIEWERS ---
+// ==========================================
+
+// Export dates follow Cairo upload days; legacy filenames are a fallback only.
+function getRepairMediaUploadDay(file) {
+    const folderDay = file.name.match(/^(\d{4}-\d{2}-\d{2})\//);
+    if (folderDay) return folderDay[1];
+    const timestamp = file.created_at || file.updated_at;
+    if (timestamp && !Number.isNaN(Date.parse(timestamp))) return getMediaUploadDate(new Date(timestamp));
+    const legacyDay = file.name.match(/_(\d{2})-(\d{2})-(\d{4})_\d{2}-\d{2}\.[^.]+$/);
+    return legacyDay ? legacyDay[3] + '-' + legacyDay[2] + '-' + legacyDay[1] : null;
+}
+
+// Storage helpers support both legacy root objects and daily folders.
+function getMediaUploadDate(now = new Date()) {
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+    const value = type => parts.find(p => p.type === type).value;
+    return value('year') + '-' + value('month') + '-' + value('day');
+}
+function getRepairMediaPath(url) {
+    const parsed = new URL(url);
+    const marker = '/storage/v1/object/public/repair_media/';
+    if (parsed.origin !== SUPABASE_URL || !parsed.pathname.startsWith(marker)) throw new Error('Unexpected media URL');
+    return decodeURIComponent(parsed.pathname.slice(marker.length));
+}
+function parseMediaPayload(payload, label = 'Media') {
+    if (!payload) return [];
+    if (Array.isArray(payload)) return payload;
+    if (typeof payload === 'object') return [payload];
+    const text = payload.trim();
+    if (!text) return [];
+    if (text.startsWith('[') || text.startsWith('{')) return parseMediaPayload(JSON.parse(text), label);
+    return [{ url: text, label: 'Legacy ' + label, uploader: 'System' }];
+}
+async function listAllRepairMedia() {
+    const files = [], pending = [''];
+    try {
+        while (pending.length) {
+            const prefix = pending.pop();
+            let offset = 0;
+            while (true) {
+                const { data, error } = await supabaseClient.storage.from('repair_media').list(prefix, { limit: 100, offset, sortBy: { column: 'name', order: 'asc' } });
+                if (error) throw error;
+                if (!data || !data.length) break;
+                for (const entry of data) {
+                    const path = prefix ? prefix + '/' + entry.name : entry.name;
+                    if (entry.name === '.emptyFolderPlaceholder') continue;
+                    if (entry.id == null && entry.metadata == null) pending.push(path);
+                    else files.push({ ...entry, name: path });
+                }
+                offset += data.length;
+                // Continue until empty: the server may cap pages below the requested limit.
+            }
+        }
+        return { data: [...new Map(files.map(file => [file.name, file])).values()], error: null };
+    } catch (error) { return { data: null, error }; }
+}
+
+// --- DYNAMIC UPLOAD SESSION TRACKERS ---
+let currentSessionUploads = []; // Tracks { url, type, rowId } for the currently open ticket
+let activeUploadsCount = 0;     // Locks the Confirm button while > 0
+
+// Helper to parse JSON media payloads and render dynamic links
+function renderDynamicMediaLinks(imgPayload, vidPayload, callPayload) {
+    const container = document.getElementById('dynamicMediaViewer');
+    if (!container) return;
+    container.innerHTML = ''; // Clear previous ticket's media
+
+    const processPayload = (payload, baseLabel) => {
+        if (!payload) return;
+        try {
+            // Backward compatibility: If it's a raw URL from the old system, wrap it in our new format
+            const mediaArray = parseMediaPayload(payload, baseLabel);
+
+                mediaArray.forEach((media) => {
+                    const el = document.createElement('span');
+                    el.style.cssText = "display: inline-flex; align-items: center; background: var(--bg-color); padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color);";
+                    
+                    if (media.type === 'pbx_call') {
+                        if (media.recording_available) {
+                            el.innerHTML = `
+                                <a href="#" onclick="viewTelephonyRecordingInline('${media.call_id}', '${media.label}'); return false;" style="color: #1976d2; font-weight: bold; text-decoration: underline; margin-right: 8px;">🔊 ${media.label} <span style="font-size: 10px; color: gray;">(${media.uploader})</span></a>
+                            `;
+                        } else {
+                            el.innerHTML = `
+                                <span style="color: gray; margin-right: 8px;">📞 ${media.label} <span style="font-size: 10px;">(${media.recording_status || 'No Rec'})</span></span>
+                            `;
+                        }
+                    } else {
+                        el.innerHTML = `
+                            <a href="#" onclick="viewMediaInline('${media.url}', '${media.label}'); return false;" style="color: #1976d2; font-weight: bold; text-decoration: underline; margin-right: 8px;">👁️ ${media.label} <span style="font-size: 10px; color: gray;">(${media.uploader})</span></a>
+                            <a href="${media.url}" target="_blank" style="text-decoration: none;" title="Open natively / Download">🔗</a>
+                        `;
+                    }
+                    container.appendChild(el);
+                });
+        } catch (e) {
+            console.error(`Failed to parse ${baseLabel} JSON payload:`, e);
+        }
+    };
+
+    processPayload(imgPayload, 'Image');
+    processPayload(vidPayload, 'Video');
+    processPayload(callPayload, 'Call Record');
+
+
+    // If no files were generated, show a clean fallback
+    if (container.children.length === 0) {
+        container.innerHTML = '<span style="color: #9e9e9e; font-style: italic;">No media attached to this ticket.</span>';
+    }
+}
+
+// --- INLINE TELEPHONY RECORDING PLAYER ---
+window.viewTelephonyRecordingInline = function(callId, label) {
+    const viewer = document.getElementById('inlineMediaViewer');
+    const content = document.getElementById('mediaViewerContent');
+    if (!viewer || !content) return;
+    
+    viewer.style.display = 'block';
+    content.innerHTML = `
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; padding: 10px;">
+            <span style="color: white; font-weight: bold;">🎧 ${label}</span>
+            <audio id="telephonyInlineAudio" controls style="width: 100%; max-width: 400px;"></audio>
+        </div>
+    `;
+    const audioEl = document.getElementById('telephonyInlineAudio');
+    if (typeof window.playTelephonyRecording === 'function') {
+        window.playTelephonyRecording(callId, audioEl);
+    }
+};
+
+// --- INLINE MEDIA PLAYER LOGIC ---
+window.viewMediaInline = function(url, label) {
+    const viewer = document.getElementById('inlineMediaViewer');
+    const content = document.getElementById('mediaViewerContent');
+    
+    viewer.style.display = 'block';
+    content.innerHTML = '<span style="color: white; font-weight: bold;">Loading Media...</span>';
+    
+    const isVideo = url.toLowerCase().includes('.mp4') || url.toLowerCase().includes('.mov') || url.toLowerCase().includes('.webm') || label.toLowerCase().includes('vid');
+
+    if (isVideo) {
+        content.innerHTML = `
+            <video controls autoplay style="max-width: 100%; max-height: 350px; border-radius: 4px; box-shadow: 0 4px 8px rgba(0,0,0,0.5);">
+                <source src="${url}">
+                <p style="color: white;">Your browser blocks this Apple video format. Click the 🔗 icon above to download it instead.</p>
+            </video>`;
+    } else {
+        content.innerHTML = `<img src="${url}" style="max-width: 100%; max-height: 350px; border-radius: 4px; box-shadow: 0 4px 8px rgba(0,0,0,0.5); object-fit: contain;">`;
+    }
+};
+
+// --- MEDIA UPLOAD ENGINE ---
+
+/**
+ * Uploads a file to Supabase Storage and returns the public URL with a retry mechanic.
+ * @param {File} fileObject - The actual image or video file from the input.
+ * @param {string} soNumber - The Service Order number (used to organize files).
+ * @param {string} fileTypeLabel - E.g., 'img1' or 'vid1' to keep names unique.
+ * @param {number} retries - How many times to attempt the upload before failing.
+ */
+/**
+ * Uploads a file to Supabase Storage with a LIVE Visual Progress Bar & Retry Mechanic.
+ */
+async function uploadMediaToSupabase(fileObject, soNumber, fileTypeLabel, retries = 3) {
+    // 1. Safety check
+    if (!fileObject) return '';
+
+    let finalFile = fileObject;
+    let fileExtension = finalFile.name.split('.').pop().toLowerCase();
+    const progressLine = document.getElementById(`step-${fileTypeLabel}`);
+
+    // --- NEW: AUTO HEIC TO JPG CONVERTER ---
+    if (fileExtension === 'heic' || fileExtension === 'heif') {
+        if (progressLine) progressLine.innerHTML = `⏳ Converting ${fileTypeLabel} from Apple HEIC to JPG...`;
+        try {
+            // Process the conversion
+            const convertedBlob = await heic2any({ blob: finalFile, toType: "image/jpeg", quality: 0.8 });
+            const blobToUse = Array.isArray(convertedBlob) ? convertedBlob[0] : convertedBlob;
+            
+            // Re-package it as a standard JPG file
+            const newName = finalFile.name.replace(/\.heic|\.heif/gi, ".jpg");
+            finalFile = new File([blobToUse], newName, { type: "image/jpeg" });
+            fileExtension = 'jpg';
+        } catch (err) {
+            console.error("HEIC conversion failed:", err);
+            // If it fails, we just continue and try to upload the original HEIC anyway
+        }
+    }
+
+    // 2. Build Date & Time strings
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const yyyy = now.getFullYear();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const min = String(now.getMinutes()).padStart(2, '0');
+
+    const formattedDate = `${dd}-${mm}-${yyyy}`;
+    const formattedTime = `${hh}-${min}`;
+
+    // 3. Create the requested file name (USING finalFile instead of fileObject!)
+    const uniqueFileName = `${getMediaUploadDate(now)}/${soNumber}_${fileTypeLabel}_${formattedDate}_${formattedTime}.${fileExtension}`;
+    
+
+
+    // 4. Retry Loop Mechanic
+    for (let attempt = 1; attempt <= retries; attempt++) {
+        try {
+            if (attempt > 1 && progressLine) {
+                progressLine.innerHTML = `⚠️ Retrying network connection... (Attempt ${attempt} of ${retries})`;
+                await new Promise(resolve => setTimeout(resolve, 2000)); // Wait 2 seconds before retry
+            }
+
+            // --- THE NEW "SPEEDOMETER" UPLOAD ENGINE ---
+            // We use a Promise so it waits to finish before moving to the next video
+            await new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                
+                // We construct the direct Supabase API URL using your global variables
+                const url = `${SUPABASE_URL}/storage/v1/object/repair_media/${uniqueFileName}`;
+
+                // This event fires constantly as data is pushed through the network!
+                xhr.upload.addEventListener("progress", (event) => {
+                    // DEBUG: Print exactly what the browser sees to the F12 Console
+                    console.log("Upload Progress Fired ->", "Loaded:", event.loaded, "Total:", event.total, "Computable:", event.lengthComputable);
+
+                    if (progressLine) {
+                        // If the browser knows the total file size, do the math
+                        if (event.lengthComputable && event.total > 0) {
+                            const percent = Math.round((event.loaded / event.total) * 100);
+                            const loadedMB = (event.loaded / (1024 * 1024)).toFixed(1);
+                            const totalMB = (event.total / (1024 * 1024)).toFixed(1);
+                            
+                            progressLine.innerHTML = `
+                                <div style="margin-bottom: 4px; font-size: 13px;">
+                                    ⏳ Uploading ${fileTypeLabel}... <strong style="color: #2e7d32;">${percent}%</strong> 
+                                    <span style="opacity: 0.7; font-size: 11px;">(${loadedMB} MB / ${totalMB} MB)</span>
+                                </div>
+                                <div style="width: 100%; background: var(--border-color); border-radius: 4px; overflow: hidden; height: 12px;">
+                                    <div style="width: ${percent}%; background: #2e7d32; height: 100%; transition: width 0.2s;"></div>
+                                </div>
+                            `;
+                        } else {
+                            // FALLBACK: If the browser is struggling to do the math, just show the MBs moving
+                            const loadedMB = (event.loaded / (1024 * 1024)).toFixed(1);
+                            progressLine.innerHTML = `
+                                <div style="margin-bottom: 4px; font-size: 13px;">
+                                    ⏳ Uploading ${fileTypeLabel}... <strong style="color: #f57c00;">Streaming data...</strong> 
+                                    <span style="opacity: 0.7; font-size: 11px;">(${loadedMB} MB pushed)</span>
+                                </div>
+                            `;
+                        }
+                    }
+                });
+
+                // When the upload finishes successfully
+                xhr.addEventListener("load", () => {
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        resolve(); // Tell the code to continue!
+                    } else {
+                        reject(new Error(`Server rejected the file: ${xhr.responseText}`));
+                    }
+                });
+
+                // If the internet completely drops
+                xhr.addEventListener("error", () => {
+                    reject(new Error("Network connection dropped."));
+                });
+
+                // Open the connection and attach your specific Supabase Keys
+                xhr.open("POST", url, true);
+                xhr.setRequestHeader("Authorization", `Bearer ${SUPABASE_KEY}`);
+                xhr.setRequestHeader("apikey", SUPABASE_KEY);
+                xhr.setRequestHeader("Content-Type", fileObject.type);
+                //(This follwing line tells Supabase: "If this file already exists from a broken previous attempt, just overwrite it instead of throwing an error.")
+                xhr.setRequestHeader("x-upsert", "true"); 
+                
+                // Send the file!
+                xhr.send(finalFile);
+            });
+            // --- END NEW ENGINE ---
+
+            // 5. If upload succeeds, ask Supabase for the direct public web link
+            const { data: publicUrlData } = supabaseClient
+                .storage
+                .from('repair_media')
+                .getPublicUrl(uniqueFileName);
+
+            return publicUrlData.publicUrl;
+
+        } catch (err) {
+            console.warn(`Upload failed for ${fileTypeLabel} (Attempt ${attempt}/${retries}):`, err);
+            if (progressLine) {
+                progressLine.innerHTML = `<span style="color: #d32f2f; font-size: 13px;">⚠️ Attempt ${attempt} failed: ${err.message}. Retrying...</span>`;
+            }
+            
+            if (attempt === retries) {
+                alert(`Upload completely failed for ${fileTypeLabel} after ${retries} attempts: ` + err.message);
+                return ''; 
+            }
+        }
+    }
+}
+
+// --- TICKET MODAL: DOWNLOAD TICKET MEDIA BUTTON ---
+document.getElementById('modalDownloadMediaBtn').addEventListener('click', async () => {
+    // 1. Safety check to ensure a ticket is actually open
+    if (!currentlyViewedTicket) return;
+    
+    const targetSO = String(currentlyViewedTicket.so);
+
+    // 2. Setup Progress UI in the Loader
+    showGlobalLoader("Finding media for SO: " + targetSO + "...");
+    const loaderText = document.getElementById('loaderText');
+    
+    loaderText.innerHTML = `
+        <div id="modalZipPhaseText" style="margin-bottom: 10px; font-size: 16px;">Scanning bucket...</div>
+        <div style="width: 300px; background: rgba(255, 255, 255, 0.2); border-radius: 4px; overflow: hidden; height: 18px; margin: 0 auto; border: 1px solid rgba(255,255,255,0.4);">
+            <div id="modalZipProgressBar" style="width: 0%; background: #4caf50; height: 100%; transition: width 0.2s;"></div>
+        </div>
+        <div id="modalZipPercentText" style="margin-top: 8px; font-size: 14px; font-weight: normal;">0%</div>
+    `;
+
+    const phaseText = document.getElementById('modalZipPhaseText');
+    const progressBar = document.getElementById('modalZipProgressBar');
+    const percentText = document.getElementById('modalZipPercentText');
+
+    // Resolve exact stored paths from this order, independent of filename format.
+    let ticketFiles;
+    try {
+        const entries = ['img1', 'vid1', 'calls'].flatMap(key => parseMediaPayload(currentlyViewedTicket[key]));
+        ticketFiles = [...new Set(entries.filter(item => item.url).map(item => getRepairMediaPath(item.url)))].map(name => ({ name }));
+    } catch (error) {
+        hideGlobalLoader(); alert('Could not read order media: ' + error.message); return;
+    }
+
+    // If no matches were found, stop the process
+    if (ticketFiles.length === 0) {
+        hideGlobalLoader();
+        alert("No media files found in the database for this specific ticket (SO: " + targetSO + ").");
+        return;
+    }
+
+    // 5. Download and Zip
+    const zip = new JSZip();
+    const folder = zip.folder(`SO_${targetSO}_Media`);
+    
+    phaseText.textContent = `Step 1 of 2: Downloading ${ticketFiles.length} files...`;
+
+    const failedFiles = [];
+    // A. Download files from server
+    for (let i = 0; i < ticketFiles.length; i++) {
+        const file = ticketFiles[i];
+        const { data: fileBlob, error: downloadErr } = await supabaseClient
+            .storage
+            .from('repair_media')
+            .download(file.name);
+        
+        if (!downloadErr && fileBlob) {
+            folder.file(file.name, fileBlob);
+        } else { failedFiles.push(file.name); }
+
+        const phasePercent = Math.round(((i + 1) / ticketFiles.length) * 50);
+        progressBar.style.width = phasePercent + '%';
+        percentText.textContent = `Downloaded ${i + 1} of ${ticketFiles.length}`;
+    }
+
+    if (failedFiles.length) {
+        folder.file("DOWNLOAD_ERRORS.txt", failedFiles.join("\n"));
+        alert(failedFiles.length + " media file(s) could not be downloaded. See DOWNLOAD_ERRORS.txt in the ZIP.");
+    }
+    phaseText.textContent = `Step 2 of 2: Compressing files...`;
+
+    // B. Compress and export
+    zip.generateAsync({ type: "blob" }, function updateCallback(metadata) {
+        const totalPercent = 50 + Math.round(metadata.percent / 2);
+        progressBar.style.width = totalPercent + '%';
+        percentText.textContent = `Zipping: ${Math.round(metadata.percent)}%`;
+    }).then(function(zipContent) {
+        hideGlobalLoader();
+        
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(zipContent);
+        link.download = `SO_${targetSO}_Media.zip`; 
+        
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }).catch(function(err) {
+        hideGlobalLoader();
+        alert("An error occurred while zipping: " + err.message);
+    });
+});
+
+// Helper to delete orphaned files from Supabase if the user cancels the ticket
+async function cleanupOrphanedUploads() {
+    if (currentSessionUploads.length === 0) return;
+    
+    // Extract filenames from the Supabase public URLs
+    const fileNames = currentSessionUploads.map(file => getRepairMediaPath(file.url));
+    
+    // Fire and forget deletion
+    supabaseClient.storage.from('repair_media').remove(fileNames).then(({error}) => {
+        if (error) console.error("Failed to clean up orphaned media:", error);
+    });
+    
+    currentSessionUploads = []; // Reset the session
+}
+
+// ==========================================
+// --- DYNAMIC MEDIA CAPTURE ENGINE ---
+// ==========================================
+function createMediaStagingRow(type) {
+    const stagingArea = document.getElementById('mediaStagingArea');
+    if (!stagingArea) return;
+
+    const rowId = `media_${Date.now()}`;
+    let acceptType = 'image/*';
+    let icon = '📷';
+    
+    if (type === 'video') { acceptType = 'video/*'; icon = '📹'; }
+    if (type === 'call') { acceptType = 'audio/*'; icon = '📞'; }
+
+    const row = document.createElement('div');
+    row.id = rowId;
+    row.className = 'dynamic-media-row';
+    row.dataset.type = type;
+    // Updated flex layout to stack the progress bar below the controls
+    row.style.cssText = "display: flex; flex-direction: column; gap: 5px; background: var(--bg-color); padding: 8px; border: 1px solid var(--border-color); border-radius: 4px;";
+
+    row.innerHTML = `
+        <div style="display: flex; gap: 10px; align-items: center;">
+            <label id="lbl_${rowId}" class="secondary-btn" style="cursor: pointer; min-width: 110px; text-align: center; margin: 0; flex-shrink: 0; padding: 6px;">
+                ${icon} Upload
+                <input type="file" id="file_${rowId}" class="dynamic-media-input" data-type="${type}" accept="${acceptType}" hidden>
+            </label>
+            <select id="sel_${rowId}" class="dynamic-media-label" style="padding: 8px; flex-grow: 1; border: 1px solid var(--border-color); border-radius: 4px; background: var(--card-bg); color: var(--text-color);">
+                <option value="">-- Select Label --</option>
+                <option value="قبل صيانة">قبل صيانة</option>
+                <option value="بعد صيانة">بعد صيانة</option>
+                <option value="ليبل">ليبل</option>
+                <option value="اوبن سيل قديم">اوبن سيل قديم</option>
+                <option value="اوبن سيل جديد">اوبن سيل جديد</option>
+                <option value="اخرى">اخرى</option>
+            </select>
+            <button type="button" style="background: #d32f2f; color: white; padding: 8px 12px; font-size: 14px; font-weight: bold; border: none; border-radius: 4px; cursor: pointer; flex-shrink: 0;" id="del_${rowId}">X</button>
+        </div>
+        <!-- Localized Progress Bar Target -->
+        <div id="step-${rowId}" style="width: 100%; font-size: 13px;"></div>
+    `;
+
+    stagingArea.appendChild(row);
+
+    const fileInput = row.querySelector(`#file_${rowId}`);
+    const delBtn = row.querySelector(`#del_${rowId}`);
+    const lblBtn = row.querySelector(`#lbl_${rowId}`);
+    const stepContainer = row.querySelector(`#step-${rowId}`);
+
+    // Auto-Upload Trigger
+    fileInput.addEventListener('change', async function() {
+        if (this.files && this.files.length > 0) {
+            const file = this.files[0];
+            
+            // 1. Lock UI
+            activeUploadsCount++;
+            validateTechForm();
+            
+            // 2. Prevent duplicate clicks during upload
+            lblBtn.style.pointerEvents = 'none';
+            lblBtn.style.opacity = '0.5';
+            
+            // 3. Execute Upload (Repurposing rowId as the target label for the progress bar text)
+            const uploadedUrl = await uploadMediaToSupabase(file, activeTechTicket.so, rowId);
+            
+            // 4. Network Resolution Handle
+            if (uploadedUrl) {
+                // Critical Safety Check: Did the user close the ticket or delete this row mid-upload?
+                if (!document.getElementById(rowId)) {
+                    const fileName = getRepairMediaPath(uploadedUrl);
+                    supabaseClient.storage.from('repair_media').remove([fileName]).then(({error}) => {
+                        if (error) console.error("Failed to destroy orphaned mid-upload file:", error);
+                    });
+                } else {
+                    currentSessionUploads.push({ url: uploadedUrl, type: type, rowId: rowId });
+                    lblBtn.style.backgroundColor = '#2e7d32';
+                    lblBtn.style.color = 'white';
+                    lblBtn.style.opacity = '1';
+                    lblBtn.childNodes[0].nodeValue = '✅ Uploaded ';
+                    stepContainer.innerHTML = `
+                        <div style="margin-bottom: 4px; font-size: 13px;">
+                            <span style="color: #2e7d32; font-weight: bold;">✅ Upload Complete</span>
+                        </div>
+                        <div style="width: 100%; background: var(--border-color); border-radius: 4px; overflow: hidden; height: 12px;">
+                            <div style="width: 100%; background: #2e7d32; height: 100%;"></div>
+                        </div>
+                    `;
+                }
+            } else {
+                lblBtn.style.pointerEvents = 'auto';
+                lblBtn.style.opacity = '1';
+                stepContainer.innerHTML = '<span style="color: #d32f2f;">⚠️ Upload failed. Please try again.</span>';
+            }
+            
+            // 5. Unlock UI
+            activeUploadsCount--;
+            validateTechForm();
+        }
+    });
+
+    // Row Deletion with Targeted Garbage Collection
+    delBtn.addEventListener('click', () => {
+        // Destroy the file in Supabase if it already finished uploading
+        const uploadIndex = currentSessionUploads.findIndex(u => u.rowId === rowId);
+        if (uploadIndex > -1) {
+            const urlObj = currentSessionUploads[uploadIndex];
+            const fileName = getRepairMediaPath(urlObj.url);
+            supabaseClient.storage.from('repair_media').remove([fileName]).then(({error}) => {
+                if (error) console.error("Failed to delete removed row media:", error);
+            });
+            currentSessionUploads.splice(uploadIndex, 1);
+        }
+        
+        row.remove();
+        validateTechForm(); // Re-validate in case an active upload was destroyed
+    });
+}
+// Bind the HTML buttons to the row generator
+document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('btnAddImageRow')?.addEventListener('click', () => createMediaStagingRow('image'));
+    document.getElementById('btnAddVideoRow')?.addEventListener('click', () => createMediaStagingRow('video'));
+    document.getElementById('btnAddCallRow')?.addEventListener('click', () => createMediaStagingRow('call'));
+});

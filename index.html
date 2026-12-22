@@ -758,6 +758,7 @@
                 
                 <div class="modal-body">
                     <div id="modalReadOnlyDetails" class="read-only-box"></div>
+                    <div id="gspnPartsDockMount" style="display: none;"></div>
 
                     <h4>Existing Media Files</h4>
                     <div id="dynamicMediaViewer" style="display: flex; flex-wrap: wrap; gap: 15px; margin-bottom: 10px; font-size: 14px; background: var(--card-bg); padding: 10px; border-radius: 4px; border: 1px solid var(--border-color);">
@@ -1253,6 +1254,24 @@
                 <div id="fleetPermsSavedMsg" style="display: none; color: #4caf50; font-weight: bold; margin-top: 10px; text-align: center;">Fleet Permissions Saved Successfully!</div>
             </div>
 
+            <!-- SECTION 5B: GSPN Worker Task Access (Admin Only — Extensible) -->
+            <div style="background: var(--card-bg); border: 1px solid #0284c7; padding: 20px; border-radius: 8px;">
+                <h3 style="margin-top: 0; color: #0284c7; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">🤖 GSPN Worker Task Access</h3>
+                <p style="font-size: 13px; opacity: 0.8; margin-bottom: 15px;">Control which roles can see and use each area that dispatches tasks to a GSPN Chrome extension worker.</p>
+
+                <div class="input-group" style="margin-bottom: 15px;">
+                    <label>Select Role:</label>
+                    <select id="workerPermRoleSelect" style="padding: 10px; font-size: 16px; width: 100%; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); border-radius: 4px;">
+                        <option value="">-- Choose Role --</option>
+                    </select>
+                </div>
+
+                <div id="workerPermsContainer" style="display: none; flex-direction: column; gap: 12px; margin-bottom: 20px; background: rgba(0,0,0,0.05); padding: 15px; border-radius: 4px; border: 1px dashed var(--border-color);"></div>
+
+                <button id="save-worker-perms-btn" class="primary-btn" style="width: 100%; display: none; background: #0284c7; border-color: #0369a1;">💾 Save Worker Task Access</button>
+                <div id="workerPermsSavedMsg" style="display: none; color: #16a34a; font-weight: bold; margin-top: 10px; text-align: center;">Worker Task Access Saved!</div>
+            </div>
+
             <!-- SECTION 6: Clean-up (Admin Only) -->
             <div style="background: var(--card-bg); border: 1px solid #d32f2f; padding: 20px; border-radius: 8px;">
                 <h3 style="margin-top: 0; color: #d32f2f; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">🧹 Clean-up</h3>
@@ -1572,7 +1591,15 @@
 
     
 
-    <script src="js/app.js"></script>
+    <script src="js/core.js"></script>
+    <script src="js/media.js"></script>
+    <script src="js/offline_sync.js"></script>
+    <script src="js/auth_nav.js"></script>
+    <script src="js/history.js"></script>
+    <script src="js/my_orders.js"></script>
+    <script src="js/ticket_modal.js"></script>
+    <script src="js/ticket_actions.js"></script>
+    <script src="js/table_tools.js"></script>
     <script src="js/system.js"></script>
     <script src="js/warehouse.js"></script>
     <script src="js/monitor.js"></script>
@@ -1588,6 +1615,7 @@
     <script src="js/telephony.js"></script>
     <script src="js/worker_status.js"></script>
     <script src="js/gspn_sync.js"></script>
+    <script type="module" src="js/gspn_parts.js"></script>
 
     <!-- GSPN AUTOMATION WORKERS & QUEUE MODAL (WITH MY TASKS SWITCH) -->
     <div id="gspnWorkerModal" class="gspn-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="gspnWorkerModalTitle">
@@ -1607,11 +1635,14 @@
                     </div>
                 </div>
                 <div>
-                    <div class="gspn-section-title">
+                    <div class="gspn-section-title" style="flex-wrap: wrap; gap: 8px;">
                         <span>Tasks</span>
-                        <div class="gspn-tab-switch">
-                            <button id="gspnTabAll" type="button" class="gspn-tab-btn is-active">All Queue &amp; History</button>
-                            <button id="gspnTabMine" type="button" class="gspn-tab-btn">My Tasks (0)</button>
+                        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <div class="gspn-tab-switch">
+                                <button id="gspnTabAll" type="button" class="gspn-tab-btn is-active">All Queue &amp; History</button>
+                                <button id="gspnTabMine" type="button" class="gspn-tab-btn">My Tasks (0)</button>
+                            </div>
+                            <button id="btnDeleteMyCompletedTasks" type="button" class="gspn-action-btn is-danger" style="display: none;">Delete Completed Tasks</button>
                         </div>
                     </div>
                     <div id="gspnModalJobs" class="gspn-jobs-list">
@@ -1718,6 +1749,32 @@
         </div>
     </div>
     
+
+    <!-- GSPN PARTS VIEWER MODAL (Mobile-First Cards / Desktop Table) -->
+    <div id="gspnPartsModal" class="gspn-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="gspnPartsModalTitle" style="z-index: 10060;">
+        <div class="gspn-modal gspn-parts-modal">
+            <div class="gspn-modal-header">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <h3 id="gspnPartsModalTitle">GSPN Parts</h3>
+                    <span id="gspnPartsDeviceBadge" class="gspn-device-badge" style="display:none;"></span>
+                </div>
+                <button id="btnCloseGspnPartsModal" type="button" class="gspn-modal-close" aria-label="Close">X</button>
+            </div>
+            <div class="gspn-modal-body">
+                <div class="gspn-parts-toolbar">
+                    <input id="gspnPartsKeywordFilter" type="text" placeholder="Filter by part no, keyword (e.g. MAIN, كارت باور), or location..." />
+                    <div class="gspn-tab-switch">
+                        <button id="btnGspnViewCards" type="button" class="gspn-tab-btn">Cards</button>
+                        <button id="btnGspnViewTable" type="button" class="gspn-tab-btn">Table</button>
+                    </div>
+                </div>
+                <div id="gspnPartsSummary" class="gspn-meta"></div>
+                <div id="gspnPartsCalcBox" class="gspn-calc-box" style="display:none;"></div>
+                <div id="gspnPartsAltBox" class="gspn-alt-box" style="display:none;"></div>
+                <div id="gspnPartsListContainer"></div>
+            </div>
+        </div>
+    </div>
 
     <!-- USER HISTORY SIDE PANEL -->
     <div id="historyPanel" class="history-panel">

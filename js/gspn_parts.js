@@ -1,0 +1,1141 @@
+// ============================================================================
+// KE System — GSPN Expandable Parts Dock & Mobile-First Parts Viewer Modal
+// - Loaded as <script type="module"> so it directly imports the extension's
+//   shared pure ES modules (pricing_equations.js, pricing_ha.js, part_keywords.js)
+// - Manager & Admin only; gated by live [data-gspn-worker-indicator] gear state
+// - Queues `get_part_data` and `get_part_alternatives` in `public.gspn_jobs`
+// ============================================================================
+
+import {
+    TV_ITEM_TYPES,
+    TV_REGIONS,
+    parseUnitPrice,
+    parseTvSizeFromModel,
+    decodeSamsungModel,
+    guessTvItemType,
+    calculateTvQuote,
+} from "../RoutCollectorExtension/data/pricing_equations.js";
+import {
+    HA_CATEGORIES,
+    HA_ITEM_TYPES,
+    HA_TIER_NOTES,
+    guessHaItemType,
+    calculateHaQuote,
+} from "../RoutCollectorExtension/data/pricing_ha.js";
+import { matchPartTechKeywords } from "../RoutCollectorExtension/data/part_keywords.js";
+
+const GEAR_SVG = `
+    <span class="gspn-auto-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+            <circle class="gspn-orbit" cx="12" cy="12" r="9.5" stroke-dasharray="3 3"/>
+            <g class="gspn-gear">
+                <path d="M12 6.5v1.6M12 15.9v1.6M6.5 12h1.6M15.9 12h1.6M8.1 8.1l1.1 1.1M14.8 14.8l1.1 1.1M15.9 8.1l-1.1 1.1M9.2 14.8l-1.1 1.1"/>
+                <circle cx="12" cy="12" r="3.6"/>
+            </g>
+        </svg>
+    </span>
+`;
+
+const partsUIState = {
+    dockTicket: null,
+    dockExpanded: false,
+    dockAllVersions: false,
+    dockKeywords: "",
+    modalJobId: null,
+    modalSo: "",
+    modalModel: "",
+    modalVersions: [],
+    modalPendingVersions: [],
+    allRows: [],
+    filteredRows: [],
+    keywords: "",
+    colFilters: {},
+    viewMode: window.innerWidth <= 760 ? "cards" : "table",
+    altJobId: null,
+    altPartNo: "",
+    altInfo: null,
+    altRows: [],
+    calcParts: [],
+    calcSize: "",
+    calcRegion: "SAMSUNG LIST",
+    breakdownOpen: false,
+    lastQuote: null,
+};
+
+const el = (id) => document.getElementById(id);
+
+function escapeHtml(val) {
+    return String(val == null ? "" : val)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+function formatMoney(n) {
+    return Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+function getWorkerUI() {
+    return window.GspnWorkerUI || null;
+}
+
+function getClient() {
+    return getWorkerUI()?.getClient?.() || window.supabaseClient || null;
+}
+
+function getCurrentRole() {
+    const fromWorker = getWorkerUI()?.getCurrentRole?.();
+    if (fromWorker) return String(fromWorker).toLowerCase();
+    return String(window.currentUser?.role || "").toLowerCase();
+}
+
+function getCurrentUsername() {
+    const fromWorker = getWorkerUI()?.getCurrentUsername?.();
+    if (fromWorker) return String(fromWorker);
+    return String(window.currentUser?.username || "unknown");
+}
+
+function isManagerOrAdmin() {
+    const workerUI = getWorkerUI();
+    if (workerUI && typeof workerUI.canUseWorkerTask === "function") {
+        return workerUI.canUseWorkerTask("order_parts");
+    }
+    const role = getCurrentRole();
+    return role.includes("manager") || role.includes("admin");
+}
+
+function isWorkerOnline() {
+    return (getWorkerUI()?.getOnlineWorkersCount?.() || 0) > 0;
+}
+
+function toast(msg, variant = "info") {
+    if (getWorkerUI()?.showToast) getWorkerUI().showToast(msg, variant);
+    else alert(msg);
+}
+
+function parseKeywords(raw) {
+    return String(raw || "")
+        .split(/[,;\n]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+}
+
+function isUsableModel(rawModel) {
+    const m = String(rawModel || "").trim().toUpperCase();
+    if (!m || m === "UNKNOWN" || m === "N/A" || m === "-" || m === "NONE") return false;
+    // Strip leading "UNKNOWN " placeholder prefixes like "UNKNOWN VDE_LED"
+    if (m.startsWith("UNKNOWN")) return false;
+    return true;
+}
+
+function isHaCategory(cat) {
+    return HA_CATEGORIES.includes(String(cat || "").toUpperCase());
+}
+
+function getItemTypesForCategory(cat) {
+    const c = String(cat || "").toUpperCase();
+    if (isHaCategory(c)) return HA_ITEM_TYPES[c] || ["NON"];
+    return TV_ITEM_TYPES;
+}
+
+function getTechKeywordForRow(row, modelOverride = "") {
+    if (!row) return "";
+    const cat = decodeSamsungModel(row.model || modelOverride || partsUIState.modalModel || "").category;
+    const hit = matchPartTechKeywords(row, cat);
+    return hit.primary ? hit.primary.techTerm : "";
+}
+
+function getJobsForSo(so) {
+    const target = String(so || "").trim();
+    if (!target) return [];
+    const jobs = getWorkerUI()?.getJobs?.() || [];
+    return jobs
+        .filter((j) => j.task_type === "get_part_data" && String(j.payload?.so || j.result?.so || "").trim() === target)
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+}
+
+function getAltJobsForPart(partNo) {
+    const target = String(partNo || "").trim().toUpperCase();
+    if (!target) return [];
+    const jobs = getWorkerUI()?.getJobs?.() || [];
+    return jobs
+        .filter((j) => j.task_type === "get_part_alternatives" && String(j.payload?.partNo || j.result?.partNo || "").trim().toUpperCase() === target)
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+}
+
+async function queuePartsJob(payload, title) {
+    const client = getClient();
+    if (!client) {
+        toast("Database client not ready.", "error");
+        return null;
+    }
+    if (!isManagerOrAdmin()) {
+        toast("You do not have permission to request parts from GSPN workers.", "error");
+        return null;
+    }
+    if (!isWorkerOnline()) {
+        toast("No GSPN worker is online right now. Turn on Worker Mode in the extension first.", "error");
+        return null;
+    }
+
+    const row = {
+        task_type: "get_part_data",
+        title: title || `Get Parts: SO ${payload.so}`,
+        payload,
+        status: "queued",
+        priority: 5,
+        requested_by: getCurrentUsername(),
+        requested_by_role: getCurrentRole() || "manager",
+        progress_percent: 0,
+        current_checkpoint: "Waiting in queue...",
+    };
+
+    const { data, error } = await client.from("gspn_jobs").insert(row).select("*").single();
+    if (error) {
+        toast(`Failed to queue parts job: ${error.message}`, "error");
+        return null;
+    }
+
+    toast(`Queued parts lookup for SO ${payload.so} (Job #${data.id})`, "success");
+    await getWorkerUI()?.refresh?.();
+    return data;
+}
+
+async function queueAltJob(partNo, so, model) {
+    const client = getClient();
+    if (!client) {
+        toast("Database client not ready.", "error");
+        return null;
+    }
+    if (!isWorkerOnline()) {
+        toast("No GSPN worker is online right now.", "error");
+        return null;
+    }
+
+    const cleanPn = String(partNo || "").trim().toUpperCase();
+    const row = {
+        task_type: "get_part_alternatives",
+        title: `Alternatives: ${cleanPn}${so ? ` (SO ${so})` : ""}`,
+        payload: { partNo: cleanPn, so: so || "", model: model || "" },
+        status: "queued",
+        priority: 6,
+        requested_by: getCurrentUsername(),
+        requested_by_role: getCurrentRole() || "manager",
+        progress_percent: 0,
+        current_checkpoint: "Waiting in queue...",
+    };
+
+    const { data, error } = await client.from("gspn_jobs").insert(row).select("*").single();
+    if (error) {
+        toast(`Failed to queue alternatives lookup: ${error.message}`, "error");
+        return null;
+    }
+
+    partsUIState.altJobId = data.id;
+    toast(`Queued alternatives lookup for ${cleanPn} (Job #${data.id})`, "success");
+    await getWorkerUI()?.refresh?.();
+    return data;
+}
+
+// ============================================================================
+// Expandable Parts Dock (inside #detailsModal)
+// ============================================================================
+function renderDock() {
+    const mount = el("gspnPartsDockMount");
+    if (!mount) return;
+
+    if (!isManagerOrAdmin() || !partsUIState.dockTicket) {
+        mount.innerHTML = "";
+        mount.style.display = "none";
+        return;
+    }
+
+    mount.style.display = "block";
+    const ticket = partsUIState.dockTicket;
+    const so = String(ticket.so || "").trim();
+    const modelUsable = isUsableModel(ticket.model);
+    const soJobs = getJobsForSo(so);
+    const activeJob = soJobs.find((j) => j.status === "queued" || j.status === "running") || null;
+    const latestCompleted = soJobs.find((j) => j.status === "completed") || null;
+    const latestFailed = !activeJob && !latestCompleted ? soJobs.find((j) => j.status === "failed") : null;
+    const online = isWorkerOnline();
+    const indicatorClass = online ? "is-online" : "is-offline";
+
+    let statusHtml = "";
+    if (!modelUsable) {
+        statusHtml += `<div class="gspn-parts-status is-warn">Model is <strong>${escapeHtml(ticket.model || "EMPTY")}</strong> — parts lookup is disabled until this order has a valid Samsung model code.</div>`;
+    }
+    if (!online) {
+        statusHtml += `<div class="gspn-parts-status is-warn">GSPN Worker is offline (red gear). Start a worker in the Chrome extension to request parts.</div>`;
+    }
+    if (activeJob) {
+        const qPos = activeJob.status === "queued" ? getWorkerUI()?.getQueuePosition?.(activeJob.id) : null;
+        const ahead = qPos && qPos > 1 ? qPos - 1 : 0;
+        const pct = Math.max(0, Math.min(100, Number(activeJob.progress_percent) || 0));
+        const interrupted = getWorkerUI()?.isJobInterrupted?.(activeJob);
+        const msg = interrupted
+            ? `Interrupted — worker stopped responding at ${pct}%`
+            : activeJob.status === "queued"
+            ? `Queued (Position #${qPos || "?"}${ahead > 0 ? ` — ${ahead} task(s) ahead of yours` : " — next up"})`
+            : `${pct}% — ${activeJob.current_checkpoint || "Processing..."}`;
+        statusHtml += `
+            <div class="gspn-parts-status ${interrupted ? "is-warn" : "is-active"}">
+                <div><strong>Job #${escapeHtml(activeJob.id)}</strong>: ${escapeHtml(msg)}</div>
+                <div class="gspn-progress-track" style="margin-top:5px;">
+                    <div class="gspn-progress-fill ${interrupted ? "is-interrupted" : ""}" style="width:${pct}%;"></div>
+                </div>
+            </div>
+        `;
+    } else if (latestCompleted) {
+        const res = latestCompleted.result || {};
+        if (res.status === "multiple_versions" && Array.isArray(res.versions) && res.versions.length > 0) {
+            statusHtml += `
+                <div class="gspn-parts-status is-warn">
+                    Model <strong>${escapeHtml(res.model || "")}</strong> has <strong>${res.versions.length}</strong> version(s). Click <strong>Pick Version</strong> to choose which one(s) to collect.
+                </div>
+            `;
+        } else if (Array.isArray(res.parts) && res.parts.length > 0) {
+            const verText = Array.isArray(res.versions) && res.versions.length > 0
+                ? ` · Ver: ${res.versions.join(", ")}`
+                : res.version
+                ? ` · Ver: ${res.version}`
+                : "";
+            statusHtml += `
+                <div class="gspn-parts-status is-ok">
+                    Last fetch: <strong>${res.parts.length} part(s)</strong> for <strong>${escapeHtml(res.model || ticket.model || "")}</strong>${escapeHtml(verText)}
+                </div>
+            `;
+        } else {
+            statusHtml += `
+                <div class="gspn-parts-status is-warn">
+                    Job #${escapeHtml(latestCompleted.id)}: ${escapeHtml(res.error || "No parts returned.")}
+                </div>
+            `;
+        }
+    } else if (latestFailed) {
+        statusHtml += `<div class="gspn-parts-status is-warn">Last job #${escapeHtml(latestFailed.id)} failed: ${escapeHtml(latestFailed.error || "Unknown error")}</div>`;
+    }
+
+    const canViewCompleted =
+        latestCompleted &&
+        ((Array.isArray(latestCompleted.result?.parts) && latestCompleted.result.parts.length > 0) ||
+            (latestCompleted.result?.status === "multiple_versions" &&
+                Array.isArray(latestCompleted.result?.versions) &&
+                latestCompleted.result.versions.length > 0));
+
+    mount.innerHTML = `
+        <div class="gspn-parts-dock ${partsUIState.dockExpanded ? "is-open" : ""}">
+            <button type="button" id="gspnPartsDockToggle" class="gspn-parts-dock-header ${indicatorClass}" data-gspn-worker-indicator>
+                <span class="gspn-parts-dock-title">
+                    ${GEAR_SVG}
+                    <span>GSPN Parts &amp; Pricing</span>
+                    ${activeJob ? `<span class="gspn-pill is-running">Running</span>` : ""}
+                    ${canViewCompleted && !activeJob ? `<span class="gspn-pill is-completed">${latestCompleted.result.status === "multiple_versions" ? "Pick Version" : `${latestCompleted.result.parts.length} Parts`}</span>` : ""}
+                </span>
+                <span>${partsUIState.dockExpanded ? "▲" : "▼"}</span>
+            </button>
+            <div class="gspn-parts-dock-body" style="display:${partsUIState.dockExpanded ? "flex" : "none"};">
+                ${statusHtml}
+                <div class="gspn-parts-dock-controls">
+                    <label class="gspn-parts-chk" title="Ignore order version and collect ALL versions from GSPN">
+                        <input type="checkbox" id="gspnDockAllVersions" ${partsUIState.dockAllVersions ? "checked" : ""} />
+                        All Versions
+                    </label>
+                    <input type="text" id="gspnDockKeywords" placeholder="Optional filter (e.g. MAIN, POWER, كارت باور)" value="${escapeHtml(partsUIState.dockKeywords)}" />
+                </div>
+                <div class="gspn-parts-dock-actions">
+                    <button type="button" id="btnGspnDockFetch" class="gspn-sync-btn ${indicatorClass}" data-gspn-worker-indicator ${!online || !modelUsable || activeJob ? "disabled" : ""}>
+                        ${GEAR_SVG}
+                        <span>${activeJob ? "In Progress..." : latestCompleted ? "Refresh Parts" : "Get Parts"}</span>
+                    </button>
+                    ${canViewCompleted ? `<button type="button" id="btnGspnDockView" class="gspn-action-btn is-primary">${latestCompleted.result.status === "multiple_versions" ? "Pick Version" : "View Parts"}</button>` : ""}
+                </div>
+            </div>
+        </div>
+    `;
+
+    getWorkerUI()?.updateAllIndicators?.();
+
+    el("gspnPartsDockToggle")?.addEventListener("click", () => {
+        partsUIState.dockExpanded = !partsUIState.dockExpanded;
+        renderDock();
+    });
+
+    el("gspnDockAllVersions")?.addEventListener("change", (e) => {
+        partsUIState.dockAllVersions = Boolean(e.target.checked);
+    });
+
+    el("gspnDockKeywords")?.addEventListener("input", (e) => {
+        partsUIState.dockKeywords = e.target.value;
+    });
+
+    el("btnGspnDockFetch")?.addEventListener("click", async () => {
+        const allVer = Boolean(el("gspnDockAllVersions")?.checked);
+        partsUIState.dockAllVersions = allVer;
+        partsUIState.dockKeywords = el("gspnDockKeywords")?.value || "";
+        partsUIState.dockExpanded = true;
+        await queuePartsJob(
+            { so, model: ticket.model || "", allVersions: allVer, autoSweep: true },
+            `Get Parts: SO ${so}${allVer ? " (All Ver)" : ""}`
+        );
+        renderDock();
+    });
+
+    el("btnGspnDockView")?.addEventListener("click", () => {
+        if (latestCompleted) openFromJob(latestCompleted, partsUIState.dockKeywords);
+    });
+}
+
+// ============================================================================
+// Price Calculator (shared pricing_equations.js + pricing_ha.js)
+// ============================================================================
+function computeActiveQuote() {
+    const decoded = decodeSamsungModel(partsUIState.modalModel || "");
+    const activeCat = decoded.category;
+    const region = partsUIState.calcRegion || "SAMSUNG LIST";
+    if (isHaCategory(activeCat)) {
+        return calculateHaQuote({
+            category: activeCat,
+            region,
+            parts: partsUIState.calcParts,
+        });
+    }
+    return calculateTvQuote({
+        sizeInches: Number(partsUIState.calcSize) || 0,
+        region,
+        parts: partsUIState.calcParts,
+    });
+}
+
+function addPartToCalculator(partRow) {
+    const modelCode = partRow.model || partsUIState.modalModel || "";
+    const decoded = decodeSamsungModel(modelCode);
+    const useHa = isHaCategory(decoded.category);
+
+    if (!useHa && (!partsUIState.calcSize || Number(partsUIState.calcSize) <= 0)) {
+        const parsedSize =
+            decoded.category === "TV" || decoded.category === "MONITOR"
+                ? decoded.sizeValue
+                : parseTvSizeFromModel(modelCode);
+        if (parsedSize) partsUIState.calcSize = String(parsedSize);
+    }
+
+    const parsedPrice = parseUnitPrice(partRow.unitPrice);
+    const itemType = useHa
+        ? guessHaItemType(decoded.category, partRow.description, partRow.location, {
+              subType: decoded.subType,
+              sizeValue: decoded.sizeValue,
+              partPrice: parsedPrice,
+          })
+        : guessTvItemType(partRow.description, partRow.partNo);
+
+    partsUIState.calcParts.push({
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        partNo: partRow.partNo || "",
+        description: partRow.description || "",
+        techKeyword: partRow.techKeyword || getTechKeywordForRow(partRow, modelCode),
+        partPrice: parsedPrice,
+        itemType,
+    });
+
+    renderPartsModalCalculator();
+    const box = el("gspnPartsCalcBox");
+    if (box) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function renderBreakdownHtml(quote) {
+    if (!quote || !Array.isArray(quote.parts) || quote.parts.length === 0) return "";
+    const partBlocks = quote.parts
+        .map((p) => {
+            const b = p.breakdown || {};
+            const lines = [
+                `<div class="gspn-bd-row"><span>Base Price (GSPN Unit Price)</span><strong>${formatMoney(b.basePrice)} EGP</strong></div>`,
+            ];
+            if (b.multiplierLabel && b.multiplierAmount) {
+                lines.push(`<div class="gspn-bd-row"><span>${escapeHtml(b.multiplierLabel)}</span><span>+${formatMoney(b.multiplierAmount)}</span></div>`);
+            }
+            if (b.tierLabel && b.tierFee) {
+                lines.push(`<div class="gspn-bd-row"><span>${escapeHtml(b.tierLabel)}</span><span>+${formatMoney(b.tierFee)}</span></div>`);
+            }
+            if (b.roundingDiff) {
+                lines.push(`<div class="gspn-bd-row"><span>Rounding (ROUNDUP to 10)</span><span>+${formatMoney(b.roundingDiff)}</span></div>`);
+            }
+            lines.push(`<div class="gspn-bd-row is-sub"><span>Part Final Price</span><span>${formatMoney(b.finalPrice)} EGP</span></div>`);
+            return `
+                <div class="gspn-bd-part">
+                    <div><strong>${escapeHtml(p.partNo)}</strong> <span class="gspn-meta">(${escapeHtml(b.itemType || p.itemType)})</span></div>
+                    <div class="gspn-bd-formula">${escapeHtml(b.formula || "")}</div>
+                    ${lines.join("")}
+                </div>
+            `;
+        })
+        .join("");
+
+    const roundRow = quote.totalRoundingDiff
+        ? `<div class="gspn-bd-row"><span>Total Rounding (ROUNDUP to 10)</span><span>+${formatMoney(quote.totalRoundingDiff)}</span></div>`
+        : "";
+
+    return `
+        <div class="gspn-bd-title">
+            <span>Price Breakdown (CE v${escapeHtml(quote.equationVersion || "2.1")})</span>
+            <button type="button" id="btnCloseKeCalcBreakdown" class="gspn-modal-close" style="width:22px;height:22px;font-size:12px;">X</button>
+        </div>
+        ${partBlocks}
+        <div style="border-top:1px dashed var(--border-color,#334155);padding-top:6px;display:flex;flex-direction:column;gap:3px;">
+            <div class="gspn-bd-row"><span>Parts Sum</span><strong>${formatMoney(quote.sumParts)} EGP</strong></div>
+            <div class="gspn-bd-row"><span>${escapeHtml(quote.regionLabel || quote.region)}</span><span>+${formatMoney(quote.regionAddition)}</span></div>
+            ${roundRow}
+            <div class="gspn-bd-row is-total"><span>Final Customer Price</span><span>${formatMoney(quote.totalPrice)} EGP</span></div>
+            <div class="gspn-bd-row"><span>Billing (Total ÷ 1.14)</span><span>${formatMoney(quote.billing)} EGP</span></div>
+        </div>
+    `;
+}
+
+function renderPartsModalCalculator() {
+    const box = el("gspnPartsCalcBox");
+    if (!box) return;
+
+    if (partsUIState.calcParts.length === 0) {
+        box.style.display = "none";
+        box.innerHTML = "";
+        return;
+    }
+
+    const decoded = decodeSamsungModel(partsUIState.modalModel || "");
+    const activeCat = decoded.category;
+    const useHa = isHaCategory(activeCat);
+    const itemTypes = getItemTypesForCategory(activeCat);
+    const quote = computeActiveQuote();
+    partsUIState.lastQuote = quote;
+
+    const regionOptions = TV_REGIONS.map(
+        (r) => `<option value="${r}"${r === partsUIState.calcRegion ? " selected" : ""}>${r}</option>`
+    ).join("");
+    const tierHint = useHa && HA_TIER_NOTES[activeCat]
+        ? `<div class="gspn-meta" style="margin-bottom:4px;">${escapeHtml(HA_TIER_NOTES[activeCat])}</div>`
+        : "";
+
+    const rowsHtml = quote.parts
+        .map((p) => {
+            const opts = itemTypes
+                .map((t) => `<option value="${t}"${t === p.itemType ? " selected" : ""}>${t}</option>`)
+                .join("");
+            const kwHtml = p.techKeyword ? `<span class="gspn-kw-badge">${escapeHtml(p.techKeyword)}</span> ` : "";
+            return `
+                <div class="gspn-calc-row" data-calc-id="${escapeHtml(p.id)}">
+                    <div class="gspn-calc-row-top">
+                        <span><strong>${escapeHtml(p.partNo)}</strong> ${kwHtml}<span class="gspn-meta">${escapeHtml((p.description || "").slice(0, 42))}</span></span>
+                        <button type="button" class="gspn-mini-btn" data-calc-remove="${escapeHtml(p.id)}">×</button>
+                    </div>
+                    <div class="gspn-calc-row-controls">
+                        <select data-calc-type="${escapeHtml(p.id)}">${opts}</select>
+                        <input type="number" step="0.01" min="0" data-calc-price="${escapeHtml(p.id)}" value="${escapeHtml(p.partPrice)}" title="GSPN Unit Price (tax-excluded)" />
+                        <span class="gspn-calc-final" data-calc-final="${escapeHtml(p.id)}" title="Click to view price breakdown">${formatMoney(p.finalPrice)} EGP</span>
+                    </div>
+                </div>
+            `;
+        })
+        .join("");
+
+    box.style.display = "flex";
+    box.innerHTML = `
+        <div class="gspn-calc-header">
+            <strong>${useHa ? `${escapeHtml(decoded.label)} Price Calculator` : "TV Price Calculator"}</strong>
+            <div style="display:flex;gap:6px;align-items:center;">
+                ${decoded.category !== "UNKNOWN" ? `<span class="gspn-device-badge">${escapeHtml([decoded.label, decoded.subType, decoded.sizeLabel].filter(Boolean).join(" • "))}</span>` : ""}
+                <button type="button" id="btnKeCalcClear" class="gspn-sync-mini-link">Clear</button>
+            </div>
+        </div>
+        <div class="gspn-calc-params">
+            ${!useHa ? `
+                <label class="gspn-meta">Size (")
+                    <input type="number" id="keCalcSize" min="19" max="120" step="1" value="${escapeHtml(partsUIState.calcSize)}" placeholder="49" />
+                </label>
+            ` : ""}
+            <label class="gspn-meta" style="flex:1;">Region
+                <select id="keCalcRegion">${regionOptions}</select>
+            </label>
+        </div>
+        ${tierHint}
+        <div class="gspn-calc-list">${rowsHtml}</div>
+        <div class="gspn-calc-totals">
+            <div><span class="gspn-meta">Parts Sum</span><strong>${formatMoney(quote.sumParts)}</strong></div>
+            <div><span class="gspn-meta">Total Price (click for details)</span><strong id="keCalcTotalVal" class="gspn-price-clickable">${formatMoney(quote.totalPrice)} EGP</strong></div>
+            <div><span class="gspn-meta">Billing (pre-tax)</span><strong>${formatMoney(quote.billing)}</strong></div>
+        </div>
+        <div id="keCalcBreakdown" class="gspn-bd-box" style="display:${partsUIState.breakdownOpen ? "flex" : "none"};">
+            ${partsUIState.breakdownOpen ? renderBreakdownHtml(quote) : ""}
+        </div>
+    `;
+
+    el("btnKeCalcClear")?.addEventListener("click", () => {
+        partsUIState.calcParts = [];
+        partsUIState.breakdownOpen = false;
+        renderPartsModalCalculator();
+    });
+    el("keCalcSize")?.addEventListener("input", (e) => {
+        partsUIState.calcSize = e.target.value;
+        const q = computeActiveQuote();
+        partsUIState.lastQuote = q;
+        updateCalcTotalsOnly(q);
+    });
+    el("keCalcRegion")?.addEventListener("change", (e) => {
+        partsUIState.calcRegion = e.target.value;
+        renderPartsModalCalculator();
+    });
+    el("keCalcTotalVal")?.addEventListener("click", () => {
+        partsUIState.breakdownOpen = !partsUIState.breakdownOpen;
+        renderPartsModalCalculator();
+    });
+    el("btnCloseKeCalcBreakdown")?.addEventListener("click", () => {
+        partsUIState.breakdownOpen = false;
+        renderPartsModalCalculator();
+    });
+
+    box.querySelectorAll("[data-calc-final]").forEach((node) => {
+        node.addEventListener("click", () => {
+            partsUIState.breakdownOpen = !partsUIState.breakdownOpen;
+            renderPartsModalCalculator();
+        });
+    });
+
+    box.querySelectorAll("[data-calc-remove]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            partsUIState.calcParts = partsUIState.calcParts.filter((x) => x.id !== btn.dataset.calcRemove);
+            renderPartsModalCalculator();
+        });
+    });
+    box.querySelectorAll("[data-calc-type]").forEach((sel) => {
+        sel.addEventListener("change", () => {
+            const target = partsUIState.calcParts.find((x) => x.id === sel.dataset.calcType);
+            if (target) {
+                target.itemType = sel.value;
+                renderPartsModalCalculator();
+            }
+        });
+    });
+    box.querySelectorAll("[data-calc-price]").forEach((inp) => {
+        inp.addEventListener("input", () => {
+            const target = partsUIState.calcParts.find((x) => x.id === inp.dataset.calcPrice);
+            if (!target) return;
+            target.partPrice = parseUnitPrice(inp.value);
+            const q = computeActiveQuote();
+            partsUIState.lastQuote = q;
+            const rowEl = inp.closest(".gspn-calc-row");
+            const computed = q.parts.find((x) => x.id === target.id);
+            const finalEl = rowEl?.querySelector(".gspn-calc-final");
+            if (finalEl && computed) finalEl.textContent = `${formatMoney(computed.finalPrice)} EGP`;
+            updateCalcTotalsOnly(q);
+        });
+    });
+}
+
+function updateCalcTotalsOnly(q) {
+    const totEl = el("keCalcTotalVal");
+    if (totEl) totEl.textContent = `${formatMoney(q.totalPrice)} EGP`;
+    const totalsBox = totEl?.closest(".gspn-calc-totals");
+    if (totalsBox) {
+        const strongs = totalsBox.querySelectorAll("strong");
+        if (strongs[0]) strongs[0].textContent = formatMoney(q.sumParts);
+        if (strongs[2]) strongs[2].textContent = formatMoney(q.billing);
+    }
+    if (partsUIState.breakdownOpen) {
+        const bd = el("keCalcBreakdown");
+        if (bd) {
+            bd.innerHTML = renderBreakdownHtml(q);
+            bd.style.display = "flex";
+            el("btnCloseKeCalcBreakdown")?.addEventListener("click", () => {
+                partsUIState.breakdownOpen = false;
+                renderPartsModalCalculator();
+            });
+        }
+    }
+}
+
+// ============================================================================
+// Alternative Parts Box (inside #gspnPartsModal)
+// ============================================================================
+function renderAltBox() {
+    const box = el("gspnPartsAltBox");
+    if (!box) return;
+
+    if (!partsUIState.altPartNo) {
+        box.style.display = "none";
+        box.innerHTML = "";
+        return;
+    }
+
+    const pn = partsUIState.altPartNo;
+    const altJobs = getAltJobsForPart(pn);
+    const activeAlt = partsUIState.altJobId
+        ? altJobs.find((j) => String(j.id) === String(partsUIState.altJobId))
+        : altJobs[0] || null;
+    const online = isWorkerOnline();
+
+    box.style.display = "block";
+    if (activeAlt && (activeAlt.status === "queued" || activeAlt.status === "running")) {
+        const qPos = activeAlt.status === "queued" ? getWorkerUI()?.getQueuePosition?.(activeAlt.id) : null;
+        box.innerHTML = `
+            <div class="gspn-alt-header">
+                <strong>Alternatives for ${escapeHtml(pn)}</strong>
+                <button type="button" id="btnCloseKeAlt" class="gspn-modal-close" style="width:22px;height:22px;font-size:12px;">X</button>
+            </div>
+            <div class="gspn-parts-status is-active">
+                Job #${escapeHtml(activeAlt.id)}: ${activeAlt.status === "queued" ? `Queued (#${qPos || "?"})` : `${activeAlt.progress_percent || 0}% — ${escapeHtml(activeAlt.current_checkpoint || "Loading...")}`}
+            </div>
+        `;
+    } else if (activeAlt && activeAlt.status === "completed") {
+        const info = activeAlt.result?.partInfo || {};
+        const alts = Array.isArray(activeAlt.result?.alternatives) ? activeAlt.result.alternatives : [];
+        const rowsHtml = alts.length === 0
+            ? `<div class="gspn-meta">No alternative parts listed for ${escapeHtml(pn)}.</div>`
+            : alts
+                  .map((a, idx) => {
+                      const kw = getTechKeywordForRow(a, partsUIState.modalModel);
+                      return `
+                        <div class="gspn-alt-item">
+                            <div class="gspn-alt-item-top">
+                                <button type="button" class="gspn-part-chip" data-alt-lookup="${escapeHtml(a.partNo)}">${escapeHtml(a.partNo)}</button>
+                                ${kw ? `<span class="gspn-kw-badge">${escapeHtml(kw)}</span>` : ""}
+                                <span class="gspn-meta" style="margin-left:auto;">${escapeHtml(a.prime || "")}</span>
+                                <button type="button" class="gspn-part-add-btn" data-alt-add="${idx}" title="Add to calculator">+</button>
+                            </div>
+                            <div style="font-size:12px;">${escapeHtml(a.description || "")}</div>
+                            <div class="gspn-meta">Price: <strong>${escapeHtml(a.unitPrice || "-")}</strong> · Stock: <strong>${escapeHtml(a.stockAvailability || "-")}</strong> · Status: ${escapeHtml(a.salesStatus || "-")}</div>
+                        </div>
+                    `;
+                  })
+                  .join("");
+
+        box.innerHTML = `
+            <div class="gspn-alt-header">
+                <strong>Alternatives for ${escapeHtml(pn)}</strong>
+                <div style="display:flex;gap:6px;align-items:center;">
+                    <button type="button" id="btnRefreshKeAlt" class="gspn-sync-btn ${online ? "is-online" : "is-offline"}" data-gspn-worker-indicator style="padding:2px 7px;font-size:10.5px;" ${!online ? "disabled" : ""}>${GEAR_SVG}<span>Refresh</span></button>
+                    <button type="button" id="btnCloseKeAlt" class="gspn-modal-close" style="width:22px;height:22px;font-size:12px;">X</button>
+                </div>
+            </div>
+            <div class="gspn-meta" style="margin-bottom:6px;">
+                <strong>${escapeHtml(info.partNo || pn)}</strong> · ${escapeHtml(info.description || "")} · Price: <strong>${escapeHtml(info.unitPrice || "-")}</strong> · Stock: <strong>${escapeHtml(info.stockAvailability || "-")}</strong>
+            </div>
+            <div class="gspn-alt-list">${rowsHtml}</div>
+        `;
+
+        box.querySelectorAll("[data-alt-add]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const a = alts[Number(btn.dataset.altAdd)];
+                if (a) addPartToCalculator({ ...a, model: partsUIState.modalModel });
+            });
+        });
+        box.querySelectorAll("[data-alt-lookup]").forEach((btn) => {
+            btn.addEventListener("click", () => requestAlternatives(btn.dataset.altLookup));
+        });
+        el("btnRefreshKeAlt")?.addEventListener("click", () => queueAltJob(pn, partsUIState.modalSo, partsUIState.modalModel).then(renderAltBox));
+    } else {
+        box.innerHTML = `
+            <div class="gspn-alt-header">
+                <strong>Alternatives for ${escapeHtml(pn)}</strong>
+                <button type="button" id="btnCloseKeAlt" class="gspn-modal-close" style="width:22px;height:22px;font-size:12px;">X</button>
+            </div>
+            <div class="gspn-parts-status is-warn">${escapeHtml(activeAlt?.error || "Could not load alternatives.")}</div>
+        `;
+    }
+
+    el("btnCloseKeAlt")?.addEventListener("click", () => {
+        partsUIState.altPartNo = "";
+        partsUIState.altJobId = null;
+        renderAltBox();
+    });
+    getWorkerUI()?.updateAllIndicators?.();
+}
+
+async function requestAlternatives(partNo) {
+    const cleanPn = String(partNo || "").trim().toUpperCase();
+    if (!cleanPn) return;
+    partsUIState.altPartNo = cleanPn;
+    const existing = getAltJobsForPart(cleanPn);
+    const completed = existing.find((j) => j.status === "completed");
+    if (completed) {
+        partsUIState.altJobId = completed.id;
+        renderAltBox();
+        return;
+    }
+    if (!isWorkerOnline()) {
+        toast("No GSPN worker online to fetch alternatives.", "error");
+        renderAltBox();
+        return;
+    }
+    await queueAltJob(cleanPn, partsUIState.modalSo, partsUIState.modalModel);
+    renderAltBox();
+}
+
+// ============================================================================
+// Mobile-First Parts Viewer Modal (#gspnPartsModal)
+// ============================================================================
+const TABLE_COLS = [
+    { key: "version", label: "Ver" },
+    { key: "no", label: "No" },
+    { key: "partNo", label: "Part No" },
+    { key: "description", label: "Parts Description" },
+    { key: "location", label: "Location" },
+    { key: "status", label: "Status" },
+    { key: "quantity", label: "Qty" },
+    { key: "validFrom", label: "Valid From" },
+    { key: "validTo", label: "Valid To" },
+    { key: "unitPrice", label: "Unit Price" },
+    { key: "stockAvailability", label: "Stock" },
+    { key: "ppl", label: "PPL" },
+    { key: "icPrice", label: "I/C Price" },
+];
+
+function getFilteredRows() {
+    const keywords = parseKeywords(partsUIState.keywords);
+    const activeColFilters = Object.entries(partsUIState.colFilters || {})
+        .map(([k, v]) => [k, String(v || "").trim().toLowerCase()])
+        .filter(([, v]) => v.length > 0);
+
+    const filtered = partsUIState.allRows.filter((r) => {
+        if (keywords.length > 0) {
+            const hay = `${r.partNo || ""} ${r.techKeyword || ""} ${r.description || ""} ${r.location || ""}`.toLowerCase();
+            if (!keywords.some((kw) => hay.includes(kw))) return false;
+        }
+        for (const [colKey, fVal] of activeColFilters) {
+            const cellStr = colKey === "description"
+                ? `${r.techKeyword || ""} ${r.description || ""}`.toLowerCase()
+                : String(r[colKey] || "").toLowerCase();
+            if (!cellStr.includes(fVal)) return false;
+        }
+        return true;
+    });
+
+    // Always prioritize rows with a matching technician keyword at the top (stable sort within each group)
+    const withKeyword = [];
+    const withoutKeyword = [];
+    for (const r of filtered) {
+        if (r.techKeyword && String(r.techKeyword).trim() !== "") withKeyword.push(r);
+        else withoutKeyword.push(r);
+    }
+    return withKeyword.concat(withoutKeyword);
+}
+
+function updateSummaryText() {
+    const summaryEl = el("gspnPartsSummary");
+    if (!summaryEl) return;
+    const total = partsUIState.allRows.length;
+    const matched = partsUIState.filteredRows.length;
+    const hasFilter =
+        parseKeywords(partsUIState.keywords).length > 0 ||
+        Object.values(partsUIState.colFilters || {}).some((v) => String(v || "").trim() !== "");
+    const verTxt = partsUIState.modalVersions.length ? ` · Ver: ${partsUIState.modalVersions.join(", ")}` : "";
+    summaryEl.textContent = hasFilter
+        ? `${matched} match(es) out of ${total} part(s)${verTxt}`
+        : `${total} part(s)${verTxt}`;
+}
+
+function buildTableRowsHtml(rowsToShow) {
+    if (rowsToShow.length === 0) {
+        return `<tr><td colspan="${TABLE_COLS.length + 1}" style="text-align:center;padding:12px;opacity:0.75;">No parts match the current filter(s).</td></tr>`;
+    }
+    const online = isWorkerOnline();
+    return rowsToShow
+        .map(
+            (r, idx) => `
+        <tr>
+            <td style="text-align:center;"><button type="button" class="gspn-part-add-btn" data-part-add="${idx}" title="Add to calculator">+</button></td>
+            <td>${escapeHtml(r.version)}</td>
+            <td>${escapeHtml(r.no)}</td>
+            <td><button type="button" class="gspn-part-chip" data-part-alt="${escapeHtml(r.partNo)}" ${!online ? 'title="Worker offline"' : 'title="Get alternatives"'}>${escapeHtml(r.partNo)}</button></td>
+            <td class="gspn-td-desc">${r.techKeyword ? `<span class="gspn-kw-badge">${escapeHtml(r.techKeyword)}</span> ` : ""}${escapeHtml(r.description)}</td>
+            <td>${escapeHtml(r.location)}</td>
+            <td>${escapeHtml(r.status)}</td>
+            <td style="text-align:right;">${escapeHtml(r.quantity)}</td>
+            <td>${escapeHtml(r.validFrom)}</td>
+            <td>${escapeHtml(r.validTo)}</td>
+            <td style="text-align:right;font-weight:700;">${escapeHtml(r.unitPrice)}</td>
+            <td>${escapeHtml(r.stockAvailability)}</td>
+            <td>${escapeHtml(r.ppl)}</td>
+            <td>${escapeHtml(r.icPrice)}</td>
+        </tr>
+    `
+        )
+        .join("");
+}
+
+function wireRowActions(scopeEl, rowsToShow) {
+    if (!scopeEl) return;
+    scopeEl.querySelectorAll("[data-part-add]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const row = rowsToShow[Number(btn.dataset.partAdd)];
+            if (row) addPartToCalculator(row);
+        });
+    });
+    scopeEl.querySelectorAll("[data-part-alt]").forEach((btn) => {
+        btn.addEventListener("click", () => requestAlternatives(btn.dataset.partAlt));
+    });
+}
+
+function refreshTableBodyInPlace() {
+    partsUIState.filteredRows = getFilteredRows();
+    updateSummaryText();
+    const tbody = el("gspnPartsTableBody");
+    if (!tbody) return;
+    const rowsToShow = partsUIState.filteredRows.slice(0, 200);
+    tbody.innerHTML = buildTableRowsHtml(rowsToShow);
+    wireRowActions(tbody, rowsToShow);
+}
+
+function renderPartsList() {
+    const container = el("gspnPartsListContainer");
+    const summaryEl = el("gspnPartsSummary");
+    if (!container) return;
+
+    // Pending version picker
+    if (partsUIState.modalPendingVersions.length > 0) {
+        const online = isWorkerOnline();
+        if (summaryEl) summaryEl.textContent = `Select version(s) for ${partsUIState.modalModel}:`;
+        container.innerHTML = `
+            <div class="gspn-parts-status is-warn">
+                Order <strong>${escapeHtml(partsUIState.modalSo)}</strong> has no version on file. GSPN found <strong>${partsUIState.modalPendingVersions.length}</strong> version(s) for <strong>${escapeHtml(partsUIState.modalModel)}</strong>:
+            </div>
+            <div class="gspn-version-grid">
+                ${partsUIState.modalPendingVersions
+                    .map(
+                        (v, idx) => `
+                    <label class="gspn-version-item">
+                        <input type="checkbox" class="gspn-ver-chk" value="${escapeHtml(v.version)}" ${idx === 0 ? "checked" : ""} />
+                        <span>${escapeHtml(v.version)} <span class="gspn-meta">(${escapeHtml(v.model || partsUIState.modalModel)})</span></span>
+                    </label>
+                `
+                    )
+                    .join("")}
+            </div>
+            <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+                <button type="button" id="btnKeVerAll" class="gspn-action-btn">Select All</button>
+                <button type="button" id="btnKeVerNone" class="gspn-action-btn">None</button>
+                <button type="button" id="btnKeVerCollect" class="gspn-sync-btn ${online ? "is-online" : "is-offline"}" data-gspn-worker-indicator ${!online ? "disabled" : ""}>${GEAR_SVG}<span>Collect Selected</span></button>
+            </div>
+        `;
+        getWorkerUI()?.updateAllIndicators?.();
+        el("btnKeVerAll")?.addEventListener("click", () => container.querySelectorAll(".gspn-ver-chk").forEach((c) => (c.checked = true)));
+        el("btnKeVerNone")?.addEventListener("click", () => container.querySelectorAll(".gspn-ver-chk").forEach((c) => (c.checked = false)));
+        el("btnKeVerCollect")?.addEventListener("click", async () => {
+            const chosen = Array.from(container.querySelectorAll(".gspn-ver-chk:checked")).map((c) => c.value);
+            if (chosen.length === 0) return toast("Select at least one version.", "error");
+            await queuePartsJob(
+                { so: partsUIState.modalSo, model: partsUIState.modalModel, selectedVersions: chosen, allVersions: false },
+                `Get Parts: SO ${partsUIState.modalSo} (${chosen.join(", ")})`
+            );
+            closePartsModal();
+        });
+        return;
+    }
+
+    const total = partsUIState.allRows.length;
+    partsUIState.allRows.forEach((row) => {
+        if (row.techKeyword === undefined) {
+            row.techKeyword = getTechKeywordForRow(row, partsUIState.modalModel);
+        }
+    });
+
+    partsUIState.filteredRows = getFilteredRows();
+    updateSummaryText();
+
+    if (total === 0) {
+        container.innerHTML = `<div class="gspn-parts-status is-warn">No parts returned.</div>`;
+        return;
+    }
+
+    const rowsToShow = partsUIState.filteredRows.slice(0, 200);
+
+    if (partsUIState.viewMode === "table") {
+        container.innerHTML = `
+            <div class="gspn-parts-table-wrap">
+                <table class="gspn-parts-table">
+                    <thead>
+                        <tr>
+                            <th></th>
+                            ${TABLE_COLS.map((c) => `<th>${escapeHtml(c.label)}</th>`).join("")}
+                        </tr>
+                        <tr class="gspn-col-filter-row">
+                            <th style="text-align:center;"><button type="button" id="btnClearColFilters" class="gspn-sync-mini-link" title="Clear column filters">✕</button></th>
+                            ${TABLE_COLS.map(
+                                (c) => `<th><input type="text" class="gspn-col-filter-input" data-col-filter="${escapeHtml(c.key)}" value="${escapeHtml(partsUIState.colFilters[c.key] || "")}" placeholder="Filter..." /></th>`
+                            ).join("")}
+                        </tr>
+                    </thead>
+                    <tbody id="gspnPartsTableBody">${buildTableRowsHtml(rowsToShow)}</tbody>
+                </table>
+            </div>
+        `;
+        wireRowActions(el("gspnPartsTableBody"), rowsToShow);
+        container.querySelectorAll("[data-col-filter]").forEach((inp) => {
+            inp.addEventListener("input", () => {
+                partsUIState.colFilters[inp.dataset.colFilter] = inp.value;
+                refreshTableBodyInPlace();
+            });
+        });
+        el("btnClearColFilters")?.addEventListener("click", () => {
+            partsUIState.colFilters = {};
+            container.querySelectorAll("[data-col-filter]").forEach((inp) => (inp.value = ""));
+            refreshTableBodyInPlace();
+        });
+    } else {
+        if (rowsToShow.length === 0) {
+            container.innerHTML = `<div class="gspn-parts-status is-warn">No parts matched "${escapeHtml(partsUIState.keywords)}". Try another keyword.</div>`;
+            return;
+        }
+        container.innerHTML = `
+            <div class="gspn-parts-cards">
+                ${rowsToShow
+                    .map(
+                        (r, idx) => `
+                    <div class="gspn-part-card">
+                        <div class="gspn-part-card-top">
+                            <button type="button" class="gspn-part-chip" data-part-alt="${escapeHtml(r.partNo)}">${escapeHtml(r.partNo)}</button>
+                            ${r.techKeyword ? `<span class="gspn-kw-badge">${escapeHtml(r.techKeyword)}</span>` : ""}
+                            ${r.version ? `<span class="gspn-ver-tag">${escapeHtml(r.version)}</span>` : ""}
+                            <button type="button" class="gspn-part-add-btn" style="margin-left:auto;" data-part-add="${idx}" title="Add to calculator">+</button>
+                        </div>
+                        <div class="gspn-part-card-desc">${escapeHtml(r.description)}</div>
+                        <div class="gspn-part-card-meta">
+                            <span>Qty: <strong>${escapeHtml(r.quantity || "-")}</strong></span>
+                            <span>Price: <strong>${escapeHtml(r.unitPrice || "-")}</strong></span>
+                            <span>Stock: <strong>${escapeHtml(r.stockAvailability || "-")}</strong></span>
+                        </div>
+                        <details class="gspn-part-more">
+                            <summary>More details</summary>
+                            <div class="gspn-part-more-grid">
+                                <span>Location: <strong>${escapeHtml(r.location || "-")}</strong></span>
+                                <span>Status: <strong>${escapeHtml(r.status || "-")}</strong></span>
+                                <span>Valid From: <strong>${escapeHtml(r.validFrom || "-")}</strong></span>
+                                <span>Valid To: <strong>${escapeHtml(r.validTo || "-")}</strong></span>
+                                <span>PPL: <strong>${escapeHtml(r.ppl || "-")}</strong></span>
+                                <span>I/C Price: <strong>${escapeHtml(r.icPrice || "-")}</strong></span>
+                            </div>
+                        </details>
+                    </div>
+                `
+                    )
+                    .join("")}
+            </div>
+        `;
+        wireRowActions(container, rowsToShow);
+    }
+}
+
+function openFromJob(job, initialKeywords = "") {
+    if (!job) return;
+    const modal = el("gspnPartsModal");
+    if (!modal) return;
+    const res = job.result || {};
+
+    if (job.task_type === "get_part_alternatives") {
+        partsUIState.modalSo = res.so || job.payload?.so || "";
+        partsUIState.modalModel = res.model || job.payload?.model || "";
+        partsUIState.altPartNo = res.partNo || job.payload?.partNo || "";
+        partsUIState.altJobId = job.id;
+        partsUIState.allRows = [];
+        partsUIState.modalPendingVersions = [];
+        partsUIState.modalVersions = [];
+    } else {
+        partsUIState.modalJobId = job.id;
+        partsUIState.modalSo = res.so || job.payload?.so || "";
+        partsUIState.modalModel = res.model || job.payload?.model || "";
+        partsUIState.modalVersions = Array.isArray(res.versions) ? res.versions : res.version ? [res.version] : [];
+        partsUIState.modalPendingVersions =
+            res.status === "multiple_versions" && Array.isArray(res.versions) ? res.versions : [];
+        partsUIState.allRows = Array.isArray(res.parts) ? res.parts.map((r) => ({ ...r })) : [];
+        partsUIState.keywords = initialKeywords || partsUIState.dockKeywords || "";
+        partsUIState.colFilters = {};
+        partsUIState.altPartNo = "";
+        partsUIState.altJobId = null;
+        partsUIState.calcParts = [];
+        partsUIState.calcSize = "";
+        partsUIState.breakdownOpen = false;
+    }
+
+    const decoded = decodeSamsungModel(partsUIState.modalModel || "");
+    const titleEl = el("gspnPartsModalTitle");
+    if (titleEl) {
+        titleEl.textContent = `GSPN Parts — SO ${partsUIState.modalSo || "—"}${partsUIState.modalModel ? ` (${partsUIState.modalModel})` : ""}`;
+    }
+    const badgeEl = el("gspnPartsDeviceBadge");
+    if (badgeEl) {
+        const text = [decoded.label, decoded.subType, decoded.sizeLabel].filter(Boolean).join(" • ");
+        badgeEl.textContent = text;
+        badgeEl.style.display = text && decoded.category !== "UNKNOWN" ? "inline-flex" : "none";
+    }
+    const kwInp = el("gspnPartsKeywordFilter");
+    if (kwInp) kwInp.value = partsUIState.keywords;
+
+    updateViewModeBtns();
+    renderPartsModalCalculator();
+    renderAltBox();
+    renderPartsList();
+
+    modal.classList.add("is-open");
+}
+
+function closePartsModal() {
+    el("gspnPartsModal")?.classList.remove("is-open");
+}
+
+function updateViewModeBtns() {
+    el("btnGspnViewCards")?.classList.toggle("is-active", partsUIState.viewMode === "cards");
+    el("btnGspnViewTable")?.classList.toggle("is-active", partsUIState.viewMode === "table");
+}
+
+function attachToOrderModal(ticket) {
+    if (!ticket) return;
+    if (!partsUIState.dockTicket || String(partsUIState.dockTicket.so) !== String(ticket.so)) {
+        partsUIState.dockExpanded = false;
+        partsUIState.dockAllVersions = false;
+        partsUIState.dockKeywords = "";
+    }
+    partsUIState.dockTicket = ticket;
+    renderDock();
+}
+
+function init() {
+    const modal = el("gspnPartsModal");
+    el("btnCloseGspnPartsModal")?.addEventListener("click", closePartsModal);
+    modal?.addEventListener("click", (e) => {
+        if (e.target === modal) closePartsModal();
+    });
+    el("btnGspnViewCards")?.addEventListener("click", () => {
+        partsUIState.viewMode = "cards";
+        updateViewModeBtns();
+        renderPartsList();
+    });
+    el("btnGspnViewTable")?.addEventListener("click", () => {
+        partsUIState.viewMode = "table";
+        updateViewModeBtns();
+        renderPartsList();
+    });
+    el("gspnPartsKeywordFilter")?.addEventListener("input", (e) => {
+        partsUIState.keywords = e.target.value;
+        renderPartsList();
+    });
+
+    window.addEventListener("gspn-worker-state-updated", () => {
+        if (el("detailsModal")?.style.display === "flex" && partsUIState.dockTicket) {
+            renderDock();
+        }
+        if (modal?.classList.contains("is-open") && partsUIState.altPartNo) {
+            renderAltBox();
+        }
+    });
+}
+
+window.GspnPartsUI = {
+    attachToOrderModal,
+    openFromJob,
+    closePartsModal,
+};
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+} else {
+    init();
+}

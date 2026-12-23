@@ -292,6 +292,7 @@
                     <button id="btnToggleGetList" style="background-color: #8e24aa; color: white; border: 1px solid #6a1b9a; padding: 6px 12px; font-weight: bold; cursor: pointer; border-radius: 4px; margin-left: 5px;">Get a List</button>
                     <button id="btnGetLabOrders" style="background-color: #0288d1; color: white; border: 1px solid #01579b; padding: 6px 12px; font-weight: bold; cursor: pointer; border-radius: 4px; margin-left: 5px;">Get Lab</button>
                     <button id="btnToggleSendToCC" style="background-color: #ffb300; color: #000; border: 1px solid #ff8f00; padding: 6px 12px; font-weight: bold; cursor: pointer; border-radius: 4px; margin-left: 5px;">Send to CC</button>
+                    <button id="btnReturnCompleteReport" type="button" style="background-color: #c62828; color: white; border: 1px solid #8e0000; padding: 6px 12px; font-weight: bold; cursor: pointer; border-radius: 4px; margin-left: 5px;" title="Generate report of Complete orders that have a Return/Redo flag">↩ Return Report</button>
                 </div>
 
                 <!-- Right Side: Action Buttons -->
@@ -1593,6 +1594,60 @@
 
     
 
+    <!-- RETURN & COMPLETE REPORT MODAL -->
+    <div id="returnReportModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="returnReportTitle" style="z-index: 10050;">
+        <div class="modal-content rr-modal-content">
+            <div class="modal-header rr-modal-header">
+                <div>
+                    <h3 id="returnReportTitle" style="margin: 0;">↩ Complete Orders with Return / Redo Flag</h3>
+                    <div id="returnReportSubtitle" class="rr-subtitle">Ready to load report data</div>
+                </div>
+                <button id="btnCloseReturnReport" type="button" class="close-btn" aria-label="Close">X</button>
+            </div>
+
+            <div class="modal-body rr-modal-body">
+                <div class="rr-toolbar">
+                    <div class="rr-control-group">
+                        <span class="rr-group-label">Source:</span>
+                        <button type="button" class="rr-pill rr-source-pill is-active" data-rr-source="date_range">Date Range</button>
+                        <button type="button" class="rr-pill rr-source-pill" data-rr-source="all_time">All Time</button>
+                        <button type="button" class="rr-pill rr-source-pill" data-rr-source="loaded">Loaded Table</button>
+                    </div>
+
+                    <div class="rr-control-group">
+                        <span class="rr-group-label">Flag:</span>
+                        <button type="button" class="rr-pill rr-flag-pill is-active" data-rr-flag="all">All Flags</button>
+                        <button type="button" class="rr-pill rr-flag-pill rr-pill-return" data-rr-flag="return">Return (≤90d)</button>
+                        <button type="button" class="rr-pill rr-flag-pill rr-pill-redo" data-rr-flag="redo">Redo (&gt;90d)</button>
+                    </div>
+
+                    <input id="returnReportSearch" type="text" class="rr-search-input" placeholder="Filter by SO, serial, model, customer, tech, branch..." />
+
+                    <div class="rr-view-switch" role="group" aria-label="Report view mode">
+                        <button id="btnRrViewCards" type="button" class="rr-view-btn">Cards</button>
+                        <button id="btnRrViewTable" type="button" class="rr-view-btn">Table</button>
+                    </div>
+
+                    <div class="rr-control-group rr-export-group">
+                        <button id="btnExportReturnReportExcel" type="button" class="rr-action-btn rr-btn-excel">⬇ Excel</button>
+                        <button id="btnPrintReturnReport" type="button" class="rr-action-btn rr-btn-print">🖨 Print / PDF</button>
+                    </div>
+                </div>
+
+                <div id="returnReportKpis" class="rr-kpi-grid"></div>
+
+                <div id="returnReportListContainer" class="rr-list-container">
+                    <div class="rr-empty">Click "Return Report" to load matching orders.</div>
+                </div>
+            </div>
+
+            <div class="modal-footer rr-modal-footer">
+                <span id="returnReportFooterInfo" class="rr-footer-info"></span>
+                <button id="btnCloseReturnReportFooter" type="button" class="secondary-btn">Close</button>
+            </div>
+        </div>
+    </div>
+
     <script src="js/core.js"></script>
     <script src="js/media.js"></script>
     <script src="js/offline_sync.js"></script>
@@ -1736,6 +1791,18 @@
                         </summary>
                         <div class="gspn-sync-dock-body">
                             <div id="syncDevicesGrid" class="gspn-sync-grid"></div>
+                        </div>
+                    </details>
+
+                    <details id="syncOrderListDock" class="gspn-sync-dock">
+                        <summary>
+                            <span id="syncOrderListTitle">Collect a List (0 orders)</span>
+                            <span>
+                                <button id="syncOrderListClear" type="button" class="gspn-sync-mini-link">Clear</button>
+                            </span>
+                        </summary>
+                        <div class="gspn-sync-dock-body">
+                            <textarea id="syncOrderListInput" rows="4" placeholder="Enter SO numbers (one per line, or separated by space / comma) — when filled, Start Sync collects only these orders." style="width:100%; box-sizing:border-box; padding:6px 8px; border-radius:6px; border:1px solid var(--border-color,#475569); background:rgba(0,0,0,0.2); color:inherit; font-size:12px; resize:vertical;"></textarea>
                         </div>
                     </details>
 

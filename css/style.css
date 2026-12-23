@@ -976,3 +976,540 @@ th.move-active {
         flex-wrap: wrap;
     }
 }
+
+/* --- THEME-AWARE SCROLLBARS (System table & scrollable containers) --- */
+.table-container,
+#systemPage,
+body {
+    scrollbar-width: thin;
+    scrollbar-color: var(--btn-bg) var(--card-bg);
+}
+
+.table-container::-webkit-scrollbar,
+#systemPage::-webkit-scrollbar,
+body::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+.table-container::-webkit-scrollbar-track,
+#systemPage::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track {
+    background: var(--card-bg);
+    border-radius: 6px;
+}
+
+.table-container::-webkit-scrollbar-thumb,
+#systemPage::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb {
+    background: var(--btn-bg);
+    border: 2px solid var(--card-bg);
+    border-radius: 6px;
+}
+
+.table-container::-webkit-scrollbar-thumb:hover,
+#systemPage::-webkit-scrollbar-thumb:hover,
+body::-webkit-scrollbar-thumb:hover {
+    background: var(--btn-hover);
+}
+
+.table-container::-webkit-scrollbar-corner,
+#systemPage::-webkit-scrollbar-corner,
+body::-webkit-scrollbar-corner {
+    background: var(--card-bg);
+}
+
+/* --- COMPLETE RETURN / REDO REPORT MODAL --- */
+.rr-modal-content {
+    max-width: 1320px;
+    width: 96%;
+    max-height: 92vh;
+    background: var(--card-bg);
+    color: var(--text-color);
+    border: 1px solid var(--border-color);
+    box-shadow: 0 20px 55px rgba(0, 0, 0, 0.4);
+    overflow: hidden;
+}
+
+.rr-modal-header {
+    background: linear-gradient(135deg, rgba(198, 40, 40, 0.14), rgba(245, 124, 0, 0.08));
+    border-bottom: 2px solid var(--border-color);
+    padding: 14px 18px;
+}
+
+.rr-subtitle {
+    font-size: 12px;
+    opacity: 0.78;
+    margin-top: 3px;
+}
+
+.rr-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow: hidden;
+    padding: 14px 18px;
+    flex: 1;
+}
+
+.rr-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 12px;
+    background: var(--bg-color);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+}
+
+.rr-control-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.rr-group-label {
+    font-size: 11px;
+    font-weight: bold;
+    text-transform: uppercase;
+    opacity: 0.72;
+    margin-right: 2px;
+}
+
+.rr-pill {
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: bold;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    background: var(--card-bg);
+    color: var(--text-color);
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.rr-pill:hover {
+    opacity: 0.9;
+    transform: translateY(-1px);
+}
+
+.rr-pill.is-active {
+    background: #1976d2;
+    color: #ffffff;
+    border-color: #1565c0;
+}
+
+.rr-pill-return.is-active {
+    background: #c62828;
+    border-color: #8e0000;
+    color: #ffffff;
+}
+
+.rr-pill-redo.is-active {
+    background: #ef6c00;
+    border-color: #e65100;
+    color: #ffffff;
+}
+
+.rr-search-input {
+    flex: 1;
+    min-width: 210px;
+    padding: 7px 10px;
+    font-size: 13px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    background: var(--card-bg);
+    color: var(--text-color);
+}
+
+.rr-export-group {
+    margin-left: auto;
+}
+
+.rr-action-btn {
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: bold;
+    border-radius: 6px;
+    border: none;
+    color: #ffffff;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.rr-btn-excel {
+    background: #2e7d32;
+}
+
+.rr-btn-excel:hover {
+    background: #1b5e20;
+}
+
+.rr-btn-print {
+    background: #1976d2;
+}
+
+.rr-btn-print:hover {
+    background: #1565c0;
+}
+
+.rr-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(150px, 1fr));
+    gap: 10px;
+}
+
+.rr-kpi-card {
+    background: var(--bg-color);
+    border: 1px solid var(--border-color);
+    border-left: 4px solid #1976d2;
+    border-radius: 8px;
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.rr-kpi-card.is-return {
+    border-left-color: #c62828;
+}
+
+.rr-kpi-card.is-redo {
+    border-left-color: #ef6c00;
+}
+
+.rr-kpi-card.is-meta {
+    border-left-color: #2e7d32;
+}
+
+.rr-kpi-label {
+    font-size: 11px;
+    font-weight: bold;
+    text-transform: uppercase;
+    opacity: 0.72;
+}
+
+.rr-kpi-value {
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1.15;
+}
+
+.rr-kpi-sub {
+    font-size: 11px;
+    opacity: 0.78;
+}
+
+.rr-table-wrap {
+    overflow: auto;
+    flex: 1;
+    max-height: 55vh;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--bg-color);
+}
+
+.rr-table {
+    width: 100% !important;
+    table-layout: auto !important;
+    border-collapse: collapse;
+    font-size: 12px;
+    min-width: 1080px;
+}
+
+.rr-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--card-bg);
+    color: var(--text-color);
+    border-bottom: 2px solid var(--border-color);
+    padding: 9px 10px;
+    text-align: left;
+    font-weight: 700;
+    white-space: nowrap !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+}
+
+.rr-table tbody tr {
+    border-bottom: 1px solid var(--border-color);
+    transition: background 0.12s ease;
+}
+
+.rr-table tbody tr:hover {
+    background: rgba(25, 118, 210, 0.08);
+}
+
+.rr-table tbody tr.rr-row-return {
+    background: rgba(211, 47, 47, 0.06);
+}
+
+.rr-table tbody tr.rr-row-redo {
+    background: rgba(245, 124, 0, 0.06);
+}
+
+.rr-table td {
+    padding: 8px 10px;
+    vertical-align: top;
+    line-height: 1.4;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    max-width: none !important;
+    word-break: break-word;
+    position: static !important;
+}
+
+.rr-so-link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #1976d2;
+    font-weight: 800;
+    font-size: 12.5px;
+    cursor: pointer;
+    text-decoration: underline;
+    font-family: inherit;
+}
+
+.rr-so-link:hover {
+    opacity: 0.8;
+}
+
+.rr-badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+    color: #ffffff;
+    white-space: nowrap;
+}
+
+.rr-badge-return {
+    background: #c62828;
+}
+
+.rr-badge-redo {
+    background: #ef6c00;
+}
+
+.rr-badge-other {
+    background: #546e7a;
+}
+
+.rr-badge-io {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: bold;
+    border: 1px solid var(--border-color);
+    background: var(--card-bg);
+}
+
+.rr-muted {
+    font-size: 11px;
+    opacity: 0.78;
+}
+
+.rr-mono {
+    font-family: Consolas, Monaco, monospace;
+    font-size: 11.5px;
+}
+
+.rr-parts {
+    font-size: 11.5px;
+    max-width: 190px;
+    word-break: break-word;
+}
+
+.rr-notes {
+    max-width: 220px;
+    word-break: break-word;
+}
+
+.rr-empty {
+    text-align: center;
+    padding: 36px 16px !important;
+    opacity: 0.72;
+    font-style: italic;
+}
+
+.rr-modal-footer {
+    justify-content: space-between;
+    margin-top: 0;
+    padding: 10px 18px;
+}
+
+.rr-footer-info {
+    font-size: 12px;
+    opacity: 0.8;
+}
+
+/* Mobile-first Cards / Table switch & Ticket Cards (matches GSPN Parts Viewer) */
+.rr-view-switch {
+    display: inline-flex;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--card-bg);
+}
+
+.rr-view-btn {
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: bold;
+    border: none;
+    background: transparent;
+    color: var(--text-color);
+    cursor: pointer;
+    opacity: 0.78;
+}
+
+.rr-view-btn.is-active {
+    background: #1976d2;
+    color: #ffffff;
+    opacity: 1;
+}
+
+.rr-list-container {
+    overflow: auto;
+    flex: 1;
+    max-height: 58vh;
+}
+
+.rr-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
+    gap: 10px;
+    padding: 2px;
+}
+
+.rr-card {
+    border: 1px solid var(--border-color);
+    border-left: 4px solid #546e7a;
+    border-radius: 10px;
+    padding: 11px 12px;
+    background: var(--bg-color);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-size: 12.5px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+.rr-card.is-return {
+    border-left-color: #c62828;
+    background: linear-gradient(180deg, rgba(211, 47, 47, 0.07) 0%, var(--bg-color) 65%);
+}
+
+.rr-card.is-redo {
+    border-left-color: #ef6c00;
+    background: linear-gradient(180deg, rgba(245, 124, 0, 0.07) 0%, var(--bg-color) 65%);
+}
+
+.rr-card-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.rr-card-idx {
+    font-size: 11px;
+    font-weight: 800;
+    opacity: 0.65;
+    min-width: 18px;
+}
+
+.rr-so-chip {
+    background: #0284c7;
+    border: 1px solid #0369a1;
+    color: #ffffff;
+    border-radius: 5px;
+    padding: 3px 8px;
+    font-family: Consolas, Monaco, monospace;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    letter-spacing: 0.02em;
+}
+
+.rr-so-chip:hover {
+    background: #0369a1;
+}
+
+.rr-card-device {
+    font-weight: 700;
+    font-size: 12.5px;
+    line-height: 1.35;
+}
+
+.rr-card-meta {
+    display: flex;
+    gap: 8px 12px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    opacity: 0.92;
+}
+
+.rr-card-more {
+    border-top: 1px dashed var(--border-color);
+    padding-top: 6px;
+    margin-top: 2px;
+}
+
+.rr-card-more > summary {
+    font-size: 11.5px;
+    font-weight: 700;
+    opacity: 0.8;
+    cursor: pointer;
+    user-select: none;
+}
+
+.rr-card-more-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 10px;
+    margin-top: 7px;
+    font-size: 11.5px;
+    line-height: 1.35;
+}
+
+.rr-card-more-full {
+    grid-column: 1 / -1;
+}
+
+@media (max-width: 768px) {
+    .rr-modal-content {
+        width: 100%;
+        max-height: 96vh;
+        margin: 8px auto;
+    }
+
+    .rr-kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .rr-cards {
+        grid-template-columns: 1fr;
+    }
+
+    .rr-card-more-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .rr-list-container {
+        max-height: 54vh;
+    }
+
+    .rr-export-group {
+        margin-left: 0;
+        width: 100%;
+    }
+}

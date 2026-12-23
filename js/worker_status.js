@@ -611,6 +611,9 @@
                 );
                 const canViewAlts = job.status === "completed" && isAltJob;
                 const canAct = job.status === "completed" && hasTsv;
+                const hasOrderSummary = job.status === "completed" && typeof res.collected === "number";
+                const hasPartsSummary = job.status === "completed" && isPartsJob && typeof res.part_count === "number";
+                const hasAltsSummary = job.status === "completed" && isAltJob && typeof res.count === "number";
                 const isSaving = savingJobIds.has(String(job.id));
                 const savingLabel = savingJobProgress.get(String(job.id)) || "Saving...";
                 const showDelete = canDeleteJob(job) && !isSaving;
@@ -626,7 +629,7 @@
                             <span class="gspn-pill is-${escapeHtml(displayStatus)}">${escapeHtml(interrupted ? "Interrupted (Worker Offline)" : job.status)}</span>
                         </div>
                         <div class="gspn-meta">
-                            Type: <code>${escapeHtml(job.task_type)}</code> · Sent by: <strong>${escapeHtml(job.requested_by || "—")}</strong> · Sent at: ${escapeHtml(formatTime(job.created_at))}
+                            Type: <code>${escapeHtml(job.task_type)}</code> · Sent by: <span class="gspn-tag-issuer">${escapeHtml(job.requested_by || "—")}</span> · Sent at: ${escapeHtml(formatTime(job.created_at))}
                             ${job.claimed_by ? ` · Worker: <code>${escapeHtml(job.claimed_by)}</code>` : ""}
                         </div>
                         <div class="gspn-progress-track">
@@ -637,7 +640,7 @@
                         </div>
                         ${interrupted ? `<div class="gspn-interrupted-note">⚠ Worker stopped sending heartbeats mid-task. Last saved progress is ${pct}%.</div>` : ""}
                         ${job.error ? `<div class="gspn-interrupted-note">Error: ${escapeHtml(job.error)}</div>` : ""}
-                        ${(canAct || canViewParts || canViewAlts || showDelete || showCancel) ? `
+                        ${(canAct || canViewParts || canViewAlts || hasOrderSummary || hasPartsSummary || hasAltsSummary || showDelete || showCancel) ? `
                             <div class="gspn-job-actions">
                                 ${canViewParts ? `<button type="button" class="gspn-action-btn is-primary" data-action="view-parts" data-job-id="${escapeHtml(job.id)}">${res.status === "multiple_versions" ? `Pick Version (${res.versions.length})` : `View Parts (${Array.isArray(res.parts) ? res.parts.length : 0})`}</button>` : ""}
                                 ${canViewAlts ? `<button type="button" class="gspn-action-btn is-primary" data-action="view-alts" data-job-id="${escapeHtml(job.id)}">View Alternatives (${Array.isArray(res.alternatives) ? res.alternatives.length : 0})</button>` : ""}
@@ -649,7 +652,9 @@
                                     ? `<button type="button" class="gspn-action-btn is-primary is-saving" disabled><span class="gspn-btn-spinner" aria-hidden="true"></span><span>${escapeHtml(savingLabel)}</span></button>`
                                     : `<button type="button" class="gspn-action-btn is-primary" data-action="add-to-db" data-job-id="${escapeHtml(job.id)}">Add to Database</button>`
                                 ) : ""}
-                                ${canAct && typeof res.collected === "number" ? `<span class="gspn-meta">${res.collected} collected · ${res.skipped || 0} skipped</span>` : ""}
+                                ${hasOrderSummary ? `<span class="gspn-tag-orders ${res.collected > 0 ? "is-nonzero" : "is-zero"}">${res.collected} collected · ${res.skipped || 0} skipped</span>` : ""}
+                                ${hasPartsSummary ? `<span class="gspn-tag-parts ${res.part_count > 0 ? "is-nonzero" : "is-zero"}">${res.part_count} part(s)</span>` : ""}
+                                ${hasAltsSummary ? `<span class="gspn-tag-parts ${res.count > 0 ? "is-nonzero" : "is-zero"}">${res.count} alternative(s)</span>` : ""}
                                 ${showCancel ? `<button type="button" class="gspn-action-btn is-danger" style="margin-left: auto;" data-action="cancel-job" data-job-id="${escapeHtml(job.id)}">Cancel Task</button>` : ""}
                                 ${showDelete ? `<button type="button" class="gspn-action-btn is-danger" style="margin-left: auto;" data-action="delete-job" data-job-id="${escapeHtml(job.id)}">Delete</button>` : ""}
                             </div>

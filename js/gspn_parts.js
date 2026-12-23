@@ -805,10 +805,82 @@ function renderAltBox() {
     getWorkerUI()?.updateAllIndicators?.();
 }
 
+function renderAltBoxFromCache(pn, cachedRow) {
+    const box = el("gspnPartsAltBox");
+    if (!box) return;
+    const info = cachedRow.alternativesPartInfo || {};
+    const alts = Array.isArray(cachedRow.alternatives) ? cachedRow.alternatives : [];
+    const online = isWorkerOnline();
+    box.style.display = "block";
+    const rowsHtml = alts.length === 0
+        ? `<div class="gspn-meta">${escapeHtml(cachedRow.alternativesError || `No alternative parts listed for ${pn}.`)}</div>`
+        : alts
+              .map((a, idx) => {
+                  const kw = getTechKeywordForRow(a, partsUIState.modalModel);
+                  return `
+                    <div class="gspn-alt-item">
+                        <div class="gspn-alt-item-top">
+                            <button type="button" class="gspn-part-chip" data-alt-lookup="${escapeHtml(a.partNo)}">${escapeHtml(a.partNo)}</button>
+                            ${kw ? `<span class="gspn-kw-badge">${escapeHtml(kw)}</span>` : ""}
+                            <span class="gspn-meta" style="margin-left:auto;">${escapeHtml(a.prime || "")}</span>
+                            <button type="button" class="gspn-part-add-btn" data-alt-add="${idx}" title="Add to calculator">+</button>
+                        </div>
+                        <div style="font-size:12px;">${escapeHtml(a.description || "")}</div>
+                        <div class="gspn-meta">Price: <strong>${escapeHtml(a.unitPrice || "-")}</strong> · Stock: <strong>${escapeHtml(a.stockAvailability || "-")}</strong> · Status: ${escapeHtml(a.salesStatus || "-")}</div>
+                    </div>
+                `;
+              })
+              .join("");
+
+    box.innerHTML = `
+        <div class="gspn-alt-header">
+            <strong>Alternatives for ${escapeHtml(pn)} (Auto-fetched)</strong>
+            <div style="display:flex;gap:6px;align-items:center;">
+                <button type="button" id="btnRefreshKeAlt" class="gspn-sync-btn ${online ? "is-online" : "is-offline"}" data-gspn-worker-indicator style="padding:2px 7px;font-size:10.5px;" ${!online ? "disabled" : ""}>${GEAR_SVG}<span>Refresh</span></button>
+                <button type="button" id="btnCloseKeAlt" class="gspn-modal-close" style="width:22px;height:22px;font-size:12px;">X</button>
+            </div>
+        </div>
+        <div class="gspn-meta" style="margin-bottom:6px;">
+            <strong>${escapeHtml(info.partNo || pn)}</strong> · ${escapeHtml(info.description || cachedRow.description || "")} · Price: <strong>${escapeHtml(info.unitPrice || cachedRow.unitPrice || "-")}</strong> · Stock: <strong>${escapeHtml(info.stockAvailability || cachedRow.stockAvailability || "-")}</strong>
+        </div>
+        <div class="gspn-alt-list">${rowsHtml}</div>
+    `;
+
+    box.querySelectorAll("[data-alt-add]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const a = alts[Number(btn.dataset.altAdd)];
+            if (a) addPartToCalculator({ ...a, model: partsUIState.modalModel });
+        });
+    });
+    box.querySelectorAll("[data-alt-lookup]").forEach((btn) => {
+        btn.addEventListener("click", () => requestAlternatives(btn.dataset.altLookup));
+    });
+    el("btnRefreshKeAlt")?.addEventListener("click", () => queueAltJob(pn, partsUIState.modalSo, partsUIState.modalModel).then(renderAltBox));
+    el("btnCloseKeAlt")?.addEventListener("click", () => {
+        partsUIState.altPartNo = "";
+        partsUIState.altJobId = null;
+        renderAltBox();
+    });
+    getWorkerUI()?.updateAllIndicators?.();
+}
+
 async function requestAlternatives(partNo) {
     const cleanPn = String(partNo || "").trim().toUpperCase();
     if (!cleanPn) return;
     partsUIState.altPartNo = cleanPn;
+
+    // If get_part_data already pre-fetched alternatives for this keyword-matched part, show them immediately
+    const preFetchedRow = partsUIState.allRows.find(
+        (r) => String(r.partNo || "").trim().toUpperCase() === cleanPn && r.alternativesChecked
+    );
+    if (preFetchedRow) {
+        partsUIState.altJobId = null;
+        partsUIState.altInfo = preFetchedRow.alternativesPartInfo || null;
+        partsUIState.altRows = Array.isArray(preFetchedRow.alternatives) ? preFetchedRow.alternatives : [];
+        renderAltBoxFromCache(cleanPn, preFetchedRow);
+        return;
+    }
+
     const existing = getAltJobsForPart(cleanPn);
     const completed = existing.find((j) => j.status === "completed");
     if (completed) {
@@ -888,6 +960,28 @@ function updateSummaryText() {
         : `${total} part(s)${verTxt}`;
 }
 
+function buildInlineAltsHtml(row, rowIdx) {
+    if (!row || !row.alternativesChecked) return "";
+    const alts = Array.isArray(row.alternatives) ? row.alternatives : [];
+    if (alts.length === 0) {
+        const msg = row.alternativesError ? `Alt error: ${row.alternativesError}` : "No alternatives found";
+        return `<div class="gspn-meta" style="margin-top:3px;font-size:11px;">${escapeHtml(msg)}</div>`;
+    }
+    const items = alts
+        .map(
+            (a, altIdx) => `
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;margin-top:3px;">
+                <button type="button" class="gspn-part-add-btn" data-inline-alt-row="${rowIdx}" data-inline-alt-idx="${altIdx}" title="Add alternative ${escapeHtml(a.partNo)} to calculator">+</button>
+                <button type="button" class="gspn-part-chip" data-part-alt="${escapeHtml(a.partNo)}">${escapeHtml(a.partNo)}</button>
+                ${a.prime ? `<span class="gspn-meta">(${escapeHtml(a.prime)})</span>` : ""}
+                <span>Price: <strong>${escapeHtml(a.unitPrice || "-")}</strong></span>
+                <span>Stock: <strong>${escapeHtml(a.stockAvailability || "-")}</strong></span>
+            </div>`
+        )
+        .join("");
+    return `<div style="margin-top:4px;padding-top:4px;border-top:1px dashed var(--border-color,#334155);">${items}</div>`;
+}
+
 function buildTableRowsHtml(rowsToShow) {
     if (rowsToShow.length === 0) {
         return `<tr><td colspan="${TABLE_COLS.length + 1}" style="text-align:center;padding:12px;opacity:0.75;">No parts match the current filter(s).</td></tr>`;
@@ -901,7 +995,7 @@ function buildTableRowsHtml(rowsToShow) {
             <td>${escapeHtml(r.version)}</td>
             <td>${escapeHtml(r.no)}</td>
             <td><button type="button" class="gspn-part-chip" data-part-alt="${escapeHtml(r.partNo)}" ${!online ? 'title="Worker offline"' : 'title="Get alternatives"'}>${escapeHtml(r.partNo)}</button></td>
-            <td class="gspn-td-desc">${r.techKeyword ? `<span class="gspn-kw-badge">${escapeHtml(r.techKeyword)}</span> ` : ""}${escapeHtml(r.description)}</td>
+            <td class="gspn-td-desc">${r.techKeyword ? `<span class="gspn-kw-badge">${escapeHtml(r.techKeyword)}</span> ` : ""}${escapeHtml(r.description)}${buildInlineAltsHtml(r, idx)}</td>
             <td>${escapeHtml(r.location)}</td>
             <td>${escapeHtml(r.status)}</td>
             <td style="text-align:right;">${escapeHtml(r.quantity)}</td>
@@ -923,6 +1017,13 @@ function wireRowActions(scopeEl, rowsToShow) {
         btn.addEventListener("click", () => {
             const row = rowsToShow[Number(btn.dataset.partAdd)];
             if (row) addPartToCalculator(row);
+        });
+    });
+    scopeEl.querySelectorAll("[data-inline-alt-row]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const row = rowsToShow[Number(btn.dataset.inlineAltRow)];
+            const alt = row && Array.isArray(row.alternatives) ? row.alternatives[Number(btn.dataset.inlineAltIdx)] : null;
+            if (alt) addPartToCalculator({ ...alt, model: row.model || partsUIState.modalModel });
         });
     });
     scopeEl.querySelectorAll("[data-part-alt]").forEach((btn) => {
@@ -1109,6 +1210,7 @@ function renderPartsList() {
                             <span>Price: <strong>${escapeHtml(r.unitPrice || "-")}</strong></span>
                             <span>Stock: <strong>${escapeHtml(r.stockAvailability || "-")}</strong></span>
                         </div>
+                        ${buildInlineAltsHtml(r, idx)}
                         <details class="gspn-part-more">
                             <summary>More details</summary>
                             <div class="gspn-part-more-grid">

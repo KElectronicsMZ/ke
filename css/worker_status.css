@@ -997,6 +997,53 @@
 
 .gspn-price-clickable {
     cursor: pointer;
+}
+
+/* Color-coded task issuer, collected orders, and collected parts badges */
+.gspn-tag-issuer {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 11px;
+    background: rgba(99, 102, 241, 0.16);
+    border: 1px solid rgba(99, 102, 241, 0.45);
+    color: #4f46e5;
+}
+
+.gspn-tag-orders,
+.gspn-tag-parts {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 11px;
+}
+
+.gspn-tag-orders.is-nonzero {
+    background: rgba(22, 163, 74, 0.15);
+    border: 1px solid rgba(22, 163, 74, 0.45);
+    color: #15803d;
+}
+
+.gspn-tag-orders.is-zero {
+    background: rgba(220, 38, 38, 0.14);
+    border: 1px solid rgba(220, 38, 38, 0.45);
+    color: #dc2626;
+}
+
+.gspn-tag-parts.is-nonzero {
+    background: rgba(2, 132, 199, 0.15);
+    border: 1px solid rgba(2, 132, 199, 0.45);
+    color: #0369a1;
+}
+
+.gspn-tag-parts.is-zero {
+    background: rgba(217, 119, 6, 0.15);
+    border: 1px solid rgba(217, 119, 6, 0.45);
+    color: #b45309;
+}
     color: #16a34a;
     font-weight: 800;
     border-bottom: none;

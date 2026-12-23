@@ -1595,3 +1595,674 @@ if (btnSystemDownloadData) {
         }
     });
 }
+
+// ==========================================
+// --- COMPLETE ORDERS WITH RETURN / REDO FLAG REPORT ---
+// ==========================================
+const rrState = {
+    source: 'date_range', // 'date_range' | 'all_time' | 'loaded'
+    flag: 'all',          // 'all' | 'return' | 'redo'
+    search: '',
+    viewMode: window.innerWidth <= 760 ? 'cards' : 'table',
+    rawRows: [],
+    filteredRows: [],
+    prevOrderMap: {},
+    sourceLabel: ''
+};
+
+function escapeRrHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    }[ch]));
+}
+
+function isRrCompleteStatus(status) {
+    return String(status || '').trim().toLowerCase() === 'complete';
+}
+
+function parseRrReturnFlag(rawVal) {
+    const raw = String(rawVal || '').trim();
+    if (!raw) return null;
+    const lower = raw.toLowerCase();
+    let kind = 'other';
+    if (lower.startsWith('return')) kind = 'return';
+    else if (lower.startsWith('redo')) kind = 'redo';
+    const soMatch = raw.match(/\b(\d{6,})\b/);
+    return {
+        kind,
+        raw,
+        prevSo: soMatch ? soMatch[1] : ''
+    };
+}
+
+function formatRrPartsPlain(row) {
+    const parts = [];
+    for (let i = 1; i <= 5; i++) {
+        const part = String(row[`part_${i}`] || '').trim();
+        const qty = String(row[`qty_${i}`] || '').trim();
+        if (part && part.toUpperCase() !== 'EMPTY') {
+            parts.push(`${part}${qty && qty.toUpperCase() !== 'EMPTY' ? ` x${qty}` : ''}`);
+        }
+    }
+    return parts.join(', ');
+}
+
+function computeRrDaysBetween(currDateStr, prevDateStr) {
+    const currMs = parseSystemOrderDateMs(currDateStr);
+    const prevMs = parseSystemOrderDateMs(prevDateStr);
+    if (!currMs || !prevMs) return null;
+    const diffDays = Math.round((currMs - prevMs) / 86400000);
+    return Number.isFinite(diffDays) ? diffDays : null;
+}
+
+async function fetchAllCompleteReturnOrdersFromDb() {
+    let allData = [];
+    let from = 0;
+    const step = 999;
+    while (true) {
+        const { data, error } = await window.supabaseClient
+            .from('orders')
+            .select('*')
+            .ilike('status', 'complete')
+            .not('return', 'is', null)
+            .neq('return', '')
+            .range(from, from + step);
+
+        if (error) throw new Error(error.message);
+        allData = allData.concat(data || []);
+        if (!data || data.length <= step) break;
+        from += step + 1;
+    }
+    return allData;
+}
+
+async function loadReturnCompleteReport(sourceOverride = null) {
+    if (sourceOverride) rrState.source = sourceOverride;
+
+    const modal = document.getElementById('returnReportModal');
+    if (modal) modal.style.display = 'flex';
+
+    updateRrPillStates();
+
+    const container = document.getElementById('returnReportListContainer');
+    if (container) {
+        container.innerHTML = '<div class="rr-empty">Loading Complete Return / Redo orders...</div>';
+    }
+
+    try {
+        let candidates = [];
+
+        if (rrState.source === 'loaded') {
+            const merged = (window.databaseOrders || []).map(row =>
+                (window.editedOrders && window.editedOrders[row.so])
+                    ? { ...row, ...window.editedOrders[row.so] }
+                    : row
+            );
+            candidates = merged.filter(row => isRrCompleteStatus(row.status) && parseRrReturnFlag(row.return));
+            rrState.sourceLabel = `Loaded System Table (${(window.databaseOrders || []).length} rows scanned)`;
+        } else if (rrState.source === 'all_time') {
+            showGlobalLoader('Fetching all Complete Return / Redo orders...');
+            const rows = await fetchAllCompleteReturnOrdersFromDb();
+            hideGlobalLoader();
+            candidates = rows.filter(row => isRrCompleteStatus(row.status) && parseRrReturnFlag(row.return));
+            rrState.sourceLabel = 'All Time (Database)';
+        } else {
+            const startVal = document.getElementById('systemStartDate')?.value || '';
+            const endVal = document.getElementById('systemEndDate')?.value || '';
+            if (!startVal || !endVal) {
+                rrState.source = 'all_time';
+                updateRrPillStates();
+                return loadReturnCompleteReport('all_time');
+            }
+            const range = getSystemExportDateRange();
+            if (!range) {
+                if (container) container.innerHTML = '<div class="rr-empty">Please select a valid Start and End date.</div>';
+                return;
+            }
+            showGlobalLoader(`Building Return Report (${range.startVal} to ${range.endVal})...`);
+            const rows = await fetchAllRecords('orders', 'date', range.ordersDateList);
+            hideGlobalLoader();
+            candidates = (rows || []).filter(row => isRrCompleteStatus(row.status) && parseRrReturnFlag(row.return));
+            rrState.sourceLabel = `Date Range: ${range.startVal} to ${range.endVal}`;
+        }
+
+        // Enrich with previous SO details
+        const prevSos = [...new Set(
+            candidates
+                .map(r => parseRrReturnFlag(r.return)?.prevSo)
+                .filter(Boolean)
+        )];
+
+        const prevOrderMap = {};
+        if (prevSos.length > 0) {
+            const prevRows = await fetchAllRecords('orders', 'so', prevSos);
+            (prevRows || []).forEach(pr => {
+                prevOrderMap[String(pr.so)] = pr;
+            });
+        }
+        rrState.prevOrderMap = prevOrderMap;
+
+        rrState.rawRows = sortSystemOrdersNewestFirst(candidates);
+        applyReturnReportFilters();
+    } catch (err) {
+        hideGlobalLoader();
+        console.error('Return Report error:', err);
+        if (container) {
+            container.innerHTML = `<div class="rr-empty">Error loading report: ${escapeRrHtml(err.message)}</div>`;
+        }
+    }
+}
+
+function updateRrPillStates() {
+    document.querySelectorAll('.rr-source-pill').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.rrSource === rrState.source);
+    });
+    document.querySelectorAll('.rr-flag-pill').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.rrFlag === rrState.flag);
+    });
+    const btnCards = document.getElementById('btnRrViewCards');
+    const btnTable = document.getElementById('btnRrViewTable');
+    if (btnCards) btnCards.classList.toggle('is-active', rrState.viewMode === 'cards');
+    if (btnTable) btnTable.classList.toggle('is-active', rrState.viewMode === 'table');
+}
+
+function applyReturnReportFilters() {
+    const query = String(rrState.search || '').trim().toLowerCase();
+
+    rrState.filteredRows = rrState.rawRows.filter(row => {
+        const flag = parseRrReturnFlag(row.return);
+        if (!flag) return false;
+        if (rrState.flag === 'return' && flag.kind !== 'return') return false;
+        if (rrState.flag === 'redo' && flag.kind !== 'redo') return false;
+
+        if (!query) return true;
+        const haystack = [
+            row.so,
+            row.return,
+            flag.prevSo,
+            row.name,
+            row.phone,
+            row.branch,
+            row.rout,
+            row.model,
+            row.serial,
+            row.io,
+            row.reason,
+            row.remark,
+            row.status_comment,
+            row.assigned_tech,
+            row.complete_tech,
+            row.complete_coord,
+            row.agree_coord,
+            formatRrPartsPlain(row)
+        ].map(v => String(v || '').toLowerCase()).join(' ');
+        return haystack.includes(query);
+    });
+
+    renderReturnReportView();
+}
+
+function renderReturnReportView() {
+    const rows = rrState.filteredRows;
+    const allRows = rrState.rawRows;
+
+    const subtitleEl = document.getElementById('returnReportSubtitle');
+    if (subtitleEl) {
+        subtitleEl.textContent = `${rrState.sourceLabel} • Generated ${new Date().toLocaleString()}`;
+    }
+
+    let returnCount = 0;
+    let redoCount = 0;
+    let withPartsCount = 0;
+    let iwCount = 0;
+    let owCount = 0;
+    const uniqueSerials = new Set();
+
+    rows.forEach(r => {
+        const f = parseRrReturnFlag(r.return);
+        if (f?.kind === 'return') returnCount++;
+        else if (f?.kind === 'redo') redoCount++;
+        if (formatRrPartsPlain(r)) withPartsCount++;
+        const io = String(r.io || '').trim().toUpperCase();
+        if (io === 'IW' || io === 'LP') iwCount++;
+        else if (io === 'OW') owCount++;
+        const serial = String(r.serial || '').trim().toUpperCase();
+        if (serial && serial !== 'M000') uniqueSerials.add(serial);
+    });
+
+    const kpiEl = document.getElementById('returnReportKpis');
+    if (kpiEl) {
+        kpiEl.innerHTML = `
+            <div class="rr-kpi-card">
+                <span class="rr-kpi-label">Total Matched</span>
+                <span class="rr-kpi-value">${rows.length}</span>
+                <span class="rr-kpi-sub">${rows.length !== allRows.length ? `of ${allRows.length} loaded` : 'Complete + Return/Redo'}</span>
+            </div>
+            <div class="rr-kpi-card is-return">
+                <span class="rr-kpi-label">Return (≤90 days)</span>
+                <span class="rr-kpi-value" style="color:#c62828;">${returnCount}</span>
+                <span class="rr-kpi-sub">${rows.length ? Math.round((returnCount / rows.length) * 100) : 0}% of report</span>
+            </div>
+            <div class="rr-kpi-card is-redo">
+                <span class="rr-kpi-label">Redo (&gt;90 days)</span>
+                <span class="rr-kpi-value" style="color:#ef6c00;">${redoCount}</span>
+                <span class="rr-kpi-sub">${rows.length ? Math.round((redoCount / rows.length) * 100) : 0}% of report</span>
+            </div>
+            <div class="rr-kpi-card is-meta">
+                <span class="rr-kpi-label">Parts &amp; Devices</span>
+                <span class="rr-kpi-value">${withPartsCount} <span style="font-size:13px;font-weight:600;opacity:0.75;">with parts</span></span>
+                <span class="rr-kpi-sub">${uniqueSerials.size} unique serials • IW/LP: ${iwCount} • OW: ${owCount}</span>
+            </div>
+        `;
+    }
+
+    const container = document.getElementById('returnReportListContainer');
+    if (container) {
+        if (rows.length === 0) {
+            container.innerHTML = '<div class="rr-empty">No Complete orders match the current Return / Redo filters.</div>';
+        } else {
+            const hidePhone = typeof hideKECustomerPhones === 'function' && hideKECustomerPhones();
+
+            if (rrState.viewMode === 'cards') {
+                container.innerHTML = `<div class="rr-cards">${rows.map((row, idx) => {
+                    const flag = parseRrReturnFlag(row.return);
+                    const cardClass = flag.kind === 'return' ? 'is-return' : (flag.kind === 'redo' ? 'is-redo' : '');
+                    const badgeClass = flag.kind === 'return' ? 'rr-badge-return' : (flag.kind === 'redo' ? 'rr-badge-redo' : 'rr-badge-other');
+                    const badgeText = flag.kind === 'return' ? 'RETURN' : (flag.kind === 'redo' ? 'REDO' : 'FLAG');
+
+                    const prevOrder = flag.prevSo ? rrState.prevOrderMap[String(flag.prevSo)] : null;
+                    const gapDays = prevOrder ? computeRrDaysBetween(row.date, prevOrder.date) : null;
+                    const partsText = formatRrPartsPlain(row);
+                    const prevPartsText = prevOrder ? formatRrPartsPlain(prevOrder) : '';
+                    const techName = row.complete_tech || row.assigned_tech || '-';
+                    const coordName = row.complete_coord || '-';
+                    const notes = [row.reason, row.status_comment, row.remark].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i);
+
+                    return `
+                        <article class="rr-card ${cardClass}">
+                            <div class="rr-card-top">
+                                <span class="rr-card-idx">#${idx + 1}</span>
+                                <button type="button" class="rr-so-chip" data-rr-open-so="${escapeRrHtml(row.so)}" title="Open ticket details">${escapeRrHtml(row.so)}</button>
+                                <span class="rr-badge ${badgeClass}">${badgeText}</span>
+                                ${row.io ? `<span class="rr-badge-io">${escapeRrHtml(row.io)}</span>` : ''}
+                                ${gapDays !== null ? `<span class="rr-muted" style="margin-left:auto;font-weight:700;">${gapDays}d gap</span>` : ''}
+                            </div>
+
+                            <div class="rr-card-device">
+                                <span class="rr-mono">${escapeRrHtml(row.model || '-')}</span>
+                                ${row.serial ? `<div class="rr-muted rr-mono">${escapeRrHtml(row.serial)}</div>` : ''}
+                            </div>
+
+                            <div class="rr-card-meta">
+                                <span>📅 <strong>${escapeRrHtml(row.date || '-')}</strong></span>
+                                <span>🏢 ${escapeRrHtml(row.branch || '-')}${row.rout ? ` • ${escapeRrHtml(row.rout)}` : ''}</span>
+                            </div>
+
+                            <div class="rr-card-meta">
+                                <span>👤 <strong>${escapeRrHtml(row.name || '-')}</strong></span>
+                                ${!hidePhone && row.phone ? `<span class="rr-mono">📞 ${escapeRrHtml(row.phone)}</span>` : ''}
+                            </div>
+
+                            <div class="rr-card-meta">
+                                <span>🔧 <strong>${escapeRrHtml(techName)}</strong></span>
+                                ${partsText ? `<span>🧩 ${escapeRrHtml(partsText)}</span>` : '<span class="rr-muted">🧩 No parts</span>'}
+                            </div>
+
+                            <details class="rr-card-more">
+                                <summary>More details (Prev SO, notes, coord)</summary>
+                                <div class="rr-card-more-grid">
+                                    <div class="rr-card-more-full">
+                                        <strong>Previous SO:</strong>
+                                        ${flag.prevSo
+                                            ? `<button type="button" class="rr-so-link" data-rr-open-so="${escapeRrHtml(flag.prevSo)}">${escapeRrHtml(flag.prevSo)}</button>${prevOrder?.date ? ` <span class="rr-muted">(${escapeRrHtml(prevOrder.date)}${prevOrder.complete_tech || prevOrder.assigned_tech ? ` • ${escapeRrHtml(prevOrder.complete_tech || prevOrder.assigned_tech)}` : ''})</span>` : ''}`
+                                            : `<span class="rr-muted">${escapeRrHtml(flag.raw)}</span>`}
+                                    </div>
+                                    ${prevPartsText ? `<div class="rr-card-more-full"><strong>Prev parts:</strong> ${escapeRrHtml(prevPartsText)}</div>` : ''}
+                                    ${row.service_type ? `<div><strong>Service:</strong> ${escapeRrHtml(row.service_type)}</div>` : ''}
+                                    <div><strong>Coord:</strong> ${escapeRrHtml(coordName)}</div>
+                                    ${row.agree_coord ? `<div><strong>Agreed:</strong> ${escapeRrHtml(row.agree_coord)}</div>` : ''}
+                                    ${notes.length ? `<div class="rr-card-more-full"><strong>Notes:</strong> ${escapeRrHtml(notes.join(' | '))}</div>` : ''}
+                                </div>
+                            </details>
+                        </article>
+                    `;
+                }).join('')}</div>`;
+            } else {
+                const tableRowsHtml = rows.map((row, idx) => {
+                    const flag = parseRrReturnFlag(row.return);
+                    const rowClass = flag.kind === 'return' ? 'rr-row-return' : (flag.kind === 'redo' ? 'rr-row-redo' : '');
+                    const badgeClass = flag.kind === 'return' ? 'rr-badge-return' : (flag.kind === 'redo' ? 'rr-badge-redo' : 'rr-badge-other');
+                    const badgeText = flag.kind === 'return' ? 'RETURN' : (flag.kind === 'redo' ? 'REDO' : 'FLAG');
+
+                    const prevOrder = flag.prevSo ? rrState.prevOrderMap[String(flag.prevSo)] : null;
+                    const gapDays = prevOrder ? computeRrDaysBetween(row.date, prevOrder.date) : null;
+                    const partsText = formatRrPartsPlain(row);
+                    const prevPartsText = prevOrder ? formatRrPartsPlain(prevOrder) : '';
+
+                    const techName = row.complete_tech || row.assigned_tech || '-';
+                    const coordName = row.complete_coord || '-';
+                    const agreeName = row.agree_coord ? `Agreed: ${row.agree_coord}` : '';
+
+                    const prevHtml = flag.prevSo
+                        ? `<div style="margin-top:4px;">Prev: <button type="button" class="rr-so-link" data-rr-open-so="${escapeRrHtml(flag.prevSo)}">${escapeRrHtml(flag.prevSo)}</button>${gapDays !== null ? ` <span class="rr-muted">(${gapDays}d gap)</span>` : ''}</div>${prevOrder ? `<div class="rr-muted">${escapeRrHtml(prevOrder.date || '')}${prevOrder.complete_tech || prevOrder.assigned_tech ? ` • ${escapeRrHtml(prevOrder.complete_tech || prevOrder.assigned_tech)}` : ''}</div>` : ''}${prevPartsText ? `<div class="rr-muted">Prev parts: ${escapeRrHtml(prevPartsText)}</div>` : ''}`
+                        : `<div class="rr-muted" style="margin-top:4px;">${escapeRrHtml(flag.raw)}</div>`;
+
+                    const noteLines = [];
+                    if (row.reason) noteLines.push(`<div><strong>${escapeRrHtml(row.reason)}</strong></div>`);
+                    if (row.status_comment) noteLines.push(`<div>${escapeRrHtml(row.status_comment)}</div>`);
+                    if (row.remark && row.remark !== row.status_comment) noteLines.push(`<div class="rr-muted">${escapeRrHtml(row.remark)}</div>`);
+
+                    return `
+                        <tr class="${rowClass}">
+                            <td style="text-align:center;font-weight:bold;">${idx + 1}</td>
+                            <td>
+                                <button type="button" class="rr-so-link" data-rr-open-so="${escapeRrHtml(row.so)}">${escapeRrHtml(row.so)}</button>
+                                ${row.service_type ? `<div class="rr-muted">${escapeRrHtml(row.service_type)}</div>` : ''}
+                            </td>
+                            <td>
+                                <span class="rr-badge ${badgeClass}">${badgeText}</span>
+                                ${prevHtml}
+                            </td>
+                            <td>
+                                <div><strong>${escapeRrHtml(row.date || '-')}</strong></div>
+                                <div class="rr-muted">${escapeRrHtml(row.branch || '-')}${row.rout ? ` • ${escapeRrHtml(row.rout)}` : ''}</div>
+                            </td>
+                            <td>
+                                <div><strong>${escapeRrHtml(row.name || '-')}</strong></div>
+                                ${!hidePhone && row.phone ? `<div class="rr-muted rr-mono">${escapeRrHtml(row.phone)}</div>` : ''}
+                            </td>
+                            <td>
+                                <div class="rr-mono"><strong>${escapeRrHtml(row.model || '-')}</strong></div>
+                                <div class="rr-muted rr-mono">${escapeRrHtml(row.serial || '-')}</div>
+                                ${row.io ? `<div style="margin-top:3px;"><span class="rr-badge-io">${escapeRrHtml(row.io)}</span></div>` : ''}
+                            </td>
+                            <td class="rr-parts">${partsText ? escapeRrHtml(partsText) : '<span class="rr-muted">None</span>'}</td>
+                            <td class="rr-notes">${noteLines.length ? noteLines.join('') : '<span class="rr-muted">—</span>'}</td>
+                            <td>
+                                <div><strong>Tech:</strong> ${escapeRrHtml(techName)}</div>
+                                <div class="rr-muted"><strong>Coord:</strong> ${escapeRrHtml(coordName)}</div>
+                                ${agreeName ? `<div class="rr-muted">${escapeRrHtml(agreeName)}</div>` : ''}
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+
+                container.innerHTML = `
+                    <div class="rr-table-wrap">
+                        <table class="rr-table">
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>SO</th>
+                                    <th>Return / Redo Flag</th>
+                                    <th>Date / Branch</th>
+                                    <th>Customer</th>
+                                    <th>Device / Warranty</th>
+                                    <th>Parts Used</th>
+                                    <th>Reason / Notes</th>
+                                    <th>Tech &amp; Coord</th>
+                                </tr>
+                            </thead>
+                            <tbody>${tableRowsHtml}</tbody>
+                        </table>
+                    </div>
+                `;
+            }
+
+            container.querySelectorAll('[data-rr-open-so]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const targetSo = btn.dataset.rrOpenSo;
+                    const found =
+                        rrState.rawRows.find(o => String(o.so) === String(targetSo)) ||
+                        rrState.prevOrderMap[String(targetSo)];
+                    if (found && typeof openViewOnlyModal === 'function') {
+                        openViewOnlyModal(found);
+                    }
+                });
+            });
+        }
+    }
+
+    const footerInfo = document.getElementById('returnReportFooterInfo');
+    if (footerInfo) {
+        footerInfo.textContent = `Showing ${rows.length} order(s) • Click any SO number to inspect full ticket details.`;
+    }
+}
+
+function exportReturnReportExcel() {
+    if (rrState.filteredRows.length === 0) {
+        alert('No rows available to export.');
+        return;
+    }
+
+    const hidePhone = typeof hideKECustomerPhones === 'function' && hideKECustomerPhones();
+    const detailRows = rrState.filteredRows.map((row, idx) => {
+        const flag = parseRrReturnFlag(row.return);
+        const prevOrder = flag?.prevSo ? rrState.prevOrderMap[String(flag.prevSo)] : null;
+        const gapDays = prevOrder ? computeRrDaysBetween(row.date, prevOrder.date) : '';
+        return {
+            '#': idx + 1,
+            'SO': row.so || '',
+            'Status': row.status || '',
+            'Flag Type': flag ? flag.kind.toUpperCase() : '',
+            'Return Flag': row.return || '',
+            'Previous SO': flag?.prevSo || '',
+            'Prev Date': prevOrder?.date || '',
+            'Days Gap': gapDays,
+            'Prev Tech': prevOrder ? (prevOrder.complete_tech || prevOrder.assigned_tech || '') : '',
+            'Prev Parts': prevOrder ? formatRrPartsPlain(prevOrder) : '',
+            'Date': row.date || '',
+            'Branch': row.branch || '',
+            'Route': row.rout || '',
+            'Customer': row.name || '',
+            'Phone': hidePhone ? '' : (row.phone || ''),
+            'Model': row.model || '',
+            'Serial': row.serial || '',
+            'Warranty (IO)': row.io || '',
+            'Service Type': row.service_type || '',
+            'Parts Used': formatRrPartsPlain(row),
+            'Reason': row.reason || '',
+            'Status Comment': row.status_comment || '',
+            'Remark': row.remark || '',
+            'Complete Tech': row.complete_tech || row.assigned_tech || '',
+            'Complete Coord': row.complete_coord || '',
+            'Agreed Coord': row.agree_coord || ''
+        };
+    });
+
+    const returnCount = detailRows.filter(r => r['Flag Type'] === 'RETURN').length;
+    const redoCount = detailRows.filter(r => r['Flag Type'] === 'REDO').length;
+    const withPartsCount = detailRows.filter(r => r['Parts Used']).length;
+
+    const summaryRows = [
+        { Metric: 'Report Title', Value: 'Complete Orders with Return / Redo Flag' },
+        { Metric: 'Source', Value: rrState.sourceLabel },
+        { Metric: 'Flag Filter', Value: rrState.flag.toUpperCase() },
+        { Metric: 'Generated At', Value: new Date().toLocaleString() },
+        { Metric: 'Total Orders', Value: detailRows.length },
+        { Metric: 'Return (<=90 days)', Value: returnCount },
+        { Metric: 'Redo (>90 days)', Value: redoCount },
+        { Metric: 'Orders With Parts', Value: withPartsCount }
+    ];
+
+    const wb = XLSX.utils.book_new();
+    const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
+    wsSummary['!cols'] = [{ wch: 24 }, { wch: 42 }];
+    XLSX.utils.book_append_sheet(wb, wsSummary, 'Summary');
+
+    const wsDetails = XLSX.utils.json_to_sheet(detailRows);
+    wsDetails['!cols'] = [
+        { wch: 5 }, { wch: 14 }, { wch: 10 }, { wch: 10 }, { wch: 20 },
+        { wch: 14 }, { wch: 12 }, { wch: 10 }, { wch: 16 }, { wch: 24 },
+        { wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 22 }, { wch: 15 },
+        { wch: 20 }, { wch: 20 }, { wch: 10 }, { wch: 12 }, { wch: 28 },
+        { wch: 20 }, { wch: 28 }, { wch: 28 }, { wch: 16 }, { wch: 16 }, { wch: 16 }
+    ];
+    XLSX.utils.book_append_sheet(wb, wsDetails, 'Return_Complete_Orders');
+
+    const stamp = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `KE_Return_Complete_Report_${stamp}.xlsx`);
+}
+
+function printReturnReport() {
+    if (rrState.filteredRows.length === 0) {
+        alert('No rows available to print.');
+        return;
+    }
+
+    const win = window.open('', '_blank', 'width=1200,height=800');
+    if (!win) {
+        alert('Please allow popups to open the printable report.');
+        return;
+    }
+
+    const hidePhone = typeof hideKECustomerPhones === 'function' && hideKECustomerPhones();
+    let returnCount = 0;
+    let redoCount = 0;
+    let withPartsCount = 0;
+    rrState.filteredRows.forEach(r => {
+        const f = parseRrReturnFlag(r.return);
+        if (f?.kind === 'return') returnCount++;
+        else if (f?.kind === 'redo') redoCount++;
+        if (formatRrPartsPlain(r)) withPartsCount++;
+    });
+
+    const rowsHtml = rrState.filteredRows.map((row, idx) => {
+        const flag = parseRrReturnFlag(row.return);
+        const prevOrder = flag?.prevSo ? rrState.prevOrderMap[String(flag.prevSo)] : null;
+        const gapDays = prevOrder ? computeRrDaysBetween(row.date, prevOrder.date) : null;
+        const badgeBg = flag.kind === 'return' ? '#c62828' : (flag.kind === 'redo' ? '#ef6c00' : '#546e7a');
+        const badgeText = flag.kind === 'return' ? 'RETURN' : (flag.kind === 'redo' ? 'REDO' : 'FLAG');
+        return `
+            <tr>
+                <td style="text-align:center;">${idx + 1}</td>
+                <td><strong>${escapeRrHtml(row.so || '')}</strong></td>
+                <td>
+                    <span class="badge" style="background:${badgeBg};">${badgeText}</span>
+                    <div class="sub">${escapeRrHtml(flag.raw)}${gapDays !== null ? ` (${gapDays}d)` : ''}</div>
+                    ${prevOrder?.date ? `<div class="sub">Prev date: ${escapeRrHtml(prevOrder.date)}</div>` : ''}
+                </td>
+                <td>${escapeRrHtml(row.date || '')}<div class="sub">${escapeRrHtml(row.branch || '')}${row.rout ? ` • ${escapeRrHtml(row.rout)}` : ''}</div></td>
+                <td>${escapeRrHtml(row.name || '')}${!hidePhone && row.phone ? `<div class="sub">${escapeRrHtml(row.phone)}</div>` : ''}</td>
+                <td><strong>${escapeRrHtml(row.model || '')}</strong><div class="sub">${escapeRrHtml(row.serial || '')}${row.io ? ` • ${escapeRrHtml(row.io)}` : ''}</div></td>
+                <td>${escapeRrHtml(formatRrPartsPlain(row) || '—')}</td>
+                <td>${escapeRrHtml([row.reason, row.status_comment, row.remark].filter(Boolean).join(' | ') || '—')}</td>
+                <td>${escapeRrHtml(row.complete_tech || row.assigned_tech || '—')}<div class="sub">Coord: ${escapeRrHtml(row.complete_coord || '—')}</div></td>
+            </tr>
+        `;
+    }).join('');
+
+    win.document.write(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Complete Return / Redo Report</title>
+<style>
+    @page { size: A4 landscape; margin: 12mm; }
+    body { font-family: Arial, sans-serif; color: #1f2937; margin: 0; padding: 16px; background: #fff; }
+    .header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #c62828; padding-bottom: 10px; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 20px; color: #111827; }
+    .meta { font-size: 11px; color: #4b5563; margin-top: 4px; }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+    .kpi { border: 1px solid #d1d5db; border-left: 4px solid #1976d2; border-radius: 6px; padding: 8px 12px; }
+    .kpi.ret { border-left-color: #c62828; }
+    .kpi.redo { border-left-color: #ef6c00; }
+    .kpi.parts { border-left-color: #2e7d32; }
+    .kpi-lbl { font-size: 10px; text-transform: uppercase; color: #6b7280; font-weight: bold; }
+    .kpi-val { font-size: 20px; font-weight: 800; margin-top: 2px; }
+    table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+    th { background: #f3f4f6; border: 1px solid #d1d5db; padding: 6px; text-align: left; }
+    td { border: 1px solid #e5e7eb; padding: 6px; vertical-align: top; }
+    tr:nth-child(even) td { background: #fafafa; }
+    .badge { display: inline-block; color: #fff; font-size: 9px; font-weight: bold; padding: 2px 6px; border-radius: 999px; }
+    .sub { font-size: 9.5px; color: #4b5563; margin-top: 2px; }
+    @media print { .no-print { display: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            <h1>Complete Orders with Return / Redo Flag</h1>
+            <div class="meta">${escapeRrHtml(rrState.sourceLabel)} • Flag Filter: ${escapeRrHtml(rrState.flag.toUpperCase())} • Generated: ${escapeRrHtml(new Date().toLocaleString())}</div>
+        </div>
+        <button class="no-print" onclick="window.print()" style="padding:8px 14px;background:#1976d2;color:#fff;border:none;border-radius:5px;font-weight:bold;cursor:pointer;">Print / Save PDF</button>
+    </div>
+    <div class="kpis">
+        <div class="kpi"><div class="kpi-lbl">Total Matched</div><div class="kpi-val">${rrState.filteredRows.length}</div></div>
+        <div class="kpi ret"><div class="kpi-lbl">Return (≤90 days)</div><div class="kpi-val" style="color:#c62828;">${returnCount}</div></div>
+        <div class="kpi redo"><div class="kpi-lbl">Redo (&gt;90 days)</div><div class="kpi-val" style="color:#ef6c00;">${redoCount}</div></div>
+        <div class="kpi parts"><div class="kpi-lbl">Orders With Parts</div><div class="kpi-val" style="color:#2e7d32;">${withPartsCount}</div></div>
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>SO</th>
+                <th>Flag / Prev SO</th>
+                <th>Date / Branch</th>
+                <th>Customer</th>
+                <th>Device / Serial</th>
+                <th>Parts</th>
+                <th>Reason / Notes</th>
+                <th>Tech / Coord</th>
+            </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+    </table>
+</body>
+</html>`);
+    win.document.close();
+}
+
+// Wire up Return Report UI events
+document.getElementById('btnReturnCompleteReport')?.addEventListener('click', () => {
+    loadReturnCompleteReport();
+});
+
+document.getElementById('btnCloseReturnReport')?.addEventListener('click', () => {
+    const modal = document.getElementById('returnReportModal');
+    if (modal) modal.style.display = 'none';
+});
+
+document.getElementById('btnCloseReturnReportFooter')?.addEventListener('click', () => {
+    const modal = document.getElementById('returnReportModal');
+    if (modal) modal.style.display = 'none';
+});
+
+document.querySelectorAll('.rr-source-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+        loadReturnCompleteReport(btn.dataset.rrSource);
+    });
+});
+
+document.querySelectorAll('.rr-flag-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+        rrState.flag = btn.dataset.rrFlag;
+        updateRrPillStates();
+        applyReturnReportFilters();
+    });
+});
+
+document.getElementById('returnReportSearch')?.addEventListener('input', (e) => {
+    rrState.search = e.target.value;
+    applyReturnReportFilters();
+});
+
+document.getElementById('btnRrViewCards')?.addEventListener('click', () => {
+    rrState.viewMode = 'cards';
+    updateRrPillStates();
+    renderReturnReportView();
+});
+
+document.getElementById('btnRrViewTable')?.addEventListener('click', () => {
+    rrState.viewMode = 'table';
+    updateRrPillStates();
+    renderReturnReportView();
+});
+
+document.getElementById('btnExportReturnReportExcel')?.addEventListener('click', exportReturnReportExcel);
+document.getElementById('btnPrintReturnReport')?.addEventListener('click', printReturnReport);

@@ -256,6 +256,22 @@
         });
     }
 
+    function parseOrderListInput() {
+        const raw = document.getElementById("syncOrderListInput")?.value || "";
+        const seen = new Set();
+        const out = [];
+        raw.split(/[\s,;]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .forEach((so) => {
+                if (!seen.has(so)) {
+                    seen.add(so);
+                    out.push(so);
+                }
+            });
+        return out;
+    }
+
     function updateDockSummaries() {
         const wTitle = document.getElementById("syncWarrantyTitle");
         const wAll = document.querySelectorAll('#syncWarrantyGrid input[type="checkbox"]');
@@ -266,6 +282,12 @@
         const dAll = document.querySelectorAll('#syncDevicesGrid input[type="checkbox"]');
         const dChk = document.querySelectorAll('#syncDevicesGrid input[type="checkbox"]:checked');
         if (dTitle) dTitle.textContent = `Device Types (${dChk.length}/${dAll.length})`;
+
+        const lTitle = document.getElementById("syncOrderListTitle");
+        if (lTitle) {
+            const count = parseOrderListInput().length;
+            lTitle.textContent = `Collect a List (${count} ${count === 1 ? "order" : "orders"})`;
+        }
     }
 
     function openSyncModal() {
@@ -295,6 +317,55 @@
         const branches = Array.from(document.querySelectorAll('#syncBranchesGrid input[type="checkbox"]:checked')).map((i) => i.value);
         if (branches.length === 0) {
             alert("Please select at least one branch.");
+            return;
+        }
+
+        const customOrders = parseOrderListInput();
+        if (customOrders.length > 0) {
+            const sendBtn = document.getElementById("btnSubmitSyncJob");
+            if (sendBtn) {
+                sendBtn.disabled = true;
+                sendBtn.textContent = "Queueing...";
+            }
+            try {
+                const { data, error } = await client
+                    .from("gspn_jobs")
+                    .insert({
+                        task_type: "collect_orders",
+                        title: `Collect List (${customOrders.length} ${customOrders.length === 1 ? "order" : "orders"})`,
+                        payload: {
+                            orders: customOrders,
+                            preferredBranch: branches[0],
+                            sweepBranches: BRANCHES.map((b) => b.code),
+                            autoSweep: true,
+                            syncToSupabase: false,
+                        },
+                        status: "queued",
+                        priority: 0,
+                        requested_by: api.getCurrentUsername() || "unknown",
+                        requested_by_role: api.getCurrentRole() || "",
+                        current_checkpoint: "Waiting in queue...",
+                    })
+                    .select("id")
+                    .single();
+
+                if (error) throw error;
+
+                closeSyncModal();
+                api.showToast(
+                    `Collect List #${data.id} queued (${customOrders.length} order(s))! We'll notify you when it finishes.`,
+                    "info",
+                    () => api.openModal("mine")
+                );
+                api.refresh();
+            } catch (err) {
+                alert(`Could not queue collect list task: ${(err && err.message) || err}`);
+            } finally {
+                if (sendBtn) {
+                    sendBtn.disabled = false;
+                    sendBtn.textContent = "Start Sync";
+                }
+            }
             return;
         }
 
@@ -466,6 +537,14 @@
         document.getElementById("syncEnableDateFilter")?.addEventListener("change", (e) => {
             const wrap = document.getElementById("syncDateWrap");
             if (wrap) wrap.style.display = e.target.checked ? "flex" : "none";
+        });
+
+        document.getElementById("syncOrderListInput")?.addEventListener("input", updateDockSummaries);
+        document.getElementById("syncOrderListClear")?.addEventListener("click", (e) => {
+            e.preventDefault();
+            const inp = document.getElementById("syncOrderListInput");
+            if (inp) inp.value = "";
+            updateDockSummaries();
         });
     }
 

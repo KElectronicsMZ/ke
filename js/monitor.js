@@ -19,18 +19,11 @@ let monitorFleetPairings = []; // Holds the scheduled pairings from fleet_pairin
 let monitorSortConfig = { table: '', col: '', dir: 'desc' }; // Remembers what column you clicked
 //=========End Monitor Driver Roster & Scheduled Days Tracking=========
 
-// --- PHASE 1: INTRA-DAY RESOLUTION ENGINE ---
-
-// --- PHASE 1: INTRA-DAY RESOLUTION ENGINE ---
-window.resolvedDailyAssignments = {}; // Exposed globally for Phase 2 (Modal & Badges)
-
-//=========This code for "Monitor Driver Roster & Scheduled Days Tracking"=========
-function executeIntraDayResolution(dataPool, driverPool = monitorDriverRows, pairingPool = monitorFleetPairings) {
+// --- MONITOR LEADERBOARD BUILDER ---
+function buildMonitorLeaderboards(dataPool, driverPool = monitorDriverRows, pairingPool = monitorFleetPairings) {
     let techStats = {};
     let coordStats = {};
     let driverStats = {};
-    window.resolvedDailyAssignments = {}; // Preserved to prevent errors in legacy integrations
-//=========End Monitor Driver Roster & Scheduled Days Tracking=========
 
     const initTech = (name) => {
         if (name && !techStats[name]) {
@@ -185,8 +178,8 @@ function renderMonitorLeaderboard(dataPool = currentFilteredMonitorRows) {
     if(badgesArea) badgesArea.style.display = 'none';
 
 //=========This code for "Monitor Driver Roster & Scheduled Days Tracking"=========
-    // 1. RUN INTRA-DAY RESOLUTION
-    const resolvedMetrics = executeIntraDayResolution(dataPool, monitorDriverRows, monitorFleetPairings);
+    // 1. BUILD LEADERBOARD METRICS
+    const resolvedMetrics = buildMonitorLeaderboards(dataPool, monitorDriverRows, monitorFleetPairings);
 //=========End Monitor Driver Roster & Scheduled Days Tracking=========
     
     techLeaderboardData = resolvedMetrics.techData;

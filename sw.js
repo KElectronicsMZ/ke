@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v4.73'; // Reassignment history jsonb trail, alert details & history badge
+const CACHE_NAME = 'ke-tech-cache-v4.74'; // Rename executeIntraDayResolution -> buildMonitorLeaderboards & drop unused global
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

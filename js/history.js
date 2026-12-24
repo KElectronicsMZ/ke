@@ -62,6 +62,10 @@ function fetchAndRenderTicketHistory(soNumber) {
                     if (log.status === 'Technician' && log.assigned_tech) {
                         contentHtml += `<div style="margin-top: 4px; margin-bottom: 4px; display: inline-block; background: #e3f2fd; color: #1976d2; padding: 3px 6px; border-radius: 4px; font-size: 12px; font-weight: bold; border: 1px solid #90caf9;">🔄 Assigned to: ${log.assigned_tech}</div><br>`;
                     }
+                    if (Array.isArray(log.reassignment_history) && log.reassignment_history.length > 0) {
+                        const trail = log.reassignment_history.map(r => `${r.from || '?'} → ${r.to || '?'}${r.time ? ' (' + r.time + ')' : ''}`).join(' • ');
+                        contentHtml += `<div style="margin-top: 2px; margin-bottom: 4px; display: inline-block; background: rgba(245,158,11,0.14); color: #f59e0b; padding: 2px 6px; border-radius: 4px; font-size: 11px; border: 1px solid rgba(245,158,11,0.35);">↻ ${trail}</div><br>`;
+                    }
                     
                     // Inject Comment Payload if applicable
                     if (log.comment && log.comment.trim() !== '') {

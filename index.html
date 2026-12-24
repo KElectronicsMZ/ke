@@ -145,13 +145,13 @@
         </div>
 
         <!-- HUB SEARCH BAR -->
-        <div id="hubSearchContainer" style="display: flex; gap: 10px; margin-bottom: 25px; align-items: center; justify-content: center; width: 100%; max-width: 600px;">
-            <select id="hubSearchType" style="padding: 12px; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); border-radius: 4px; font-size: 16px; cursor: pointer;">
+        <div id="hubSearchContainer" class="hub-search-bar">
+            <select id="hubSearchType" class="hub-search-type">
                 <option value="so">SO Number</option>
                 <option value="phone">Phone Number</option>
             </select>
-            <input type="text" id="hubSearchSoInput" placeholder="Enter SO Number..." style="padding: 12px; flex-grow: 1; border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); border-radius: 4px; font-size: 16px;">
-            <button id="btnHubSearchOrder" style="background-color: #1976d2; color: white; border: 1px solid #1565c0; padding: 12px 20px; font-weight: bold; cursor: pointer; border-radius: 4px; font-size: 16px;">Search Order</button>
+            <input type="text" id="hubSearchSoInput" class="hub-search-input" placeholder="Enter SO Number...">
+            <button id="btnHubSearchOrder" class="hub-search-btn">Search Order</button>
         </div>
         <!-- END HUB SEARCH BAR -->
 
@@ -1437,16 +1437,183 @@
         </div>
     </div>
 
-    <!-- TRACKING PAGE -->
+    <!-- TRACKING PAGE (AI Tech Feedback Audit — Read-Only Test Module) -->
     <div id="trackingPage" class="page">
-        <div class="system-header" style="width: 100%; max-width: 800px; text-align: center;">
-            <h2>Tracking Management</h2>
+        <div class="system-header" style="width: 100%; max-width: 1320px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;">
+            <div>
+                <h2 style="margin: 0;">Tracking — AI Tech Feedback Audit (Read-Only Test)</h2>
+                <div style="font-size: 12px; opacity: 0.78; margin-top: 3px;">
+                    Strictly read-only test module • Compares technician comments against their choices, collected money &amp; warranty status using OpenRouter.
+                </div>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center;">
+                <span style="background: rgba(46,125,50,0.18); color: #66bb6a; border: 1px solid #2e7d32; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: bold;">READ-ONLY • NO DB WRITES</span>
+                <button id="trackingHubBtn" type="button" style="padding: 8px 18px; cursor: pointer; background: var(--btn-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px; font-weight: bold;">Back to HUB</button>
+            </div>
         </div>
-        <div style="background: var(--card-bg); border: 1px solid var(--border-color); padding: 40px; border-radius: 8px; width: 100%; max-width: 800px; text-align: center;">
-            <h3 style="opacity: 0.8;">Tracking module coming soon...</h3>
+
+        <div style="width: 100%; max-width: 1320px; display: flex; flex-direction: column; gap: 14px;">
+
+            <!-- 1. OpenRouter Configuration -->
+            <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 16px;">
+                <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;">
+                    <div style="flex: 2; min-width: 260px;">
+                        <label for="aiAuditApiKey" style="display: block; font-size: 12px; font-weight: bold; margin-bottom: 4px;">OpenRouter API Key (saved only in this browser)</label>
+                        <div style="display: flex; gap: 6px;">
+                            <input type="password" id="aiAuditApiKey" placeholder="sk-or-v1-..." autocomplete="off" style="flex: 1; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-color); color: var(--text-color); font-family: monospace; font-size: 12px;">
+                            <button type="button" id="btnAiToggleKey" title="Show/Hide key" style="padding: 0 10px; cursor: pointer; background: var(--btn-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px;">👁️</button>
+                            <button type="button" id="btnAiClearKey" title="Clear saved key" style="padding: 0 10px; cursor: pointer; background: var(--btn-bg); color: #ef5350; border: 1px solid var(--border-color); border-radius: 4px; font-weight: bold;">Clear</button>
+                        </div>
+                    </div>
+                    <div style="flex: 1.2; min-width: 230px;">
+                        <label for="aiAuditModel" style="display: block; font-size: 12px; font-weight: bold; margin-bottom: 4px;">Model (OpenRouter ID)</label>
+                        <select id="aiAuditModel" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-color); color: var(--text-color); font-size: 12px;">
+                            <option value="meta-llama/llama-4-scout" selected>meta-llama/llama-4-scout (Default)</option>
+                            <option value="meta-llama/llama-4-maverick">meta-llama/llama-4-maverick</option>
+                            <option value="meta-llama/llama-3.3-70b-instruct">meta-llama/llama-3.3-70b-instruct</option>
+                            <option value="meta-llama/llama-3.3-70b-instruct:free">meta-llama/llama-3.3-70b-instruct:free</option>
+                            <option value="__custom__">Custom Model ID…</option>
+                        </select>
+                        <input type="text" id="aiAuditCustomModel" placeholder="e.g. meta-llama/llama-4-scout" style="display: none; width: 100%; margin-top: 6px; padding: 7px 10px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-color); color: var(--text-color); font-size: 12px; box-sizing: border-box;">
+                    </div>
+                    <div style="min-width: 110px;">
+                        <label for="aiAuditConcurrency" style="display: block; font-size: 12px; font-weight: bold; margin-bottom: 4px;">Parallel Calls</label>
+                        <select id="aiAuditConcurrency" style="width: 100%; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-color); color: var(--text-color); font-size: 12px;">
+                            <option value="1">1 (safe)</option>
+                            <option value="2">2</option>
+                            <option value="3" selected>3 (fast)</option>
+                            <option value="5">5 (batch)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Editable Rules Prompt -->
+                <details style="margin-top: 12px; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 12px; background: var(--bg-color);">
+                    <summary style="cursor: pointer; font-size: 12px; font-weight: bold; user-select: none;">
+                        ⚙️ Evaluation Rules / System Prompt (editable for testing)
+                    </summary>
+                    <div style="margin-top: 8px;">
+                        <textarea id="aiAuditSystemRules" rows="10" style="width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--card-bg); color: var(--text-color); font-family: monospace; font-size: 12px; line-height: 1.45;"></textarea>
+                        <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
+                            <button type="button" id="btnAiResetRules" style="padding: 5px 12px; font-size: 11px; cursor: pointer; background: var(--btn-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px;">Reset Default Rules</button>
+                        </div>
+                    </div>
+                </details>
+            </div>
+
+            <!-- 2. Test Modes: Single SO vs Date-Range Batch -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px;">
+                <!-- Single Order Tester -->
+                <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 16px;">
+                    <h3 style="margin: 0 0 8px 0; font-size: 15px;">🔎 Single Order Test</h3>
+                    <div style="font-size: 12px; opacity: 0.78; margin-bottom: 10px;">
+                        Paste one SO number to fetch its order data &amp; technician submissions from Supabase and test the AI evaluation.
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <input type="text" id="aiAuditSingleSo" placeholder="e.g. 4299152362" style="flex: 1; min-width: 160px; padding: 9px 10px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-color); color: var(--text-color); font-size: 13px;">
+                        <button type="button" id="btnAiRunSingle" style="padding: 9px 16px; cursor: pointer; background: #1976d2; color: #fff; border: none; border-radius: 4px; font-weight: bold;">Load &amp; Evaluate SO</button>
+                    </div>
+                </div>
+
+                <!-- Batch Date-Range Tester -->
+                <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 16px;">
+                    <h3 style="margin: 0 0 8px 0; font-size: 15px;">📅 Batch Review (Multi-Day Sample)</h3>
+                    <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end;">
+                        <div>
+                            <label for="aiAuditDateFrom" style="display: block; font-size: 11px; font-weight: bold; margin-bottom: 3px;">From</label>
+                            <input type="date" id="aiAuditDateFrom" style="padding: 7px 8px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-color); color: var(--text-color); font-size: 12px;">
+                        </div>
+                        <div>
+                            <label for="aiAuditDateTo" style="display: block; font-size: 11px; font-weight: bold; margin-bottom: 3px;">To</label>
+                            <input type="date" id="aiAuditDateTo" style="padding: 7px 8px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-color); color: var(--text-color); font-size: 12px;">
+                        </div>
+                        <button type="button" id="btnAiPreset10d" style="padding: 7px 10px; font-size: 11px; cursor: pointer; background: var(--btn-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px;">Last 10d</button>
+                        <button type="button" id="btnAiPresetToday" style="padding: 7px 10px; font-size: 11px; cursor: pointer; background: var(--btn-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px;">Today</button>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px;">
+                        <label style="font-size: 12px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer;" title="Silent orders never cost AI tokens. Uncheck to skip them completely from the table.">
+                            <input type="checkbox" id="aiAuditIncludeUnacted">
+                            Include silent / un-acted assigned orders (0 AI tokens)
+                        </label>
+                        <label style="font-size: 12px; display: inline-flex; align-items: center; gap: 5px;">
+                            Max AI calls:
+                            <input type="number" id="aiAuditMaxItems" value="150" min="1" max="2000" style="width: 68px; padding: 4px 6px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-color); color: var(--text-color); font-size: 12px;">
+                        </label>
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
+                        <button type="button" id="btnAiLoadBatch" style="padding: 8px 14px; cursor: pointer; background: var(--btn-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px; font-weight: bold;">1. Load Logs (Preview)</button>
+                        <button type="button" id="btnAiRunBatch" style="padding: 8px 14px; cursor: pointer; background: #2e7d32; color: #fff; border: none; border-radius: 4px; font-weight: bold;">2. Evaluate with AI</button>
+                        <button type="button" id="btnAiStopBatch" disabled style="padding: 8px 14px; cursor: pointer; background: #c62828; color: #fff; border: none; border-radius: 4px; font-weight: bold; opacity: 0.5;">Stop</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. Progress Bar & Status -->
+            <div id="aiAuditProgressBox" style="display: none; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 16px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; margin-bottom: 6px;">
+                    <span id="aiAuditStatusText" style="font-weight: bold;">Ready</span>
+                    <span id="aiAuditUsageText" style="opacity: 0.85;">Tokens: 0 in / 0 out</span>
+                </div>
+                <div style="width: 100%; height: 10px; background: var(--bg-color); border: 1px solid var(--border-color); border-radius: 999px; overflow: hidden;">
+                    <div id="aiAuditProgressBar" style="width: 0%; height: 100%; background: #2e7d32; transition: width 0.2s ease;"></div>
+                </div>
+            </div>
+
+            <!-- 4. Summary KPI Cards -->
+            <div id="aiAuditSummaryBar" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px;"></div>
+
+            <!-- 5. Filters & Results Table -->
+            <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 16px;">
+                <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px;">
+                    <div id="aiAuditFilterChips" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                        <input type="text" id="aiAuditSearchInput" placeholder="Search SO, tech, comment, reason..." style="min-width: 220px; padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-color); color: var(--text-color); font-size: 12px;">
+                        <button type="button" id="btnAiExportCsv" disabled style="padding: 6px 12px; cursor: pointer; background: var(--btn-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px; font-size: 12px; font-weight: bold;">Export CSV</button>
+                    </div>
+                </div>
+                <div style="overflow-x: auto; max-height: 580px; border: 1px solid var(--border-color); border-radius: 6px;">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                        <thead style="position: sticky; top: 0; z-index: 2; background: var(--btn-bg);">
+                            <tr>
+                                <th style="padding: 8px; border-bottom: 1px solid var(--border-color); text-align: left;">#</th>
+                                <th style="padding: 8px; border-bottom: 1px solid var(--border-color); text-align: left;">Verdict</th>
+                                <th style="padding: 8px; border-bottom: 1px solid var(--border-color); text-align: left;">SO</th>
+                                <th style="padding: 8px; border-bottom: 1px solid var(--border-color); text-align: left;">Date / Time</th>
+                                <th style="padding: 8px; border-bottom: 1px solid var(--border-color); text-align: left;">Tech</th>
+                                <th style="padding: 8px; border-bottom: 1px solid var(--border-color); text-align: left;">I/O</th>
+                                <th style="padding: 8px; border-bottom: 1px solid var(--border-color); text-align: left;">Tech Choice</th>
+                                <th style="padding: 8px; border-bottom: 1px solid var(--border-color); text-align: right;">Money</th>
+                                <th style="padding: 8px; border-bottom: 1px solid var(--border-color); text-align: left; min-width: 220px;">Tech Comment (Actual)</th>
+                                <th style="padding: 8px; border-bottom: 1px solid var(--border-color); text-align: left; min-width: 220px;">AI Proposed / Reason</th>
+                                <th style="padding: 8px; border-bottom: 1px solid var(--border-color); text-align: center;">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="aiAuditResultsBody">
+                            <tr>
+                                <td colspan="11" style="padding: 28px; text-align: center; opacity: 0.7;">
+                                    Enter your OpenRouter API key above, then test a single SO or load a multi-day batch sample.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
-        <div class="button-group" style="margin-top: 20px;">
-            <button id="trackingHubBtn" style="padding: 10px 30px; cursor: pointer; background: var(--btn-bg); color: var(--text-color); border: 1px solid var(--border-color);">Back to HUB</button>
+    </div>
+
+    <!-- TRACKING AI AUDIT DETAIL MODAL (Read-Only) -->
+    <div id="trackingAuditModal" class="modal-overlay" style="z-index: 1090; display: none;">
+        <div class="modal-content" style="max-width: 820px; width: 95%;">
+            <div class="modal-header">
+                <h3 id="trackingAuditModalTitle" style="margin: 0;">Audit Detail</h3>
+                <button id="closeTrackingAuditModalBtn" type="button" style="background: none; border: none; color: var(--text-color); font-size: 20px; cursor: pointer;">✖</button>
+            </div>
+            <div id="trackingAuditModalBody" style="max-height: 72vh; overflow-y: auto; padding: 6px 2px; font-size: 13px;"></div>
+            <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px;">
+                <button id="btnAuditOpenFullOrder" type="button" style="padding: 8px 14px; cursor: pointer; background: #1976d2; color: #fff; border: none; border-radius: 4px; font-weight: bold;">Open Full Order Modal</button>
+                <button id="btnAuditRetryOne" type="button" style="padding: 8px 14px; cursor: pointer; background: #2e7d32; color: #fff; border: none; border-radius: 4px; font-weight: bold;">Re-evaluate This Item</button>
+                <button id="btnAuditCloseBottom" type="button" style="padding: 8px 14px; cursor: pointer; background: var(--btn-bg); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 4px;">Close</button>
+            </div>
         </div>
     </div>
 
@@ -1839,6 +2006,7 @@
                 </div>
                 <div id="gspnPartsSummary" class="gspn-meta"></div>
                 <div id="gspnPartsCalcBox" class="gspn-calc-box" style="display:none;"></div>
+                <div id="gspnPartsRequestBox" class="gspn-req-box" style="display:none;"></div>
                 <div id="gspnPartsAltBox" class="gspn-alt-box" style="display:none;"></div>
                 <div id="gspnPartsListContainer"></div>
             </div>

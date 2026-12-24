@@ -98,6 +98,9 @@
         ],
     };
 
+    // Share single source of truth for Status -> Reason catalog (used by gspn_parts.js Request Parts)
+    window.GSPN_CATALOG = { STATUSES, REASONS_BY_STATUS };
+
     const DEVICE_TYPES = [
         { value: "tv", label: "TV / Display" },
         { value: "fridge", label: "Refrigerator" },

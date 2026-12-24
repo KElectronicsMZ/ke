@@ -17,6 +17,7 @@
         { key: "worker_gear", label: "Top-Left Worker Gear & Queue Modal", defaultAll: true },
         { key: "system_sync", label: "System Page — Sync Button", defaultAll: true },
         { key: "order_parts", label: "Order Modal — Get Parts & Pricing Dock", defaultAll: false },
+        { key: "request_parts", label: "Order Parts — Request Parts Button", defaultAll: false },
     ];
 
     let workersCache = [];
@@ -24,6 +25,9 @@
     let workerPermsCache = {}; // { "<role_lowercase>": { worker_gear: bool, system_sync: bool, order_parts: bool, ... } }
     const savingJobIds = new Set();
     const savingJobProgress = new Map();
+    const savingResumeIndex = new Map(); // jobKey -> next row index to upsert after a partial failure
+    const DB_UPSERT_BATCH_SIZE = 25;
+    const DB_UPSERT_MAX_RETRIES = 3;
     let activeTab = "all"; // "all" | "mine"
     let realtimeChannel = null;
     let pollTimer = null;
@@ -282,6 +286,24 @@
         showToast(`Downloaded ${filename}`, "info");
     }
 
+    function sleep(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function updateSavingButtonLabel(jobKey, label) {
+        savingJobProgress.set(jobKey, label);
+        const btn = document.querySelector(`[data-saving-job-id="${CSS.escape ? CSS.escape(jobKey) : jobKey}"] .gspn-saving-label`);
+        if (btn) btn.textContent = label;
+    }
+
+    function isAdminUser() {
+        return getCurrentRole().toLowerCase().includes("admin");
+    }
+
+    function isOwnerOrAdmin(job) {
+        return isMyJob(job) || isAdminUser();
+    }
+
     async function addJobResultToDatabase(job, btnEl) {
         const client = getClient();
         if (!client) return showToast("Database client not ready.", "error");
@@ -296,29 +318,18 @@
         if (savingJobIds.has(jobKey)) return;
 
         savingJobIds.add(jobKey);
-        savingJobProgress.set(jobKey, "Preparing...");
+        const startOffset = savingResumeIndex.get(jobKey) || 0;
+        savingJobProgress.set(jobKey, startOffset > 0 ? `Resuming from ${startOffset}...` : "Preparing...");
         renderModal();
+
+        let savedSoFar = startOffset;
+        let totalRows = 0;
 
         try {
             const parsed = Papa.parse(tsv, { header: false, delimiter: "\t", skipEmptyLines: true });
             const data = Array.isArray(parsed.data) ? parsed.data : [];
-            const soIdx = window.IMPORT_COLUMNS.indexOf("so");
-            const incomingSOs = data
-                .map((arr) => (soIdx !== -1 && arr[soIdx] ? String(arr[soIdx]).trim() : ""))
-                .filter(Boolean);
 
-            // Protect live fields (identical to Upload a .txt)
-            let liveDbOrders = [];
-            if (incomingSOs.length > 0 && typeof fetchAllRecords === "function") {
-                liveDbOrders = await fetchAllRecords("orders", "so", incomingSOs);
-            }
-
-            const existingSet = new Set(liveDbOrders.map((o) => String(o.so)));
-            const protectedFields = ["status", "rout", "assigned_tech", "carried_in_status", "img1", "calls", "location_link", "vid1", "arrived_at", "left_at"];
-
-            let inserted = 0;
-            let updated = 0;
-
+            const parsedRows = [];
             for (const rowArray of data) {
                 const rowObj = {};
                 rowArray.forEach((val, index) => {
@@ -330,32 +341,108 @@
                     }
                 });
                 if (!rowObj.so) continue;
+                parsedRows.push(rowObj);
+            }
 
-                const liveMatch = liveDbOrders.find((o) => String(o.so) === String(rowObj.so)) || {};
-                if (existingSet.has(String(rowObj.so))) {
+            // Deduplicate by SO (last wins) so a single bulk upsert batch never hits duplicate conflict keys
+            const dedupMap = new Map();
+            parsedRows.forEach((r) => dedupMap.set(String(r.so), r));
+            const allRows = Array.from(dedupMap.values());
+            totalRows = allRows.length;
+
+            if (totalRows === 0) {
+                showToast(`Job #${job.id} has no valid SO rows to import.`, "error");
+                return;
+            }
+
+            updateSavingButtonLabel(jobKey, `Checking ${totalRows} orders...`);
+
+            // Protect live fields (identical to Upload a .txt)
+            const incomingSOs = allRows.map((r) => String(r.so));
+            let liveDbOrders = [];
+            if (incomingSOs.length > 0 && typeof fetchAllRecords === "function") {
+                liveDbOrders = await fetchAllRecords("orders", "so", incomingSOs);
+            }
+
+            const liveBySo = new Map();
+            liveDbOrders.forEach((o) => liveBySo.set(String(o.so), o));
+            const protectedFields = ["status", "rout", "assigned_tech", "carried_in_status", "img1", "calls", "location_link", "vid1", "arrived_at", "left_at"];
+
+            let inserted = 0;
+            let updated = 0;
+
+            const mergedRows = allRows.map((rowObj) => {
+                const liveMatch = liveBySo.get(String(rowObj.so));
+                if (liveMatch) {
+                    const merged = { ...rowObj };
                     protectedFields.forEach((f) => {
                         if (liveMatch[f] && String(liveMatch[f]).trim() !== "") {
-                            rowObj[f] = liveMatch[f];
+                            merged[f] = liveMatch[f];
                         }
                     });
-                    const { error } = await client.from("orders").update(rowObj).eq("so", rowObj.so);
-                    if (error) throw error;
                     updated++;
-                } else {
-                    const { error } = await client.from("orders").upsert(rowObj, { onConflict: "so" });
-                    if (error) throw error;
-                    inserted++;
+                    return merged;
                 }
+                inserted++;
+                return rowObj;
+            });
+
+            const startIdx = Math.min(startOffset, mergedRows.length);
+            const t0 = Date.now();
+            let doneThisRun = 0;
+
+            for (let i = startIdx; i < mergedRows.length; i += DB_UPSERT_BATCH_SIZE) {
+                const chunk = mergedRows.slice(i, i + DB_UPSERT_BATCH_SIZE);
+                const endIdx = i + chunk.length;
+
+                const elapsedSec = (Date.now() - t0) / 1000;
+                const etaSec = doneThisRun > 0 ? Math.max(1, Math.round((elapsedSec / doneThisRun) * (mergedRows.length - i))) : null;
+                const etaText = etaSec !== null ? ` (~${etaSec}s left)` : "";
+                updateSavingButtonLabel(jobKey, `Saving ${i}/${totalRows}${etaText}`);
+
+                let lastErr = null;
+                for (let attempt = 1; attempt <= DB_UPSERT_MAX_RETRIES; attempt++) {
+                    try {
+                        const { error } = await client.from("orders").upsert(chunk, { onConflict: "so" });
+                        if (error) throw error;
+                        lastErr = null;
+                        break;
+                    } catch (chunkErr) {
+                        lastErr = chunkErr;
+                        if (attempt < DB_UPSERT_MAX_RETRIES) {
+                            updateSavingButtonLabel(jobKey, `Retrying ${i}/${totalRows} (${attempt}/${DB_UPSERT_MAX_RETRIES})...`);
+                            await sleep(700 * attempt);
+                        }
+                    }
+                }
+                if (lastErr) throw lastErr;
+
+                savedSoFar = endIdx;
+                doneThisRun += chunk.length;
+                savingResumeIndex.set(jobKey, savedSoFar);
+                const elapsedAfter = (Date.now() - t0) / 1000;
+                const remaining = totalRows - savedSoFar;
+                const etaAfter = remaining > 0 && doneThisRun > 0
+                    ? ` (~${Math.max(1, Math.round((elapsedAfter / doneThisRun) * remaining))}s left)`
+                    : "";
+                updateSavingButtonLabel(jobKey, `Saving ${savedSoFar}/${totalRows}${etaAfter}`);
             }
+
+            savingResumeIndex.delete(jobKey);
 
             // Mark db_saved inside job.result so user knows it was imported
             const updatedResult = { ...res, db_saved: true, db_saved_at: new Date().toISOString(), db_saved_by: getCurrentUsername(), db: { inserted, updated } };
             await client.from("gspn_jobs").update({ result: updatedResult }).eq("id", job.id);
             job.result = updatedResult;
 
-            showToast(`Added Job #${job.id} to database: +${inserted} new, ${updated} updated.`, "success");
+            showToast(`Added Job #${job.id} to database: +${inserted} new, ${updated} updated (${totalRows} total).`, "success");
         } catch (err) {
-            showToast(`Import failed: ${(err && err.message) || err}`, "error");
+            const msg = (err && err.message) || err;
+            if (savedSoFar > 0 && totalRows > 0 && savedSoFar < totalRows) {
+                showToast(`Import paused at ${savedSoFar}/${totalRows}: ${msg}. Tap "Resume DB Save" to finish the rest.`, "error");
+            } else {
+                showToast(`Import failed: ${msg}`, "error");
+            }
         } finally {
             savingJobIds.delete(jobKey);
             savingJobProgress.delete(jobKey);
@@ -400,23 +487,205 @@
         return isMyJob(job);
     }
 
+    function canPauseJob(job) {
+        if (!job || job.status !== "running" || isJobInterrupted(job)) return false;
+        return isOwnerOrAdmin(job);
+    }
+
+    function canResumeJob(job) {
+        if (!job || job.status !== "paused") return false;
+        return isOwnerOrAdmin(job);
+    }
+
     function canCancelJob(job) {
-        if (!job || job.status !== "queued") return false;
-        return isMyJob(job);
+        if (!job) return false;
+        if (job.status !== "queued" && job.status !== "running" && job.status !== "paused") return false;
+        return isOwnerOrAdmin(job);
+    }
+
+    function canRetryJob(job) {
+        if (!job) return false;
+        if (job.status !== "failed" && !isJobInterrupted(job)) return false;
+        return isOwnerOrAdmin(job);
+    }
+
+    async function pauseJob(job, btnEl) {
+        const client = getClient();
+        if (!client || !job) return;
+        if (!canPauseJob(job)) return showToast("You can only pause your own running tasks.", "error");
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.textContent = "Pausing...";
+        }
+        try {
+            const { error } = await client
+                .from("gspn_jobs")
+                .update({
+                    control_action: "pause",
+                    current_checkpoint: `Pause requested by ${getCurrentUsername() || "user"} — saving checkpoint...`,
+                })
+                .eq("id", job.id)
+                .eq("status", "running");
+            if (error) throw error;
+            showToast(`Pause requested for Task #${job.id}. It will save its exact position after the current item.`, "info");
+            await fetchWorkerState();
+        } catch (err) {
+            showToast(`Pause failed (run supabase_gspn_worker_upgrade.sql if missing columns): ${(err && err.message) || err}`, "error");
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.textContent = "Pause";
+            }
+        }
+    }
+
+    async function resumeJob(job, btnEl) {
+        const client = getClient();
+        if (!client || !job) return;
+        if (!canResumeJob(job)) return showToast("You can only resume your own paused tasks.", "error");
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.textContent = "Resuming...";
+        }
+        try {
+            const { error } = await client
+                .from("gspn_jobs")
+                .update({
+                    status: "queued",
+                    control_action: null,
+                    claimed_by: null,
+                    error: "",
+                    current_checkpoint: `Resumed by ${getCurrentUsername() || "user"} — waiting for next worker...`,
+                    last_heartbeat_at: new Date().toISOString(),
+                })
+                .eq("id", job.id)
+                .eq("status", "paused");
+            if (error) throw error;
+            showToast(`Task #${job.id} resumed and queued — worker will continue from its saved checkpoint.`, "success");
+            await fetchWorkerState();
+        } catch (err) {
+            showToast(`Resume failed: ${(err && err.message) || err}`, "error");
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.textContent = "Resume";
+            }
+        }
+    }
+
+    async function retryJob(job, btnEl) {
+        const client = getClient();
+        if (!client || !job) return;
+        if (!canRetryJob(job)) return showToast("You can only retry your own failed tasks.", "error");
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.textContent = "Retrying...";
+        }
+        try {
+            const nextRetryCount = (Number(job.retry_count) || 0) + 1;
+            const { error } = await client
+                .from("gspn_jobs")
+                .update({
+                    status: "queued",
+                    claimed_by: null,
+                    control_action: null,
+                    resume_state: null,
+                    result: {},
+                    error: "",
+                    progress_percent: 0,
+                    retry_count: nextRetryCount,
+                    next_retry_at: null,
+                    current_checkpoint: `Manual retry #${nextRetryCount} by ${getCurrentUsername() || "user"} — waiting in queue...`,
+                    last_heartbeat_at: new Date().toISOString(),
+                    finished_at: null,
+                })
+                .eq("id", job.id);
+            if (error) throw error;
+            showToast(`Task #${job.id} sent back to queue for retry #${nextRetryCount}.`, "success");
+            await fetchWorkerState();
+        } catch (err) {
+            showToast(`Retry failed: ${(err && err.message) || err}`, "error");
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.textContent = "Retry";
+            }
+        }
+    }
+
+    async function setJobAutoRetry(job, intervalMin) {
+        const client = getClient();
+        if (!client || !job) return;
+        if (!isOwnerOrAdmin(job)) return showToast("Only the task issuer or admin can change auto-retry.", "error");
+        const mins = Math.max(0, Number(intervalMin) || 0);
+        const enabled = mins > 0;
+        const nextRetryAt = enabled && (job.status === "failed" || isJobInterrupted(job))
+            ? new Date(Date.now() + mins * 60 * 1000).toISOString()
+            : null;
+        try {
+            const { error } = await client
+                .from("gspn_jobs")
+                .update({
+                    auto_retry_enabled: enabled,
+                    auto_retry_interval_min: mins,
+                    next_retry_at: nextRetryAt,
+                })
+                .eq("id", job.id);
+            if (error) throw error;
+            showToast(
+                enabled
+                    ? `Auto-retry enabled for Task #${job.id} every ${mins} min.`
+                    : `Auto-retry turned off for Task #${job.id}.`,
+                "info"
+            );
+            await fetchWorkerState();
+        } catch (err) {
+            showToast(`Could not update auto-retry (run supabase_gspn_worker_upgrade.sql): ${(err && err.message) || err}`, "error");
+        }
+    }
+
+    async function checkDueAutoRetriesClientFallback() {
+        const client = getClient();
+        if (!client) return;
+        const nowMs = Date.now();
+        const due = jobsCache.filter(
+            (j) =>
+                (j.status === "failed" || isJobInterrupted(j)) &&
+                isOwnerOrAdmin(j) &&
+                j.auto_retry_enabled === true &&
+                Number(j.auto_retry_interval_min) > 0 &&
+                j.next_retry_at &&
+                new Date(j.next_retry_at).getTime() <= nowMs
+        );
+        for (const job of due) {
+            const nextRetryCount = (Number(job.retry_count) || 0) + 1;
+            await client
+                .from("gspn_jobs")
+                .update({
+                    status: "queued",
+                    claimed_by: null,
+                    control_action: null,
+                    error: "",
+                    retry_count: nextRetryCount,
+                    next_retry_at: null,
+                    current_checkpoint: `Auto-retry #${nextRetryCount} triggered — waiting in queue...`,
+                    last_heartbeat_at: new Date().toISOString(),
+                    finished_at: null,
+                })
+                .eq("id", job.id)
+                .eq("status", job.status);
+        }
     }
 
     async function cancelQueuedJob(job, btnEl) {
         const client = getClient();
         if (!client || !job) return;
-        if (!isMyJob(job)) {
-            showToast("You can only cancel your own queued tasks.", "error");
+        if (!isOwnerOrAdmin(job)) {
+            showToast("You can only cancel your own tasks.", "error");
             return;
         }
-        if (job.status !== "queued") {
-            showToast("This task is no longer queued and cannot be cancelled.", "error");
+        if (job.status !== "queued" && job.status !== "running" && job.status !== "paused") {
+            showToast("This task is already finished and cannot be cancelled.", "error");
             return;
         }
-        const ok = confirm(`Cancel queued Task #${job.id} (${job.title || job.task_type})?`);
+        const ok = confirm(`Cancel Task #${job.id} (${job.title || job.task_type})?`);
         if (!ok) return;
 
         if (btnEl) {
@@ -425,20 +694,40 @@
         }
 
         try {
-            // Conditional update: only cancels if a worker has NOT already claimed it
+            if (job.status === "running") {
+                const { error } = await client
+                    .from("gspn_jobs")
+                    .update({
+                        control_action: "cancel",
+                        auto_retry_enabled: false,
+                        next_retry_at: null,
+                        current_checkpoint: `Cancel requested by ${getCurrentUsername() || "user"}...`,
+                    })
+                    .eq("id", job.id)
+                    .eq("status", "running");
+                if (error) throw error;
+                showToast(`Cancel requested for running Task #${job.id}.`, "info");
+                await fetchWorkerState();
+                return;
+            }
+
+            // Conditional update for queued/paused tasks
             const { data, error } = await client
                 .from("gspn_jobs")
                 .update({
                     status: "cancelled",
+                    control_action: null,
+                    auto_retry_enabled: false,
+                    next_retry_at: null,
                     current_checkpoint: `Cancelled by ${getCurrentUsername() || "user"}`,
                     finished_at: new Date().toISOString(),
                 })
                 .eq("id", job.id)
-                .eq("status", "queued")
+                .in("status", ["queued", "paused"])
                 .select("id");
             if (error) throw error;
             if (!data || data.length === 0) {
-                showToast(`Too late — a worker has already started processing Task #${job.id}.`, "error");
+                showToast(`Task #${job.id} just started running — click Cancel again to stop it.`, "error");
                 await fetchWorkerState();
                 return;
             }
@@ -605,6 +894,7 @@
                 const hasTsv = Boolean(res.tsv_text && String(res.tsv_text).trim().length > 0);
                 const isPartsJob = job.task_type === "get_part_data";
                 const isAltJob = job.task_type === "get_part_alternatives";
+                const isReqPartsJob = job.task_type === "request_parts";
                 const canViewParts = job.status === "completed" && isPartsJob && (
                     (Array.isArray(res.parts) && res.parts.length > 0) ||
                     (res.status === "multiple_versions" && Array.isArray(res.versions) && res.versions.length > 0)
@@ -614,10 +904,17 @@
                 const hasOrderSummary = job.status === "completed" && typeof res.collected === "number";
                 const hasPartsSummary = job.status === "completed" && isPartsJob && typeof res.part_count === "number";
                 const hasAltsSummary = job.status === "completed" && isAltJob && typeof res.count === "number";
+                const hasReqSummary = job.status === "completed" && isReqPartsJob && Array.isArray(res.parts) && res.parts.length > 0;
                 const isSaving = savingJobIds.has(String(job.id));
                 const savingLabel = savingJobProgress.get(String(job.id)) || "Saving...";
+                const savedOffset = savingResumeIndex.get(String(job.id)) || 0;
                 const showDelete = canDeleteJob(job) && !isSaving;
+                const showPause = canPauseJob(job);
+                const showResume = canResumeJob(job);
                 const showCancel = canCancelJob(job);
+                const showRetry = canRetryJob(job);
+                const autoRetryMin = Number(job.auto_retry_interval_min) || 0;
+                const autoRetryEnabled = Boolean(job.auto_retry_enabled) && autoRetryMin > 0;
 
                 return `
                     <div class="gspn-job-item ${interrupted ? "is-interrupted" : ""}" data-job-id="${escapeHtml(job.id)}">
@@ -640,7 +937,8 @@
                         </div>
                         ${interrupted ? `<div class="gspn-interrupted-note">⚠ Worker stopped sending heartbeats mid-task. Last saved progress is ${pct}%.</div>` : ""}
                         ${job.error ? `<div class="gspn-interrupted-note">Error: ${escapeHtml(job.error)}</div>` : ""}
-                        ${(canAct || canViewParts || canViewAlts || hasOrderSummary || hasPartsSummary || hasAltsSummary || showDelete || showCancel) ? `
+                        ${hasReqSummary ? `<div class="gspn-mr-summary">${res.parts.map((p) => `<span class="gspn-mr-badge${p.isNew ? " is-new" : ""}"><strong>${escapeHtml(p.partNo)}</strong> ×${escapeHtml(p.qty || 1)}${p.mrNo ? ` · MR: <code>${escapeHtml(p.mrNo)}</code>` : ""}${p.poNo ? ` · PO: <code>${escapeHtml(p.poNo)}</code>` : ""}</span>`).join("")}</div>` : ""}
+                        ${(canAct || canViewParts || canViewAlts || hasOrderSummary || hasPartsSummary || hasAltsSummary || hasReqSummary || showDelete || showPause || showResume || showCancel || showRetry) ? `
                             <div class="gspn-job-actions">
                                 ${canViewParts ? `<button type="button" class="gspn-action-btn is-primary" data-action="view-parts" data-job-id="${escapeHtml(job.id)}">${res.status === "multiple_versions" ? `Pick Version (${res.versions.length})` : `View Parts (${Array.isArray(res.parts) ? res.parts.length : 0})`}</button>` : ""}
                                 ${canViewAlts ? `<button type="button" class="gspn-action-btn is-primary" data-action="view-alts" data-job-id="${escapeHtml(job.id)}">View Alternatives (${Array.isArray(res.alternatives) ? res.alternatives.length : 0})</button>` : ""}
@@ -649,14 +947,24 @@
                                 ${canAct ? (res.db_saved
                                     ? `<span class="gspn-pill is-completed">Saved to DB</span>`
                                     : isSaving
-                                    ? `<button type="button" class="gspn-action-btn is-primary is-saving" disabled><span class="gspn-btn-spinner" aria-hidden="true"></span><span>${escapeHtml(savingLabel)}</span></button>`
-                                    : `<button type="button" class="gspn-action-btn is-primary" data-action="add-to-db" data-job-id="${escapeHtml(job.id)}">Add to Database</button>`
+                                    ? `<button type="button" class="gspn-action-btn is-primary is-saving" data-saving-job-id="${escapeHtml(job.id)}" disabled><span class="gspn-btn-spinner" aria-hidden="true"></span><span class="gspn-saving-label">${escapeHtml(savingLabel)}</span></button>`
+                                    : `<button type="button" class="gspn-action-btn is-primary" data-action="add-to-db" data-job-id="${escapeHtml(job.id)}">${savedOffset > 0 ? `Resume DB Save (${savedOffset} done)` : "Add to Database"}</button>`
                                 ) : ""}
                                 ${hasOrderSummary ? `<span class="gspn-tag-orders ${res.collected > 0 ? "is-nonzero" : "is-zero"}">${res.collected} collected · ${res.skipped || 0} skipped</span>` : ""}
                                 ${hasPartsSummary ? `<span class="gspn-tag-parts ${res.part_count > 0 ? "is-nonzero" : "is-zero"}">${res.part_count} part(s)</span>` : ""}
                                 ${hasAltsSummary ? `<span class="gspn-tag-parts ${res.count > 0 ? "is-nonzero" : "is-zero"}">${res.count} alternative(s)</span>` : ""}
-                                ${showCancel ? `<button type="button" class="gspn-action-btn is-danger" style="margin-left: auto;" data-action="cancel-job" data-job-id="${escapeHtml(job.id)}">Cancel Task</button>` : ""}
-                                ${showDelete ? `<button type="button" class="gspn-action-btn is-danger" style="margin-left: auto;" data-action="delete-job" data-job-id="${escapeHtml(job.id)}">Delete</button>` : ""}
+                                ${showRetry ? `<button type="button" class="gspn-action-btn is-primary" data-action="retry-job" data-job-id="${escapeHtml(job.id)}">Retry</button>` : ""}
+                                ${showRetry ? `<select class="gspn-retry-select" data-action="auto-retry-select" data-job-id="${escapeHtml(job.id)}" title="Auto-retry interval until completed">
+                                    <option value="0" ${!autoRetryEnabled ? "selected" : ""}>Auto-Retry: Off</option>
+                                    <option value="1" ${autoRetryEnabled && autoRetryMin === 1 ? "selected" : ""}>Auto-Retry: 1m</option>
+                                    <option value="2" ${autoRetryEnabled && autoRetryMin === 2 ? "selected" : ""}>Auto-Retry: 2m</option>
+                                    <option value="3" ${autoRetryEnabled && autoRetryMin === 3 ? "selected" : ""}>Auto-Retry: 3m</option>
+                                    <option value="5" ${autoRetryEnabled && autoRetryMin === 5 ? "selected" : ""}>Auto-Retry: 5m</option>
+                                </select>` : ""}
+                                ${showPause ? `<button type="button" class="gspn-action-btn is-warn" style="margin-left: auto;" data-action="pause-job" data-job-id="${escapeHtml(job.id)}">Pause</button>` : ""}
+                                ${showResume ? `<button type="button" class="gspn-action-btn is-primary" style="margin-left: auto;" data-action="resume-job" data-job-id="${escapeHtml(job.id)}">Resume</button>` : ""}
+                                ${showCancel ? `<button type="button" class="gspn-action-btn is-danger" ${!showPause && !showResume ? 'style="margin-left: auto;"' : ""} data-action="cancel-job" data-job-id="${escapeHtml(job.id)}">Cancel</button>` : ""}
+                                ${showDelete ? `<button type="button" class="gspn-action-btn is-danger" ${!showCancel ? 'style="margin-left: auto;"' : ""} data-action="delete-job" data-job-id="${escapeHtml(job.id)}">Delete</button>` : ""}
                             </div>
                         ` : ""}
                         ${cps.length > 0 ? `
@@ -704,6 +1012,34 @@
             });
         });
 
+        jobsEl.querySelectorAll('[data-action="pause-job"]').forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
+                if (job) pauseJob(job, btn);
+            });
+        });
+
+        jobsEl.querySelectorAll('[data-action="resume-job"]').forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
+                if (job) resumeJob(job, btn);
+            });
+        });
+
+        jobsEl.querySelectorAll('[data-action="retry-job"]').forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
+                if (job) retryJob(job, btn);
+            });
+        });
+
+        jobsEl.querySelectorAll('[data-action="auto-retry-select"]').forEach((sel) => {
+            sel.addEventListener("change", () => {
+                const job = jobsCache.find((j) => String(j.id) === String(sel.dataset.jobId));
+                if (job) setJobAutoRetry(job, sel.value);
+            });
+        });
+
         jobsEl.querySelectorAll('[data-action="cancel-job"]').forEach((btn) => {
             btn.addEventListener("click", () => {
                 const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
@@ -735,6 +1071,7 @@
             updateAllIndicators();
             applyWorkerTaskVisibility();
             checkCompletedJobNotifications();
+            checkDueAutoRetriesClientFallback();
 
             const modal = document.getElementById("gspnWorkerModal");
             if (modal && modal.classList.contains("is-open")) {

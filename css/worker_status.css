@@ -472,6 +472,28 @@
     color: #fff;
 }
 
+.gspn-action-btn.is-warn {
+    background: rgba(217, 119, 6, 0.14);
+    border-color: rgba(217, 119, 6, 0.65);
+    color: #b45309;
+}
+
+.gspn-action-btn.is-warn:hover:not(:disabled) {
+    background: #d97706;
+    color: #fff;
+}
+
+.gspn-retry-select {
+    padding: 3px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--border-color, #475569);
+    background: var(--card-bg, #1f242c);
+    color: var(--text-color, #f1f5f9);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
 .gspn-action-btn:disabled {
     opacity: 0.55;
     cursor: not-allowed;
@@ -1089,4 +1111,182 @@
     border-radius: 50%;
     display: inline-block;
     animation: gspnWorkerSpin 0.7s linear infinite;
+}
+
+/* Request Parts button (next to green + calculator button) & Request Parts dock */
+.gspn-row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.gspn-part-req-btn {
+    width: 24px;
+    height: 24px;
+    border: 1px solid #0284c7;
+    background: rgba(2, 132, 199, 0.12);
+    color: #0284c7;
+    border-radius: 5px;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+}
+
+.gspn-part-req-btn:hover {
+    background: #0284c7;
+    color: #ffffff;
+}
+
+.gspn-req-box {
+    margin: 8px 0;
+    padding: 10px 12px;
+    border: 1px solid rgba(2, 132, 199, 0.55);
+    border-radius: 8px;
+    background: rgba(2, 132, 199, 0.06);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.gspn-req-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.gspn-req-wty {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 800;
+}
+
+.gspn-req-wty.is-iw {
+    background: rgba(22, 163, 74, 0.16);
+    color: #16a34a;
+}
+
+.gspn-req-wty.is-ow {
+    background: rgba(234, 88, 12, 0.16);
+    color: #ea580c;
+}
+
+.gspn-req-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.gspn-req-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    padding: 4px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color, #475569);
+    background: rgba(0, 0, 0, 0.12);
+}
+
+.gspn-req-row input[type="number"] {
+    width: 52px;
+    padding: 2px 4px;
+    border-radius: 4px;
+    border: 1px solid var(--border-color, #475569);
+    background: rgba(0, 0, 0, 0.18);
+    color: inherit;
+    text-align: center;
+}
+
+.gspn-req-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 11.5px;
+}
+
+.gspn-req-field label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 700;
+}
+
+.gspn-req-textarea {
+    width: 100%;
+    min-height: 44px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color, #475569);
+    background: var(--card-bg, rgba(0, 0, 0, 0.18));
+    color: inherit;
+    font-size: 12px;
+    resize: vertical;
+    box-sizing: border-box;
+}
+
+.gspn-req-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 8px;
+}
+
+.gspn-req-select {
+    width: 100%;
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color, #475569);
+    background: var(--card-bg, rgba(0, 0, 0, 0.18));
+    color: inherit;
+    font-size: 12px;
+    box-sizing: border-box;
+}
+
+.gspn-mr-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 4px 0 2px;
+}
+
+.gspn-mr-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    border: 1px solid rgba(2, 132, 199, 0.4);
+    background: rgba(2, 132, 199, 0.1);
+}
+
+.gspn-mr-badge.is-new {
+    border-color: rgba(22, 163, 74, 0.55);
+    background: rgba(22, 163, 74, 0.14);
+}
+
+.gspn-req-existing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px dashed var(--border-color, #475569);
+    background: rgba(0, 0, 0, 0.08);
+    font-size: 11.5px;
+}
+
+.gspn-req-existing-label {
+    font-weight: 700;
+    opacity: 0.85;
 }

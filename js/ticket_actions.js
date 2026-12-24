@@ -566,7 +566,17 @@ confirmCoordBtn.addEventListener('click', async () => {
         priority: Boolean(activeTechTicket.priority)
     };
 
-    const { error: logErr } = await supabaseClient.from('repair_log').insert(logPayload);
+    let logErr = null;
+    let coordReassignedList = [];
+    if (newStatus === 'Re-Assign' && typeof window.prepareAssignmentRepairLogs === 'function' && typeof window.writeAssignmentRepairLogs === 'function') {
+        const assignSnapshot = await window.prepareAssignmentRepairLogs([{ so: activeTechTicket.so }], `${dd}-${mm}-${yyyy}`);
+        const writeRes = await window.writeAssignmentRepairLogs([logPayload], assignSnapshot);
+        logErr = writeRes.error;
+        coordReassignedList = writeRes.reassignedList || [];
+    } else {
+        const insertRes = await supabaseClient.from('repair_log').insert(logPayload);
+        logErr = insertRes.error;
+    }
     
     if (logErr) {
         alert("Action failed (Log Error): " + logErr.message);
@@ -610,7 +620,10 @@ confirmCoordBtn.addEventListener('click', async () => {
         window.pushToCCQueue([activeTechTicket.so], 'qa_complete');
     }
 
-    alert(`Success: Order ${activeTechTicket.so} has been updated!`);
+    const coordReassignNote = typeof window.formatReassignmentAlert === 'function'
+        ? window.formatReassignmentAlert(coordReassignedList)
+        : '';
+    alert(`Success: Order ${activeTechTicket.so} has been updated!` + coordReassignNote);
     
     // Close modal and refresh the list (ticket vanishes because status is no longer back_office)
     detailsModal.style.display = 'none';

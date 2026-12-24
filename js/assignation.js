@@ -1339,6 +1339,7 @@ document.getElementById('assignNowInstantBtn').addEventListener('click', async (
     const targetTime = `${hh}:${min}`;
 
     // 1. Safely update the main 'orders' table directly
+    const assignSnapshot = await window.prepareAssignmentRepairLogs(recordsToProcess, targetDate);
     const updatePromises = recordsToProcess.map(record => {
         let orderUpdate = {
             assigned_tech: record.assigned_tech || '',
@@ -1390,7 +1391,8 @@ document.getElementById('assignNowInstantBtn').addEventListener('click', async (
     }));
 
     // 3. Execute Log Updates
-    const { error: logErr } = await supabaseClient.from('repair_log').insert(repairLogPayload);
+    const logWriteRes = await window.writeAssignmentRepairLogs(repairLogPayload, assignSnapshot);
+    const logErr = logWriteRes.error;
 
     if (logErr) {
         alert("Orders assigned, but failed to log history: " + logErr.message);
@@ -1402,7 +1404,10 @@ document.getElementById('assignNowInstantBtn').addEventListener('click', async (
             window.pushToCCQueue(dispatchedSOs, 'dispatch_live');
         }
 
-        alert("⚡ Success! Orders instantly dispatched to the technicians!");
+        const reassignNote = typeof window.formatReassignmentAlert === 'function'
+            ? window.formatReassignmentAlert(logWriteRes.reassignedList)
+            : '';
+        alert("⚡ Success! Orders instantly dispatched to the technicians!" + reassignNote);
         
         // Clear the screen ready for the next batch
         localStorage.removeItem('assign_backup_' + (currentUser ? currentUser.username : 'guest'));
@@ -1506,6 +1511,8 @@ document.getElementById('pushLiveBtn').addEventListener('click', async () => {
 
     // 5. Safely update the main 'orders' table using ONLY the allowed orders
     // NOTICE: We changed stagedOrders to allowedToPush here!
+    const pushSnapshot = await window.prepareAssignmentRepairLogs(allowedToPush, targetDate);
+
     const updatePromises = allowedToPush.map(record => {
         let orderUpdate = {
             assigned_tech: record.assigned_tech || '',
@@ -1557,7 +1564,8 @@ document.getElementById('pushLiveBtn').addEventListener('click', async () => {
     }));
 
     // 7. Execute Log Updates
-    const { error: logErr } = await supabaseClient.from('repair_log').insert(repairLogPayload);
+    const pushLogRes = await window.writeAssignmentRepairLogs(repairLogPayload, pushSnapshot);
+    const logErr = pushLogRes.error;
 
     if (logErr) {
         alert("Orders updated, but failed to sync repair log: " + logErr.message);
@@ -1577,6 +1585,9 @@ document.getElementById('pushLiveBtn').addEventListener('click', async () => {
 
     // 9. NEW: Custom Alert Message showing successes and skips
     let finalMessage = `🚀 Success! ${allowedToPush.length} order(s) successfully pushed to technicians.`;
+    if (typeof window.formatReassignmentAlert === 'function') {
+        finalMessage += window.formatReassignmentAlert(pushLogRes.reassignedList);
+    }
     
     // If any orders were skipped because they were back_office, add them to the message
     if (blockedBackOfficeSOs.length > 0) {
@@ -1687,3 +1698,113 @@ document.addEventListener('click', (e) => {
          activeInputTarget = null;
     }
 });
+
+
+// =========================================================================
+// --- SHARED SAME-DAY UNTOUCHED ASSIGNMENT REPAIR_LOG HELPER ---
+// =========================================================================
+// Before updating orders.status = 'Technician': snapshot current order status
+// and today's latest repair_log row (by assignation_id DESC) for each SO.
+window.prepareAssignmentRepairLogs = async function (records, targetDate) {
+    const sos = [...new Set((records || []).map(r => String(r.so || '').trim()).filter(Boolean))];
+    if (sos.length === 0) return { prevStatusMap: {}, latestLogBySo: {} };
+
+    const [ordersRows, logRes] = await Promise.all([
+        fetchAllRecords('orders', 'so', sos),
+        supabaseClient
+            .from('repair_log')
+            .select('assignation_id, so, status, assign_date, assigned_tech, reassignment_history')
+            .in('so', sos)
+            .eq('assign_date', targetDate)
+            .order('assignation_id', { ascending: false })
+    ]);
+
+    const prevStatusMap = {};
+    (ordersRows || []).forEach(o => {
+        prevStatusMap[String(o.so).trim()] = String(o.status || '').trim();
+    });
+
+    const latestLogBySo = {};
+    ((logRes && logRes.data) || []).forEach(l => {
+        const key = String(l.so || '').trim();
+        if (!latestLogBySo[key]) latestLogBySo[key] = l;
+    });
+
+    return { prevStatusMap, latestLogBySo };
+};
+
+// If the order's previous status was 'Technician' AND today's latest repair_log
+// row for that SO is still 'Technician' (i.e. previous engineer did NOT act):
+//   -> UPDATE that exact assignation_id row in-place (comment stays untouched/blank).
+// Otherwise:
+//   -> INSERT a new repair_log row normally.
+window.formatReassignmentAlert = function (reassignedList) {
+    if (!Array.isArray(reassignedList) || reassignedList.length === 0) return '';
+    const lines = reassignedList.map(r => `• SO ${r.so}: ${r.fromTech || '?'} → ${r.toTech || '?'}`);
+    return `\n\n↻ Reassigned (existing log updated):\n${lines.join('\n')}`;
+};
+
+window.writeAssignmentRepairLogs = async function (payloads, snapshot) {
+    const toInsert = [];
+    const toUpdate = [];
+    const reassignedList = [];
+    const { prevStatusMap = {}, latestLogBySo = {} } = snapshot || {};
+
+    (payloads || []).forEach(p => {
+        const soKey = String(p.so || '').trim();
+        const prevStatus = String(prevStatusMap[soKey] || '').trim().toLowerCase();
+        const latestLog = latestLogBySo[soKey];
+        const latestIsUntouchedTech = latestLog && String(latestLog.status || '').trim().toLowerCase() === 'technician';
+
+        if (prevStatus === 'technician' && latestIsUntouchedTech && latestLog.assignation_id) {
+            const fromTech = String(latestLog.assigned_tech || '').trim();
+            const toTech = String(p.assigned_tech || '').trim();
+            const prevHistory = Array.isArray(latestLog.reassignment_history)
+                ? latestLog.reassignment_history.slice()
+                : [];
+            if (fromTech && toTech && fromTech.toLowerCase() !== toTech.toLowerCase()) {
+                prevHistory.push({
+                    from: fromTech,
+                    to: toTech,
+                    by: String(p.assigned_by || '').trim(),
+                    date: String(p.assign_date || '').trim(),
+                    time: String(p.assign_time || '').trim()
+                });
+                reassignedList.push({ so: soKey, fromTech, toTech });
+            }
+            toUpdate.push({
+                assignation_id: latestLog.assignation_id,
+                data: {
+                    assigned_tech: p.assigned_tech,
+                    assigned_by: p.assigned_by,
+                    assign_time: p.assign_time,
+                    status: 'Technician',
+                    priority: p.priority,
+                    reassignment_history: prevHistory
+                }
+            });
+        } else {
+            toInsert.push(p);
+        }
+    });
+
+    if (toUpdate.length > 0) {
+        const results = await Promise.all(
+            toUpdate.map(u =>
+                supabaseClient
+                    .from('repair_log')
+                    .update(u.data)
+                    .eq('assignation_id', u.assignation_id)
+            )
+        );
+        const fail = results.find(r => r.error);
+        if (fail) return { error: fail.error, reassignedList: [] };
+    }
+
+    if (toInsert.length > 0) {
+        const { error } = await supabaseClient.from('repair_log').insert(toInsert);
+        if (error) return { error, reassignedList: [] };
+    }
+
+    return { error: null, updatedCount: toUpdate.length, insertedCount: toInsert.length, reassignedList };
+};

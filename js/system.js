@@ -1,6 +1,6 @@
 let activeInputTarget = null; // Tracks the currently selected table cell input
 let sortDirection = {}; // Tracks if column is sorting 'asc' or 'desc'
-const SYSTEM_PAGE_SIZE = 100;
+let SYSTEM_PAGE_SIZE = 50;
 let systemCurrentPage = 0;
 let lastSystemDisplayData = [];
 
@@ -394,15 +394,25 @@ function renderSystemTablePager(startIdx, endIdx, total, totalPages, page) {
         return;
     }
     pager.style.display = 'flex';
-    if (totalPages <= 1) {
-        pager.innerHTML = '<span style="font-size:13px; color: var(--text-muted, #94a3b8); margin: 0 auto;">Showing ' + (startIdx + 1) + '–' + endIdx + ' of ' + total + '</span>';
-        return;
-    }
+    const sizeSelectHtml =
+        '<select id="systemPageSizeSelect" title="Results per page" style="margin-left:6px; padding:3px 6px; font-size:12px; border:1px solid var(--border-color); border-radius:4px; background:var(--bg-color); color:var(--text-color); cursor:pointer;">' +
+        [20, 50, 100, 200, 300].map(n => '<option value="' + n + '"' + (SYSTEM_PAGE_SIZE === n ? ' selected' : '') + '>' + n + ' / page</option>').join('') +
+        '</select>';
     const btnBase = 'background:#1976d2; color:#ffffff; border:none; border-radius:5px; padding:6px 14px; font-size:13px; font-weight:bold;';
     pager.innerHTML =
         '<button type="button" id="btnSysPrevPage" ' + (page <= 0 ? 'disabled' : '') + ' style="' + btnBase + ' cursor:' + (page <= 0 ? 'not-allowed' : 'pointer') + '; opacity:' + (page <= 0 ? '0.45' : '1') + ';">&larr; Prev</button>' +
-        '<span style="font-size:13px; font-weight:500; color: var(--text-color, #1e293b); padding:0 4px;">Showing <strong>' + (startIdx + 1) + '–' + endIdx + '</strong> of <strong>' + total + '</strong> (Page ' + (page + 1) + ' / ' + totalPages + ')</span>' +
+        '<span style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:center; font-size:13px; font-weight:500; color: var(--text-color, #1e293b); padding:0 4px;">Showing <strong>' + (startIdx + 1) + '–' + endIdx + '</strong> of <strong>' + total + '</strong>' + sizeSelectHtml + ' (Page ' + (page + 1) + ' / ' + totalPages + ')</span>' +
         '<button type="button" id="btnSysNextPage" ' + (page >= totalPages - 1 ? 'disabled' : '') + ' style="' + btnBase + ' cursor:' + (page >= totalPages - 1 ? 'not-allowed' : 'pointer') + '; opacity:' + (page >= totalPages - 1 ? '0.45' : '1') + ';">Next &rarr;</button>';
+    document.getElementById('systemPageSizeSelect')?.addEventListener('change', (e) => {
+        const next = Number(e.target.value);
+        if ([20, 50, 100, 200, 300].includes(next)) {
+            SYSTEM_PAGE_SIZE = next;
+            systemCurrentPage = 0;
+            populateTableRows(lastSystemDisplayData);
+            const tc = document.querySelector('#systemPage .table-container');
+            if (tc) tc.scrollTop = 0;
+        }
+    });
     document.getElementById('btnSysPrevPage')?.addEventListener('click', () => {
         if (systemCurrentPage > 0) {
             systemCurrentPage--;

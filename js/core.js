@@ -262,7 +262,7 @@ window.IMPORT_COLUMNS = [
     "remark", "status_comment", "change_log", "return", 
     "part_1", "qty_1", "part_2", "qty_2", "part_3", "qty_3", "part_4", "qty_4", "part_5", "qty_5",
     "call_details", "img1", "calls", "location_link", "vid1", "arrived_at", "left_at", "history", 
-    "assigned_tech", "agree_coord", "complete_coord", "complete_tech"
+    "assigned_tech", "agree_coord", "complete_coord", "complete_tech", "model_version"
 ];
 
 window.activeColumns = [...ALL_COLUMNS];

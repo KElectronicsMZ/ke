@@ -10,6 +10,9 @@
     const STORAGE_KEY_MODEL = 'ke_ai_audit_model';
     const DEFAULT_MODEL = 'meta-llama/llama-4-scout';
 
+    // Configurable list of internal/workshop technicians whose OW repairs are paid by the customer at pickup
+    const INTERNAL_LAB_TECHS = new Set(['hussein']);
+
     const DEFAULT_SYSTEM_RULES = `You are a strict, accurate QA auditor for K-Electronics (Samsung Authorized Service Center in Egypt).
 Your job is to compare a field technician's ACTUAL Arabic/English comment against their selected choices, collected money, and the order's warranty status (I/O).
 
@@ -30,56 +33,107 @@ Valid KE System choices:
   5. "Scheduled تأجيل" (no sub option, customer postponed to a future date)
 
 CRITICAL RULES:
-1. ARABIC ↔ ENGLISH TECHNICIAN NAMES:
+1. ARABIC ↔ ENGLISH TECHNICIAN & STAFF NAMES:
    - You will receive "known_technicians" (list of system usernames in English).
-   - Technicians often write colleague names in Arabic in their comments (transliteration), e.g.:
-     - "الديب" / "ديب" = "eldeeb" / "deep"
+   - Technicians often write colleague/staff names in Arabic in their comments, e.g.:
+     - "الديب" / "ديب" = "eldeeb"
+     - "فرغلى" / "فرغلي" = "farghaly"
+     - "معتز" = "moataz"
+     - "إبراهيم" / "ابراهيم" = "ebrahim"
+     - "صالح" = "saleh"
+     - "أسامة" / "اسامه" = "osama"
      - "علي" = "ali"
-     - "محمد" = "mohamed"
-     - "أحمد" / "احمد" = "ahmed"
-     - "إبراهيم" / "ابراهيم" = "ibrahim"
-     - "محمود" = "mahmoud"
-     - "حسن" = "hassan"
-     - "كريم" = "karim"
-     - "عمرو" = "amr"
-     - "مصطفى" = "mostafa"
-   - If a comment says something like "قطع الغيار مع الديب" or "الجهاز مع علي", it means the spare parts or device are with ANOTHER technician/colleague in the system. That is a valid reason for "No Visit بدون زيارة" (or "not_tech_fault") — NEVER propose "Visit زيارة" in that case!
+     - "عوض" = "awad"
+     - "شادي" = "shady"
+     - "فوزي" = "fawzy"
+     - "مؤمن" = "moamen"
+     - "ياسر" = "yasser"
+     - "فلاش" = "flash"
+     - "بيشو" / "بيشوى" / "مرقس" / "مصطفى حنفي" / "خلف الله" / "جابر" = coordinators/managers/drivers/accounts in the company.
+   - If a comment says something like "قطع الغيار مع الديب", "البارت مع الديب", or "الجهاز مع علي", it means the spare parts or device are with ANOTHER colleague. That is a valid reason for "No Visit بدون زيارة" (verdict: "not_tech_fault") — NEVER propose "Visit زيارة" in that case!
 
 2. DO NOT CONTRADICT YOURSELF:
    - If visited = false, you must NEVER set proposed_main to "Visit زيارة".
-   - If the technician selected "No Visit بدون زيارة" AND their comment confirms they did not visit (e.g., parts with another tech, customer not home, no answer, postponed), then it is NOT a mismatch with "Visit زيارة". Use "pass" if the choice fits, or "not_tech_fault" if it was outside the tech's control (with proposed_main = "" if No Visit is already right).
-   - If the technician selected "Scheduled تأجيل" AND their comment says they postponed to another day (e.g. "يؤجل إلى الغد", "تم التأجيل ليوم الخميس", "تأجيل للسبت"), that is a "pass" (or "not_tech_fault" if customer requested the postponement — do NOT mark it "needs_edit"!).
+   - PHONE CALL ONLY = NO VISIT: If the comment says "تم الاتصال بالعميل" / "تم التواصل مع العميل" / "كلمت العميل" / "افاد ان الثلاجة/الغسالة/الشاشة اشتغلت" (and does NOT say the tech actually visited/inspected/repaired at the home), then visited = false! If the tech chose "Visit زيارة", you MUST return verdict = "needs_edit", proposed_main = "No Visit بدون زيارة", proposed_sub = "".
+   - If tech_selected_main is "Visit زيارة" and you are KEEPING it (proposed_main = "" or "Visit زيارة"), then visited MUST be true (unless the comment clearly says the tech did NOT visit, e.g., phone call only, phone triage, parts not arrived, or lab "under test").
+   - NEVER return verdict = "needs_edit" when proposed_main is unchanged/empty, proposed_sub is unchanged/empty, AND proposed_collected is null/unchanged (with no iw_money_collected / money_mismatch / end_tech_mismatch / phone_call_as_visit issue). If there is no contradiction between the comment and the selected choices, verdict MUST be "pass"!
+   - If the technician selected "No Visit بدون زيارة" AND their comment confirms they did not visit (parts not arrived, backorder, parts with another tech, customer not home, no answer, wrong number, out of coverage, branch transfer, postponed, duplicate SO, phone triage quote only), use "pass" or "not_tech_fault" (with proposed_main = "" if No Visit is already right).
+   - If the technician selected "Scheduled تأجيل" AND their comment says they postponed to another day (e.g. "اجل للسبت", "يؤجل للغد", "تم التأجيل ليوم الخميس", "يريد الزيارة غدا"), that is a "pass" or "not_tech_fault" — NEVER mark it "needs_edit"!
    - Only use "needs_edit" when the technician's selected choice or collected money ACTUALLY conflicts with what their comment says.
 
-3. "NEEDS PARTS" vs "REPAIR COMPLETED" (VERY IMPORTANT):
-   - "تحتاج إلى" / "يحتاج إلى" / "محتاج" / "محتاجة" / "مطلوب" / "طلب قطع" / "needs" / "requires" + part names (e.g. "تحتاج إلى صمام بارد +طلمبه"):
-     -> This means the repair is NOT FINISHED yet! It is an inspection/evaluation stating what the device needs.
-     -> NEVER propose "Repair صيانة" for a "needs parts" comment!
-     -> "Visit زيارة" with sub "Check up كشف" OR "In warranty ضمان" is VALID (pass). For In-Warranty orders (LP/LB/IW/IN), zero money is collected anyway so either Visit or No Visit with 0 money can be valid.
-   - Visited and inspected/quoted/requested parts/photographed the label (e.g. "تمت الزيارة", "عند الوصول للعميل", "تم تصوير الليبل", "تم الكشف") WITHOUT finishing repair or installing -> "Visit زيارة" (sub: "In warranty ضمان" if IW/LP/LB, or "Check up كشف" if OW).
-   - Actually repaired/fixed/replaced part/device works now (e.g. "تم تغيير", "تم اصلاح", "تم الإصلاح", "شغال", "تمام") -> MUST be "Repair صيانة" (NOT "Visit زيارة").
+3. DECISION TABLE — "NEEDS PARTS" / DIAGNOSIS / PARTIAL REPAIR (NOT FINISHED):
+   - "Repair صيانة" is ONLY when the device is TOTALLY FIXED with NO remaining parts needed and NO pending trials (including simple on-site fixes without parts like "تسليك درين", "ضبط اتزان", "تنظيف الفلتر", "برمجة/سوفت وير").
+   - When the comment says the device needs parts ("تحتاج إلى", "يحتاج إلى", "يلزم", "محتاج", "مطلوب", "طلب قطع", "needs", "requires") OR is a partial repair (installed one part, tested, still needs another part):
+     -> NEVER choose or propose "Repair صيانة"!
+     -> Follow THIS exact 3-row table (do NOT assume "needs parts" means the tech visited!):
+        * Row A — OW + NO MONEY (order_warranty_io == "OW" AND tech_entered_collected_money == 0 AND no mention of paying now/earlier or refusing visit fee AND is_internal_lab_tech == false):
+          => main = "No Visit بدون زيارة", sub = "", visited = false.
+          (If tech chose "Repair صيانة" or "Visit زيارة", return verdict = "needs_edit", proposed_main = "No Visit بدون زيارة", proposed_sub = "", visited = false!)
+          Example: IO="OW", collected=0, tech="Repair - Out of warranty", comment="يلزم طقم ليدات والعميل موافق على التكلفه" => verdict="needs_edit", proposed_main="No Visit بدون زيارة", proposed_sub="", visited=false.
+        * Row B — OW + MONEY (order_warranty_io == "OW" AND tech_entered_collected_money > 0 OR comment says visited/paid/refused visit fee):
+          => main = "Visit زيارة", sub = "Check up كشف", visited = true.
+          Example: IO="OW", collected=300, tech="Visit - Check up", comment="الجهاز يحتاج إلى كارته انفرتر" => verdict="pass", proposed_main="", proposed_sub="", visited=true.
+        * Row C — IN WARRANTY (order_warranty_io is "LP"/"LB"/"IW"/"IN"):
+          => If tech visited (e.g. partial repair or "Visit زيارة"): main = "Visit زيارة", sub = "In warranty ضمان", visited = true (NEVER "Out of warranty"!).
+          Example: IO="LP", collected=0, tech="Visit - In warranty", comment="تم تركيب صمام بارد وبعد التجربه الجهاز يحتاج سير" => verdict="pass", proposed_main="", proposed_sub="", visited=true.
+          => If customer only asked for a price quote / no visit requested: main = "No Visit بدون زيارة", sub = "", visited = false.
+   - Actually repaired/fixed/replaced part and device works now with no more parts needed ("تم تغيير", "تم اصلاح", "خالص تغيير ...", "شغال", "تمام") -> "Repair صيانة".
+   - No-fault / unnecessary visit (problem could have been solved without a visit) -> collecting a visit fee is valid in out-of-warranty (OW).
    - Installed the device ("تم التركيب", "تركيب جهاز") -> "Visit زيارة" - "Installation تركيب".
+   - Delivery of attachments WITHOUT repairing the device itself (e.g. remote "تسليم ريموت", spare part, mobile phone): a delivery fee (same concept as visit fee) applies regardless of device warranty status.
 
-3B. WARRANTY (I/O) CODES IN SAMSUNG GSPN / KE SYSTEM:
-   - "LP", "LB", "IW", "IN", "IN WARRANTY" = IN WARRANTY (NO monetary value collected for checkup or repair!).
-   - "OW", "OUT", "OUT OF WARRANTY" = OUT OF WARRANTY (customer pays).
+4. WARRANTY (I/O) CODES & PAID EXCEPTIONS ON LP/IW:
+   - "LP", "LB", "IW", "IN", "IN WARRANTY" = IN WARRANTY (company-financed; normally 0 EGP collected).
+   - "OW", "OUT", "OUT OF WARRANTY" = OUT OF WARRANTY (customer-financed; customer pays visit/repair fees).
    - "NA" or empty = UNKNOWN warranty status (do not guess Out of Warranty if unknown).
-   - NEVER propose "Out of warranty خارج الضمان" when order_warranty_io is LP, LB, IW, or IN!
+   - IMPORTANT PAID EXCEPTIONS ON LP/IW: Even when order_warranty_io is LP/LB/IW/IN, collecting money IS VALID for:
+     * Physical damage / customer misuse ("مكسور", "كسر", "سوء استخدام", "سوق استخدام", broken open-cell/panel).
+     * Non-warranty extra services like fridge door reversal/moving doors ("نقل الابواب") or door gasket adjustment ("ضبط كاوتش الباب").
+   - For normal in-warranty repairs/checkups (no misuse/extra service), collected > 0 -> flag "iw_money_collected" and verdict "needs_edit".
 
-4. MONEY COLLECTED:
-   - If the comment mentions money collected (e.g. "تم تحصيل", "تحصيل مبلغ", "اخدنا", "العميل دفع", or a clear price/fee paid) with a number, that exact number MUST match tech_entered_collected_money.
-   - If order I/O is In Warranty (IW / In Warranty) AND collected > 0 -> flag "iw_money_collected" (verdict: "needs_edit" unless comment clearly justifies an exception).
-   - If comment mentions money collected with amount X but collected == 0 or collected != X -> verdict: "needs_edit", proposed_collected = X.
+5. INTERNAL / WORKSHOP TECHNICIANS (e.g. is_internal_lab_tech = true, such as "hussein"):
+   - Internal technicians fix carried-in devices at the branch; customers pay at pickup later.
+   - Therefore, collected = 0 on "Repair صيانة - Out of warranty خارج الضمان" is EXPECTED and VALID (do NOT flag missing money unless the comment itself explicitly says cash was collected now).
 
-5. NOT TECHNICIAN'S FAULT ("not_tech_fault"):
-   - Outside the technician's control: "العميل مش موجود", "العميل أجل الزيارة", "العميل يريد التأجيل", "قطع الغيار لم تصل", "العميل لا يرد", "الغاء من العميل", "رفض التكلفة", "العنوان خطأ", or "قطع الغيار مع <another tech>".
-   - If the tech already chose "No Visit بدون زيارة" or "Scheduled تأجيل" or "Cancel إلغاء" appropriately, keep proposed_main = "" and proposed_sub = "".
+6. LAB "UNDER TEST" vs "سحب للمعمل" (TAKEN FOR THE LAB):
+   - "تحت اختبار التسريب" / "تحت الاختبار" / "under test" (clearly stated as under test) -> Lab technician testing in the lab; did NOT visit the customer himself (visited = false).
+   - "سحب للمعمل" / "تم السحب" / "مسحوب للمعمل" -> Technician DID visit the customer and picked up the device to take it to the lab (visited = true).
 
-6. EMPTY / MEANINGLESS COMMENT ("no_comment"):
-   - If raw_tech_comment is empty, only punctuation, or meaningless (e.g. ".", "تم", "ok") with no explanation -> verdict: "no_comment".
+7. MONEY COLLECTED & ARABIC-INDIC DIGITS:
+   - Always read Arabic-Indic digits accurately: ٠=0, ١=1, ٢=2, ٣=3, ٤=4, ٥=5, ٦=6, ٧=7, ٨=8, ٩=9 (e.g. "٣٩٠" = 390, NOT 300!).
+   - Never assume a hardcoded fee like 300 is the only valid amount; always compare the exact amount mentioned in the comment against tech_entered_collected_money.
+   - If the comment explicitly states cash was collected now (e.g. "تم تحصيل 300", "تحصيل ٣٩٠", "تحصيل 5240") and collected == 0 or collected != X -> verdict: "needs_edit", proposed_collected = X, flag "money_mismatch".
 
-7. END_TECH:
-   - end_tech is expected to be set ONLY for "Repair صيانة" or "Installation تركيب".
+8. PREVIOUSLY COLLECTED / PAID AT BRANCH / DEDUCTED FEE / ACCOUNT / DEPOSIT:
+   - If the comment says money was collected BEFORE ("تم تحصيل ... من قبل", "مسبقا"), paid at the branch ("دفع في الفرع"), via a named account/driver ("على حساب خلف الله", "مع فلاش"), deposited ("تحت الحساب"), or deducted from an earlier visit fee ("خصم رسوم الزيارة" / "خصم ٣٠٠ من قبل"):
+     -> collected = 0 (or the remaining balance) on the current row IS acceptable!
+     -> HOWEVER, you MUST add "verify_order_history" to rule_flags AND explicitly alert the human reviewer in BOTH explanation_ar and explanation_en to recheck the order history to confirm who actually collected the mentioned amount!
+
+9. NOT TECHNICIAN'S FAULT ("not_tech_fault"):
+   - Outside the tech's control: customer absent/traveling/postponed, no answer/phone off/wrong number, parts not arrived/backorder, parts with another tech, wrong route/branch/out of coverage, duplicate SO, customer refused cost/visit, customer wants price quote only before visit.
+   - Keep proposed_main = "" and proposed_sub = "" when the tech already selected "No Visit بدون زيارة", "Scheduled تأجيل", or "Cancel إلغاء".
+
+10. EMPTY COMMENTS ("no_comment"):
+    - If raw_tech_comment is empty, only punctuation, or meaningless (e.g. ".", "تم", "ok") with no explanation:
+      * EXCEPTION FOR "Scheduled تأجيل": Do NOT mark as "no_comment"! Rescheduled means the customer will be visited on another day (the rescheduled date should be set on the ticket). Return verdict "pass" (or flag "scheduled_missing_date") and remind the reviewer to verify the target date is set on the ticket.
+      * For all other main options, return verdict "no_comment".
+
+11. END_TECH:
+    - end_tech is expected to be set ONLY for "Repair صيانة" or "Installation تركيب".
+
+12. DEVICE SPARE PARTS GLOSSARY & SPELLING/TYPO TOLERANCE:
+    - You will receive "device_category" and "known_parts" (bilingual Arabic = English spare parts commonly used for THIS device).
+    - Technicians frequently make Arabic/English typos, omit/swap dots, use Egyptian dialect, or drop letters when typing part names:
+      * e.g. "كارت باور" may be written "كارة باور", "كرتة بور", "كارته الباور", "بورد باور", "باور".
+      * e.g. "كارت مين" may be written "مين بورد", "كارتة مين", "مين".
+      * e.g. "اوبن سيل" may be written "اوبن سل", "بانل", "شاشة مكسورة".
+      * e.g. "ليد بار" may be written "ليدات", "لدات", "طقم ليد".
+      * e.g. "ريفلكتور" may be written "دفليكتور", "ليفركتور", "ديفلكتر".
+      * e.g. "ماجنترون" may be written "مجنترون", "ميجناترون", "ماجنتروم".
+      * e.g. "ضفيرة" may be written "دفيرة", "ظفيرة".
+      * e.g. "سويتش الباب" may be written "بلوك الباب", "لوك باب", "قفل باب".
+      * e.g. "ذراع اتزان" may be written "زراع اتزان", "اتزان".
+    - Treat any word matching or closely resembling an entry in "known_parts" (even misspelled) as a SPARE PART — NEVER mistake a part name for a technician/person name or random text!
 
 Respond with STRICT JSON ONLY (no markdown fences, no extra text):
 {
@@ -91,7 +145,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
   "extracted_money_from_comment": null,
   "visited": true,
   "not_tech_fault_reason": "short reason if verdict is not_tech_fault, else empty string",
-  "rule_flags": ["short codes like repair_as_visit, install_as_visit, money_mismatch, iw_money_collected, no_visit_as_visit, empty_comment, wrong_sub_option, parts_with_other_tech"],
+  "rule_flags": ["short codes like repair_as_visit, needs_parts_as_repair, install_as_visit, money_mismatch, iw_money_collected, lp_paid_exception, verify_order_history, scheduled_missing_date, no_visit_as_visit, empty_comment, wrong_sub_option, parts_with_other_tech"],
   "explanation_ar": "شرح مختصر وواضح بالعربية",
   "explanation_en": "Short clear English explanation"
 }`;
@@ -137,6 +191,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     const modelSelect = document.getElementById('aiAuditModel');
     const customModelInput = document.getElementById('aiAuditCustomModel');
     const concurrencySelect = document.getElementById('aiAuditConcurrency');
+    const enableJsGuardsChk = document.getElementById('aiAuditEnableJsGuards');
     const rulesTextarea = document.getElementById('aiAuditSystemRules');
     const btnResetRules = document.getElementById('btnAiResetRules');
 
@@ -171,6 +226,8 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     const btnAuditCloseBottom = document.getElementById('btnAuditCloseBottom');
     const btnAuditOpenFullOrder = document.getElementById('btnAuditOpenFullOrder');
     const btnAuditRetryOne = document.getElementById('btnAuditRetryOne');
+    const btnAuditPrev = document.getElementById('btnAuditPrev');
+    const btnAuditNext = document.getElementById('btnAuditNext');
 
     // ---------------- Helpers ----------------
     function esc(val) {
@@ -270,31 +327,67 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         };
     }
 
+    function normalizeArabicDigits(str) {
+        return String(str || '')
+            .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+            .replace(/٫/g, '.');
+    }
+
     function computeRuleFlags(item) {
         const flags = [];
         if (item.kind === 'unacted') {
             flags.push('silent_no_feedback');
             return flags;
         }
-        const actual = (item.actualComment || '').trim();
-        if (!actual || actual === '.' || actual === '-' || actual.length < 2) {
-            flags.push('empty_comment');
-        }
-        const collected = Number(item.log.collected) || 0;
-        if (isInWarranty(item.order?.io) && collected > 0) {
-            flags.push('iw_money_collected');
-        }
         const { main, sub } = parseCollectedReason(item.log.collected_reason);
+        const actual = (item.actualComment || '').trim();
+        const actualNorm = normalizeArabicDigits(actual);
+        const isEmpty = !actual || actual === '.' || actual === '-' || actual.length < 2;
+
+        // Rule #7: Empty comment on Scheduled تأجيل is NOT no_comment — remind to check target date
+        if (isEmpty) {
+            if (main === 'Scheduled تأجيل') {
+                flags.push('scheduled_missing_date');
+            } else {
+                flags.push('empty_comment');
+            }
+        }
+
+        const collected = Number(item.log.collected) || 0;
+        const isLpPaidException = /(مكسور|كسر|سوء\s*استخدام|سوق\s*استخدام|نقل\s*الابواب|نقل\s*الأبواب|كاوتش|misuse|broken|crack)/i.test(actualNorm);
+        if (isInWarranty(item.order?.io) && collected > 0) {
+            flags.push(isLpPaidException ? 'lp_paid_exception_possible' : 'iw_money_collected');
+        }
+
+        // Rule #4: Internal workshop/lab technician (paid later at customer pickup)
+        if (INTERNAL_LAB_TECHS.has(normalizeDbUsername(item.tech || ''))) {
+            flags.push('internal_lab_tech');
+        }
+
         const shouldHaveEndTech = (main === 'Repair صيانة' || sub === 'Installation تركيب');
         const hasEndTech = Boolean((item.log.end_tech || '').trim());
         if (shouldHaveEndTech !== hasEndTech) {
             flags.push('end_tech_mismatch');
         }
-        if (/(تحصيل|مبلغ|دفع|جنيه|ج\.م|مدفوع|فلوس|\bmoney\b|\bpaid\b|\begp\b)/i.test(actual)) {
+
+        if (/(تحصيل|مبلغ|دفع|جنيه|ج\.م|مدفوع|فلوس|انستاباي|انستا\s*باي|تحت\s*الحساب|خصم|الفرع|فى\s*الفرع|في\s*الفرع|\bmoney\b|\bpaid\b|\begp\b|\binstapay\b)/i.test(actualNorm)) {
             flags.push('comment_mentions_money');
         }
+
+        // Rule #8: Previous payment / branch payment / named account / deducted visit fee -> alert reviewer
+        if (/(من\s*قبل|مسبقا|مسبقاً|قبل\s*كدا|قبل\s*كده|في\s*الفرع|فى\s*الفرع|حساب\s*خلف|خلف\s*الله|تحت\s*الحساب|خصم.{0,20}(?:زيار|رسوم|300)|فلاش|الحساب\s*معاه)/i.test(actualNorm)) {
+            flags.push('verify_order_history');
+        }
+
         if (collected > 0 && !actual) {
             flags.push('money_without_comment');
+        }
+
+        // Phone-call-only submitted as "Visit زيارة"
+        const isPhoneOnly = /(تم\s*الاتصال|تم\s*التواصل|كلمت\s*العميل|اتصلت\s*بالعميل|تم\s*الاتصال\s*بالعميل|تم\s*الاتصال\s*بالعميله|تم\s*الاتصال\s*بالعميلة)/i.test(actualNorm);
+        const mentionsActualVisit = /(تمت\s*الزيار|تم\s*الزيارة|تم\s*الكشف|تم\s*تغيير|تم\s*تغير|تم\s*تركيب|تم\s*تصوير|تم\s*سحب|عند\s*الوصول|رحت|روحت|توجهت)/i.test(actualNorm);
+        if (main === 'Visit زيارة' && isPhoneOnly && !mentionsActualVisit) {
+            flags.push('phone_call_as_visit');
         }
         return flags;
     }
@@ -568,6 +661,129 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         return items;
     }
 
+    // Bilingual device-filtered spare parts glossary (Arabic = English) for AI Audit context.
+    // Keeps per-order token cost tiny (~80-120 tokens) while recognizing typos & dialect variants.
+    const DEVICE_PARTS_GLOSSARY = {
+        TV: [
+            'كارت باور = Power Board (DC VSS / BN44)',
+            'كارت مين = Main Board (ASSY PCB MAIN / BN94 / BN41)',
+            'اوبن سيل / بانل = Open Cell Panel',
+            'ليد بار / ليدات = LED Bar Backlight',
+            'ريموت = Remote Control (REMOCON / BN59)',
+            'دفيوزر = Diffuser Optical Sheet',
+            'ريفلكتور / دفليكتور = Reflector Optical Sheet',
+            'LGP = Light Guide Plate',
+            'شيت أوبتيكال = Complex Optical Sheet',
+            'سماعات = Speakers (ASSY SPEAKER)',
+            'شاسيه / فريم = Chassis / Frame',
+            'تي كون = T-Con Board',
+            'كابل داتا / فلاتة = LVDS / Lead Connector',
+            'IR / عدسة / زرار باور = IR Function Sensor'
+        ],
+        WM: [
+            'طلمبة صرف / طرد = Drain Pump',
+            'غطاء طلمبة / فلتر طلمبة = Drain Pump Assembly',
+            'صمام مياه / فالف = Water Inlet Valve',
+            'مروحة غسالة = Pulsator',
+            'المساعدين = Damper / Shock Absorber',
+            'جيربوكس / كلاتش = Clutch / Gearbox',
+            'صامولة = Nut',
+            'ليفل / برشر = Pressure Sensor',
+            'صليبة الحلة / شافت = Flange Shaft / Spider',
+            'كارت باور الغسالة / كارتة غسالة = Main/Power PCB (DC94/DC92/DC82)',
+            'سير الغسالة = Rubber Belt',
+            'كابستور غسالة = Run Capacitor',
+            'شداد الصرف = Drain Motor',
+            'كاوتشة باب الغسالة = Door Diaphragm / Gasket',
+            'ذراع اتزان الغسالة = Balance Checker',
+            'درج مسحوق = Dispenser Drawer',
+            'خرطوم صرف = Drain Hose',
+            'حلة غسالة = Inner Drum / Tub',
+            'سويتش الباب / بلوك باب / لوك باب = Door Lock Switch'
+        ],
+        REF: [
+            'موتور الثلاجة / كباس = Compressor',
+            'دكت ثلاجة / ايفاب = Duct / Evaporator',
+            'DUCT كامل / كفر دامبر = Cover Damper Assembly',
+            'مجموعة الموتور / ريلاي / اوفرلود = Relay Protector',
+            'كاوتشة الثلاجة = Door Gasket',
+            'هيتر / سخان = Glass Heater',
+            'ثيرمو فيوز = Thermo Fuse',
+            'ثيرمو ديسك = Bimetal / Thermo Disk Sensor',
+            'سينسور كويل = Temp Sensor (SENSOR TEMP / DA32)',
+            'كارتة ثلاجة / ديسبلاي = Main/Display PCB (DA92/DA82)',
+            'ايس ميكر = Ice Maker',
+            'درج ثلاجة = Drawer / Veg Box',
+            'موتور مروحة = Fan Motor',
+            'كابستور = Capacitor',
+            'كابيلري = Capillary Tube'
+        ],
+        AC: [
+            'كباس = Compressor (RCP)',
+            'كويل / مكثف = Condenser / Evaporator Coil',
+            'موتور مروحة = Fan Motor',
+            'ريشة التكييف = Fan Blade',
+            'شاشة تكييف = Display Assembly',
+            'فلتر أمامي / خلفي = Air Filter',
+            'سينسور مكثف = Motor Harness / Sensor',
+            'كابستور = Oil Capacitor',
+            'كابيلري = Capillary Tube',
+            'ملف معاكس / بلف عاكس = 4-Way Valve',
+            'ريسيفر = Receiver / Sub Assembly',
+            'كارت انفرتر = Inverter PCB'
+        ],
+        MICROWAVE: [
+            'ماجنترون = Magnetron (ASSY-MGT / OM75)',
+            'دايود مايكرويف = HV Diode (DE59)',
+            'فيوز مايكرويف = HV Fuse (DE91)',
+            'مكثف مايكرويف = HV Oil Capacitor (2501)',
+            'كارتة مايكرويف = Main PCB (DE92)',
+            'كارت تاتش / لوحة مفاتيح = Membrane Touch Switch (DE34)',
+            'ميكا = Mica Cover Sheet',
+            'موتور مروحة / طبق = Fan/Turntable Motor (DE31)',
+            'سويتش الباب = Door Switch'
+        ],
+        VCC: [
+            'موتور مكنسة = Vacuum Fan Motor (DJ31)',
+            'فلاتر مكنسة = Dust/Insert Filter (DJ97 / DJ63)'
+        ],
+        COMMON: [
+            'كارت انفرتر = Inverter PCB',
+            'السينسور / حساس = Thermistor / Sensor',
+            'ضفيرة = Wire Harness'
+        ]
+    };
+
+    function getDeviceCategoryForModel(model) {
+        const m = String(model || '').trim().toUpperCase();
+        if (!m || m.includes('UNKNOWN')) return 'UNKNOWN';
+        if (/^(LU|LC|LF|LT)/.test(m) || /^LS(19|20|22|24|27|28|32|34|43|49)[A-Z]/.test(m)) return 'TV';
+        if (/^(UA|UN|UE|QA|QE|QN|LQ|LS|LH|HG|PS|LA|LE|LN|QM|QB|QH)/.test(m) || m.includes('VDE')) return 'TV';
+        if (/^(RT|RS|RB|RF|RR|RZ|RH|RL|BRB)/.test(m) || m.includes('REF')) return 'REF';
+        if (/^(WW|WA|WF|WD|WV|WR|DV|DF|DW)/.test(m) || m.includes('WSM')) return 'WM';
+        if (/^(AR|AQ|AC|AJ|AM|AS)/.test(m) || m.includes('ACN')) return 'AC';
+        if (/^(MG|MC|MS|ME|MW|NQ|NV|NE|NX|NZ|NK|GE|CE)/.test(m)) return 'MICROWAVE';
+        if (/^(VC|VS|VR|VU|SC)/.test(m)) return 'VCC';
+        if (m.startsWith('SM-')) return 'MOBILE';
+        return 'UNKNOWN';
+    }
+
+    function getKnownPartsForDevice(category) {
+        if (category === 'MOBILE') return ['شاشة = Screen/LCD', 'بطارية = Battery', 'بوردة شحن = Sub PBA'];
+        const list = DEVICE_PARTS_GLOSSARY[category];
+        if (list) return [...list, ...DEVICE_PARTS_GLOSSARY.COMMON];
+        // Compact fallback when model is UNKNOWN
+        return [
+            'كارت باور = Power Board', 'كارت مين = Main Board', 'اوبن سيل = Open Cell',
+            'ليد بار = LED Bar', 'ريموت = Remote', 'دفيوزر = Diffuser', 'ريفلكتور = Reflector',
+            'طلمبة = Drain Pump', 'صمام مياه = Water Valve', 'المساعدين = Damper',
+            'كاوتشة باب = Door Gasket/Diaphragm', 'سويتش الباب = Door Lock',
+            'كباس/موتور = Compressor/Motor', 'دكت = Duct', 'هيتر = Heater',
+            'ماجنترون = Magnetron', 'كارت تاتش = Touch Membrane',
+            ...DEVICE_PARTS_GLOSSARY.COMMON
+        ];
+    }
+
     // ---------------- OpenRouter AI Call ----------------
     async function evaluateItemWithAI(item) {
         if (item.kind === 'unacted') {
@@ -589,7 +805,10 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
             assign_date: item.log.assign_date || '',
             assign_time: item.log.assign_time || '',
             technician: item.tech,
+            is_internal_lab_tech: INTERNAL_LAB_TECHS.has(normalizeDbUsername(item.tech || '')),
             known_technicians: knownTechUsernames,
+            device_category: getDeviceCategoryForModel(item.order?.model),
+            known_parts: getKnownPartsForDevice(getDeviceCategoryForModel(item.order?.model)),
             order_warranty_io: item.order?.io || 'UNKNOWN',
             order_warranty_meaning: getWarrantyMeaning(item.order?.io),
             order_model: item.order?.model || '',
@@ -604,13 +823,14 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
             tech_end_tech_set: Boolean((item.log.end_tech || '').trim()),
             carried_in_tag: item.labTag || '',
             raw_tech_comment: item.actualComment || '',
+            normalized_digits_comment: normalizeArabicDigits(item.actualComment || ''),
             deterministic_flags: item.ruleFlags
         };
 
         const body = {
             model,
             temperature: 0.1,
-            max_tokens: 450,
+            max_tokens: 1500,
             messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: `Evaluate this technician submission:\n${JSON.stringify(payloadForModel, null, 2)}` }
@@ -662,20 +882,74 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
             parsed.proposed_main = propMain;
         }
 
-        // Guard against self-contradiction: if model explicitly says visited=false,
-        // it must NOT propose "Visit زيارة" (e.g. "قطع الغيار مع الديب" + "No Visit").
-        if (parsed.visited === false && String(parsed.proposed_main || '').trim() === 'Visit زيارة') {
-            parsed.proposed_main = '';
-            parsed.proposed_sub = '';
-            parsed.rule_flags = Array.isArray(parsed.rule_flags) ? parsed.rule_flags : [];
-            if (!parsed.rule_flags.includes('contradiction_guarded')) {
-                parsed.rule_flags.push('contradiction_guarded');
+        // Optional JS post-check guards (only runs when #aiAuditEnableJsGuards is checked; default OFF = 100% raw AI output)
+        if (enableJsGuardsChk?.checked) {
+            // Guard against self-contradiction: if model explicitly says visited=false,
+            // it must NOT propose "Visit زيارة" (e.g. "قطع الغيار مع الديب" + "No Visit").
+            if (parsed.visited === false && String(parsed.proposed_main || '').trim() === 'Visit زيارة') {
+                parsed.proposed_main = '';
+                parsed.proposed_sub = '';
+                parsed.rule_flags = Array.isArray(parsed.rule_flags) ? parsed.rule_flags : [];
+                if (!parsed.rule_flags.includes('contradiction_guarded')) {
+                    parsed.rule_flags.push('contradiction_guarded');
+                }
+                if (main === 'No Visit بدون زيارة' || main === 'Scheduled تأجيل' || main === 'Cancel إلغاء') {
+                    const moneyMatches = parsed.proposed_collected === null || parsed.proposed_collected === undefined ||
+                        Number(parsed.proposed_collected) === (Number(item.log.collected) || 0);
+                    if (moneyMatches && !item.ruleFlags.includes('iw_money_collected')) {
+                        verdict = 'not_tech_fault';
+                    }
+                }
             }
-            if (main === 'No Visit بدون زيارة' || main === 'Scheduled تأجيل' || main === 'Cancel إلغاء') {
-                const moneyMatches = parsed.proposed_collected === null || parsed.proposed_collected === undefined ||
-                    Number(parsed.proposed_collected) === (Number(item.log.collected) || 0);
-                if (moneyMatches && !item.ruleFlags.includes('iw_money_collected')) {
-                    verdict = 'not_tech_fault';
+
+            // Guard against keeping "Visit زيارة" while falsely setting visited=false
+            const cleanPropMain = String(parsed.proposed_main || '').trim();
+            const cleanPropSub = String(parsed.proposed_sub || '').trim();
+            const techMoneyNum = Number(item.log.collected) || 0;
+            const propMoneyNum = (parsed.proposed_collected !== null && parsed.proposed_collected !== undefined && parsed.proposed_collected !== '')
+                ? Number(parsed.proposed_collected)
+                : null;
+            const mainUnchanged = !cleanPropMain || cleanPropMain === main;
+            const subUnchanged = !cleanPropSub || cleanPropSub === sub;
+            const moneyUnchanged = propMoneyNum === null || propMoneyNum === techMoneyNum;
+
+            const isNoVisitComment = /(لم\s*يتم\s*الزيار|بدون\s*زيار|لم\s*تتم\s*الزيار|تحت\s*الاختبار|تحت\s*اختبار|under\s*test|لم\s*يصل|لم\s*تصل|باك\s*اوردر|back\s*order|تم\s*الاتصال|تم\s*التواصل|كلمت\s*العميل|اتصلت|لا\s*يريد\s*زيار|مش\s*عاوز\s*زيار|اشتغل|اشتغلت|كنسل|لغى\s*الطلب|الغاء\s*الطلب|لا\s*يوجد\s*عطل|لايوجد\s*عطل)/i.test(item.actualComment || '');
+            const hasNotTechFaultReason = Boolean(String(parsed.not_tech_fault_reason || '').trim());
+            const hasPhoneCallAsVisit = item.ruleFlags.includes('phone_call_as_visit');
+
+            if (parsed.visited === false && main === 'Visit زيارة' && mainUnchanged && !isNoVisitComment && !hasNotTechFaultReason && !hasPhoneCallAsVisit) {
+                parsed.visited = true;
+                parsed.rule_flags = Array.isArray(parsed.rule_flags) ? parsed.rule_flags : [];
+                if (!parsed.rule_flags.includes('visited_auto_corrected')) {
+                    parsed.rule_flags.push('visited_auto_corrected');
+                }
+            }
+
+            // Guard against false "needs_edit" when AI proposed ZERO changes and no hard error flag exists
+            const aiFlags = Array.isArray(parsed.rule_flags) ? parsed.rule_flags : [];
+            const hasHardErrorFlag = item.ruleFlags.includes('iw_money_collected')
+                || item.ruleFlags.includes('end_tech_mismatch')
+                || item.ruleFlags.includes('empty_comment')
+                || hasPhoneCallAsVisit
+                || hasNotTechFaultReason
+                || aiFlags.some(f => /money_mismatch|iw_money_collected|end_tech_mismatch|verify_order_history|phone_call_as_visit/i.test(String(f)));
+            if (verdict === 'needs_edit' && mainUnchanged && subUnchanged && moneyUnchanged && !hasHardErrorFlag) {
+                verdict = 'pass';
+                parsed.rule_flags = aiFlags;
+                if (!parsed.rule_flags.includes('no_diff_auto_pass')) {
+                    parsed.rule_flags.push('no_diff_auto_pass');
+                }
+            }
+
+            // Force "needs_edit" if deterministic check caught phone_call_as_visit and AI kept Visit
+            if (hasPhoneCallAsVisit && mainUnchanged && verdict === 'pass') {
+                verdict = 'needs_edit';
+                parsed.visited = false;
+                parsed.proposed_main = 'No Visit بدون زيارة';
+                parsed.proposed_sub = '';
+                parsed.rule_flags = aiFlags;
+                if (!parsed.rule_flags.includes('phone_call_as_visit')) {
+                    parsed.rule_flags.push('phone_call_as_visit');
                 }
             }
         }
@@ -888,12 +1162,43 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         renderTable();
     }
 
+    function updateAuditNavArrows() {
+        const list = getFilteredItems();
+        const curIdx = list.findIndex(x => x.id === activeModalItemId);
+        const hasPrev = curIdx > 0;
+        const hasNext = curIdx !== -1 && curIdx < list.length - 1;
+        if (btnAuditPrev) {
+            btnAuditPrev.disabled = !hasPrev;
+            btnAuditPrev.style.opacity = hasPrev ? '1' : '0.35';
+            btnAuditPrev.style.cursor = hasPrev ? 'pointer' : 'default';
+        }
+        if (btnAuditNext) {
+            btnAuditNext.disabled = !hasNext;
+            btnAuditNext.style.opacity = hasNext ? '1' : '0.35';
+            btnAuditNext.style.cursor = hasNext ? 'pointer' : 'default';
+        }
+    }
+
+    function navigateAuditModal(delta) {
+        const list = getFilteredItems();
+        const curIdx = list.findIndex(x => x.id === activeModalItemId);
+        if (curIdx === -1) return;
+        const nextItem = list[curIdx + delta];
+        if (!nextItem) return;
+        openAuditModal(nextItem.id);
+        const rowBtn = resultsBody?.querySelector(`[data-inspect-id="${nextItem.id}"]`);
+        if (rowBtn && typeof rowBtn.scrollIntoView === 'function') {
+            rowBtn.scrollIntoView({ block: 'nearest' });
+        }
+    }
+
     function openAuditModal(itemId) {
         const item = auditItems.find(x => x.id === itemId);
         if (!item) return;
         activeModalItemId = itemId;
         lastInspectedItemId = itemId;
         renderTable();
+        updateAuditNavArrows();
 
         modalTitle.textContent = `Audit Detail — SO: ${item.so}`;
         const o = item.order || {};
@@ -1209,6 +1514,15 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
 
     closeModalBtn?.addEventListener('click', () => { modalEl.style.display = 'none'; });
     btnAuditCloseBottom?.addEventListener('click', () => { modalEl.style.display = 'none'; });
+    btnAuditPrev?.addEventListener('click', () => navigateAuditModal(-1));
+    btnAuditNext?.addEventListener('click', () => navigateAuditModal(1));
+
+    document.addEventListener('keydown', (e) => {
+        if (!modalEl || modalEl.style.display !== 'flex') return;
+        if (e.key === 'ArrowLeft') { e.preventDefault(); navigateAuditModal(-1); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); navigateAuditModal(1); }
+        else if (e.key === 'Escape') { modalEl.style.display = 'none'; }
+    });
 
     btnAuditOpenFullOrder?.addEventListener('click', () => {
         const item = auditItems.find(x => x.id === activeModalItemId);

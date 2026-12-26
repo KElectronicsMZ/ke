@@ -1,11 +1,15 @@
 // Technician Arabic/English part keyword dictionary -> GSPN #partDesc search terms.
-// Pure, DOM-free ES module so it can be shared between the extension and future KE System UI.
+// Pure, DOM-free ES module so it can be shared between the extension and KE System UI.
 //
 // Each entry maps a spoken technician term (`techTerm`) to:
 //   - searchTerms: substrings/tokens to look for in GSPN Parts Description (#partDesc)
+//   - requireAllSearchTerms: when true, ALL searchTerms must appear in description
+//   - excludeTerms: optional substrings in description that disqualify the row (e.g. HOLDER-LGP, LEAFLET)
 //   - preferTerms: optional stronger disambiguators when multiple rows share a searchTerm
-//   - preferLocations: optional GSPN Location column hints (e.g., "POWER" for power board)
+//   - preferLocations: optional GSPN Location column hints (e.g., "MAIN", "POWER")
+//   - preferPartPrefixes: optional Samsung Part No prefixes (e.g., "BN94-", "BN44-", "BN59-")
 //   - requirePrice: true when the real serviceable part always carries a unit price
+//   - requireStatusSA: true when Status === "SA" should be strongly preferred
 //   - wordBoundary: optional tokens that must match as standalone tokens (avoids DC matching VDC)
 //   - devices: optional device categories from decodeSamsungModel() (empty = any device)
 
@@ -15,9 +19,12 @@ export const PART_KEYWORD_MAP = [
     techTerm: "كارت باور",
     searchTerms: ["DC", "VSS"],
     preferTerms: ["VSS-PD", "VSS", "PD BOARD", "SMPS", "POWER BOARD", "AC/DC"],
+    excludeTerms: ["POWER CORD", "LEAD CONNECTOR", "BRACKET", "HOLDER"],
     preferLocations: ["POWER"],
+    preferPartPrefixes: ["BN44-"],
     wordBoundary: ["DC", "VSS"],
     requirePrice: true,
+    requireStatusSA: true,
     devices: ["TV", "MONITOR"],
   },
   {
@@ -25,9 +32,12 @@ export const PART_KEYWORD_MAP = [
     searchTerms: ["PCB", "MAIN"],
     requireAllSearchTerms: true,
     preferTerms: ["ASSY PCB MAIN", "MAIN PCB", "PCB MAIN", "PCB-MAIN"],
+    excludeTerms: ["MICOM", "BRACKET", "HOLDER", "SOURCE"],
     preferLocations: ["MAIN"],
+    preferPartPrefixes: ["BN94-"],
     wordBoundary: ["PCB", "MAIN"],
     requirePrice: true,
+    requireStatusSA: true,
     devices: ["TV", "MONITOR"],
   },
   {
@@ -49,6 +59,84 @@ export const PART_KEYWORD_MAP = [
     searchTerms: ["LED BAR"],
     preferTerms: ["ASSY LED BAR", "LED BAR"],
     requirePrice: true,
+    devices: ["TV", "MONITOR"],
+  },
+  {
+    techTerm: "ريموت",
+    searchTerms: ["REMOCON"],
+    preferTerms: ["REMOCON-SMART", "REMOCON"],
+    excludeTerms: ["LEAFLET", "MANUAL"],
+    preferPartPrefixes: ["BN59-"],
+    requirePrice: true,
+    devices: ["TV", "MONITOR"],
+  },
+  {
+    techTerm: "دفيوزر",
+    searchTerms: ["OPTICAL SHEET-DIFFUSER", "DIFFUSER"],
+    preferTerms: ["OPTICAL SHEET-DIFFUSER"],
+    preferPartPrefixes: ["BN61-"],
+    requirePrice: true,
+    devices: ["TV", "MONITOR"],
+  },
+  {
+    techTerm: "ريفلكتور",
+    searchTerms: ["OPTICAL SHEET-REFLECTOR", "REFLECTOR"],
+    preferTerms: ["OPTICAL SHEET-REFLECTOR"],
+    preferPartPrefixes: ["BN61-"],
+    requirePrice: true,
+    devices: ["TV", "MONITOR"],
+  },
+  {
+    techTerm: "LGP",
+    searchTerms: ["LGP"],
+    preferTerms: ["LGP;"],
+    excludeTerms: ["HOLDER-LGP", "HOLDER"],
+    preferPartPrefixes: ["BN61-"],
+    wordBoundary: ["LGP"],
+    requirePrice: true,
+    devices: ["TV", "MONITOR"],
+  },
+  {
+    techTerm: "شيت أوبتيكال",
+    searchTerms: ["OPTICAL SHEET-COMPLEX", "OPTICAL SHEET"],
+    preferTerms: ["OPTICAL SHEET-COMPLEX"],
+    excludeTerms: ["DIFFUSER", "REFLECTOR", "CONNECTOR"],
+    preferPartPrefixes: ["BN61-"],
+    requirePrice: true,
+    devices: ["TV", "MONITOR"],
+  },
+  {
+    techTerm: "سماعات",
+    searchTerms: ["ASSY SPEAKER", "SPEAKER"],
+    preferTerms: ["ASSY SPEAKER"],
+    preferLocations: ["P-SPEAKER"],
+    preferPartPrefixes: ["BN96-"],
+    requirePrice: true,
+    devices: ["TV", "MONITOR"],
+  },
+  {
+    techTerm: "شاسيه",
+    searchTerms: ["ASSY CHASSIS"],
+    preferTerms: ["ASSY CHASSIS REAR", "ASSY CHASSIS FRONT", "ASSY CHASSIS"],
+    excludeTerms: ["LABEL", "SCREW"],
+    preferPartPrefixes: ["BN96-", "BN91-"],
+    requirePrice: true,
+    requireStatusSA: true,
+    devices: ["TV", "MONITOR"],
+  },
+  {
+    techTerm: "تي كون",
+    searchTerms: ["T-CON", "TCON"],
+    preferTerms: ["T-CON"],
+    requirePrice: true,
+    devices: ["TV", "MONITOR"],
+  },
+  {
+    techTerm: "كابل داتا",
+    searchTerms: ["LEAD CONNECTOR"],
+    excludeTerms: ["POWER"],
+    preferPartPrefixes: ["BN39-"],
+    requirePrice: false,
     devices: ["TV", "MONITOR"],
   },
 
@@ -118,8 +206,10 @@ export const PART_KEYWORD_MAP = [
   },
   {
     techTerm: "كارت باور الغسالة",
-    searchTerms: ["PCS EEPROM"],
+    searchTerms: ["PCS EEPROM", "ASSY PCB MAIN"],
     preferTerms: ["PCS EEPROM", "EEPROM", "ASSY PCB MAIN"],
+    preferPartPrefixes: ["DC94-", "DC92-", "DC82-"],
+    excludeTerms: ["BRACKET", "HOLDER"],
     requirePrice: true,
     devices: ["WM"],
   },
@@ -158,6 +248,30 @@ export const PART_KEYWORD_MAP = [
     requirePrice: false,
     devices: ["WM"],
   },
+  {
+    techTerm: "درج مسحوق",
+    searchTerms: ["ASSY DRAWER", "HOUSING DRAWER"],
+    preferTerms: ["ASSY DRAWER", "HOUSING DRAWER"],
+    preferPartPrefixes: ["DC97-"],
+    requirePrice: false,
+    devices: ["WM"],
+  },
+  {
+    techTerm: "خرطوم صرف",
+    searchTerms: ["HOSE DRAIN", "HOSE-DRAIN"],
+    preferTerms: ["HOSE DRAIN"],
+    preferPartPrefixes: ["DC62-"],
+    requirePrice: false,
+    devices: ["WM", "DISHWASHER"],
+  },
+  {
+    techTerm: "حلة غسالة",
+    searchTerms: ["ASSY DRUM", "ASSY TUB"],
+    preferTerms: ["ASSY DRUM", "ASSY TUB"],
+    preferPartPrefixes: ["DC97-"],
+    requirePrice: true,
+    devices: ["WM"],
+  },
 
   // --- Refrigerator (REF) ---
   {
@@ -172,6 +286,7 @@ export const PART_KEYWORD_MAP = [
     techTerm: "دكت ثلاجة أو إيفاب",
     searchTerms: ["DUCT"],
     preferTerms: ["DUCT"],
+    excludeTerms: ["INDUCTOR"],
     requirePrice: false,
     devices: ["REF"],
   },
@@ -221,14 +336,116 @@ export const PART_KEYWORD_MAP = [
     techTerm: "THERMO DISK",
     searchTerms: ["SENSOR"],
     preferTerms: ["THERMO", "BIMETAL", "SENSOR"],
+    excludeTerms: ["FIXER"],
     requirePrice: false,
     devices: ["REF"],
   },
   {
     techTerm: "SENSOR COIL",
-    searchTerms: [], // Placeholder — needs live GSPN BOM survey to finalize keyword
+    searchTerms: ["SENSOR TEMP"],
+    preferTerms: ["SENSOR TEMP"],
+    excludeTerms: ["FIXER"],
+    preferLocations: ["A1018"],
+    preferPartPrefixes: ["DA32-"],
+    requirePrice: true,
+    requireStatusSA: true,
+    devices: ["REF"],
+  },
+  {
+    techTerm: "كارتة ثلاجة",
+    searchTerms: ["ASSY PCB MAIN", "ASSY PCB"],
+    preferTerms: ["ASSY PCB MAIN"],
+    excludeTerms: ["INVERTER", "BRACKET", "HOLDER"],
+    preferPartPrefixes: ["DA92-", "DA82-"],
+    requirePrice: true,
+    devices: ["REF"],
+  },
+  {
+    techTerm: "ايس ميكر",
+    searchTerms: ["ICE MAKER"],
+    preferTerms: ["ASSY ICE MAKER", "ICE MAKER"],
+    requirePrice: true,
+    devices: ["REF"],
+  },
+  {
+    techTerm: "درج ثلاجة",
+    searchTerms: ["ASSY DRAWER", "BOX-VEG"],
+    preferTerms: ["ASSY DRAWER"],
+    preferPartPrefixes: ["DA97-"],
     requirePrice: false,
-    devices: ["REF", "AC"],
+    devices: ["REF"],
+  },
+
+  // --- Microwave (MICROWAVE) ---
+  {
+    techTerm: "ماجنترون",
+    searchTerms: ["ASSY-MGT", "MAGNETRON"],
+    preferTerms: ["ASSY-MGT"],
+    preferPartPrefixes: ["OM75"],
+    requirePrice: true,
+    requireStatusSA: true,
+    devices: ["MICROWAVE"],
+  },
+  {
+    techTerm: "دايود مايكرويف",
+    searchTerms: ["DIODE-H.V"],
+    preferTerms: ["DIODE-H.V"],
+    excludeTerms: ["RECTIFIER", "0402"],
+    preferPartPrefixes: ["DE59-"],
+    requirePrice: true,
+    devices: ["MICROWAVE"],
+  },
+  {
+    techTerm: "فيوز مايكرويف",
+    searchTerms: ["ASSY H.V.FUSE", "H.V.FUSE"],
+    preferTerms: ["ASSY H.V.FUSE"],
+    preferPartPrefixes: ["DE91-"],
+    requirePrice: true,
+    devices: ["MICROWAVE"],
+  },
+  {
+    techTerm: "مكثف مايكرويف",
+    searchTerms: ["C-OIL HIGH VOLTAGE"],
+    preferTerms: ["C-OIL HIGH VOLTAGE"],
+    preferPartPrefixes: ["2501-"],
+    requirePrice: true,
+    devices: ["MICROWAVE"],
+  },
+  {
+    techTerm: "كارتة مايكرويف",
+    searchTerms: ["ASSY PCB MAIN"],
+    preferTerms: ["ASSY PCB MAIN"],
+    preferPartPrefixes: ["DE92-"],
+    requirePrice: true,
+    devices: ["MICROWAVE"],
+  },
+  {
+    techTerm: "ميكا",
+    searchTerms: ["MICA"],
+    preferTerms: ["COVER MICA", "MICA"],
+    requirePrice: false,
+    devices: ["MICROWAVE"],
+  },
+
+  // --- Vacuum Cleaner (VCC) ---
+  {
+    techTerm: "موتور مكنسة",
+    searchTerms: ["MOTOR FAN-AC"],
+    preferTerms: ["MOTOR FAN-AC"],
+    excludeTerms: ["CASE MOTOR", "HARNESS"],
+    preferPartPrefixes: ["DJ31-"],
+    requirePrice: true,
+    requireStatusSA: true,
+    devices: ["VCC"],
+  },
+  {
+    techTerm: "فلاتر مكنسة",
+    searchTerms: ["ASSY FILTER DUST", "FILTER-INSERT"],
+    preferTerms: ["ASSY FILTER DUST", "FILTER-INSERT"],
+    preferPartPrefixes: ["DJ97-", "DJ63-"],
+    requirePrice: true,
+    requireStatusSA: true,
+    devices: ["VCC"],
   },
 
   // --- Air Conditioner (AC) ---
@@ -257,6 +474,7 @@ export const PART_KEYWORD_MAP = [
     techTerm: "الكابستور",
     searchTerms: ["C-OIL"],
     preferTerms: ["C-OIL"],
+    excludeTerms: ["HIGH VOLTAGE"],
     requirePrice: false,
     devices: ["AC", "REF"],
   },
@@ -367,6 +585,10 @@ function hasPositivePrice(rawPrice) {
   return m ? parseFloat(m[0]) > 0 : false;
 }
 
+function isStatusSA(rawStatus) {
+  return String(rawStatus || "").trim().toUpperCase() === "SA";
+}
+
 function matchesToken(textUpper, token, useWordBoundary) {
   const t = String(token || "").trim().toUpperCase();
   if (!t) return false;
@@ -384,10 +606,12 @@ function matchesToken(textUpper, token, useWordBoundary) {
 export function matchPartTechKeywords(partRow, deviceCategory = "UNKNOWN") {
   const desc = String(partRow?.description || "").toUpperCase();
   const loc = String(partRow?.location || "").toUpperCase();
+  const partNo = String(partRow?.partNo || "").toUpperCase();
   const cat = String(deviceCategory || "UNKNOWN").toUpperCase();
   if (!desc && !loc) return { primary: null, matches: [] };
 
   const priced = hasPositivePrice(partRow?.unitPrice);
+  const statusSA = isStatusSA(partRow?.status);
   const hits = [];
 
   for (const entry of PART_KEYWORD_MAP) {
@@ -398,6 +622,15 @@ export function matchPartTechKeywords(partRow, deviceCategory = "UNKNOWN") {
     const deviceMatches = !hasDeviceFilter || cat === "UNKNOWN" || entry.devices.includes(cat);
     if (hasDeviceFilter && cat !== "UNKNOWN" && !deviceMatches) continue;
 
+    // Skip disqualified rows (e.g., HOLDER-LGP, LEAFLET-REMOTE CONTROL, FIXER-SENSOR)
+    if (Array.isArray(entry.excludeTerms) && entry.excludeTerms.length > 0) {
+      const excluded = entry.excludeTerms.some((ex) => {
+        const exUp = String(ex || "").trim().toUpperCase();
+        return exUp && (desc.includes(exUp) || partNo.startsWith(exUp));
+      });
+      if (excluded) continue;
+    }
+
     const wbSet = new Set((entry.wordBoundary || []).map((t) => t.toUpperCase()));
     const matchedTerms = entry.searchTerms.filter((t) =>
       matchesToken(desc, t, wbSet.has(t.toUpperCase()))
@@ -407,18 +640,29 @@ export function matchPartTechKeywords(partRow, deviceCategory = "UNKNOWN") {
 
     const preferHits = (entry.preferTerms || []).filter((t) => desc.includes(t.toUpperCase()));
     const locHits = (entry.preferLocations || []).filter((t) => loc.includes(t.toUpperCase()));
+    const prefixHits = (entry.preferPartPrefixes || []).filter((p) =>
+      partNo.startsWith(String(p || "").toUpperCase())
+    );
 
     // Avoid false positives on power boards (e.g., IC-DC/DC CONVERTER or VARISTOR...VDC)
-    // unless a strong preferTerm (like VSS) or preferLocation (like POWER) also hits.
-    if (entry.techTerm === "كارت باور" && preferHits.length === 0 && locHits.length === 0) {
+    // unless a strong preferTerm (like VSS), preferLocation (like POWER), or BN44- prefix also hits.
+    if (
+      entry.techTerm === "كارت باور" &&
+      preferHits.length === 0 &&
+      locHits.length === 0 &&
+      prefixHits.length === 0
+    ) {
       continue;
     }
 
     let score = matchedTerms.length * 10;
     if (preferHits.length > 0) score += preferHits.length * 15;
     if (locHits.length > 0) score += locHits.length * 20;
+    if (prefixHits.length > 0) score += 25;
     if (entry.requirePrice && priced) score += 12;
     if (entry.requirePrice && !priced) score -= 10;
+    if (entry.requireStatusSA && statusSA) score += 15;
+    if (entry.requireStatusSA && !statusSA) score -= 8;
     if (hasDeviceFilter && deviceMatches && cat !== "UNKNOWN") score += 8;
 
     hits.push({
@@ -427,7 +671,9 @@ export function matchPartTechKeywords(partRow, deviceCategory = "UNKNOWN") {
       matchedTerms,
       preferHits,
       locHits,
+      prefixHits,
       hasPrice: priced,
+      statusSA,
     });
   }
 
@@ -452,9 +698,12 @@ export function getSearchHintForTerm(term) {
 }
 
 /**
- * Refines "كارت مين" badges across a list of matched rows (grouped per version).
- * - If any "كارت مين" row in a version has Location === "MAIN", keep the badge ONLY on those rows.
- * - If none in that version has Location === "MAIN", keep all "كارت مين" badges (fallback).
+ * Refines "كارت مين" badges INDEPENDENTLY PER VERSION (never drops parts across versions).
+ * Priority ladder within each version:
+ *   1. BN94-* rows with Status === "SA" or positive unit price
+ *   2. Rows with Location === "MAIN"
+ *   3. Rows with Status === "SA" or positive unit price
+ *   4. Fallback: keep ALL matching "كارت مين" rows (preserves BN41-* bare PCB when no BN94-* exists)
  */
 export function refineMainboardKeywords(rows) {
   if (!Array.isArray(rows) || rows.length === 0) return rows;
@@ -466,12 +715,24 @@ export function refineMainboardKeywords(rows) {
     groups.get(key).push(row);
   }
   for (const groupRows of groups.values()) {
-    const hasMainLoc = groupRows.some(
-      (r) => String(r?.location || "").trim().toUpperCase() === "MAIN"
-    );
-    if (hasMainLoc) {
+    const isMainAssy = (r) =>
+      String(r?.partNo || "").trim().toUpperCase().startsWith("BN94-") &&
+      (isStatusSA(r?.status) || hasPositivePrice(r?.unitPrice));
+    const isMainLoc = (r) => String(r?.location || "").trim().toUpperCase() === "MAIN";
+    const isActiveOrPriced = (r) => isStatusSA(r?.status) || hasPositivePrice(r?.unitPrice);
+
+    let keepPredicate = null;
+    if (groupRows.some(isMainAssy)) {
+      keepPredicate = isMainAssy;
+    } else if (groupRows.some(isMainLoc)) {
+      keepPredicate = isMainLoc;
+    } else if (groupRows.some(isActiveOrPriced)) {
+      keepPredicate = isActiveOrPriced;
+    }
+
+    if (keepPredicate) {
       for (const r of groupRows) {
-        if (String(r?.location || "").trim().toUpperCase() !== "MAIN") {
+        if (!keepPredicate(r)) {
           r.techKeyword = "";
         }
       }

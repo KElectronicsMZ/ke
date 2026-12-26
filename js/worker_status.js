@@ -8,6 +8,7 @@
 
 (function () {
     const WORKER_ONLINE_WINDOW_MS = 45 * 1000;
+    const JOB_STALE_WINDOW_MS = 90 * 1000;
     const REFRESH_INTERVAL_MS = 15 * 1000;
     const NOTIFIED_KEY = "gspnNotifiedCompletedJobs";
 
@@ -23,6 +24,7 @@
     let workersCache = [];
     let jobsCache = [];
     let workerPermsCache = {}; // { "<role_lowercase>": { worker_gear: bool, system_sync: bool, order_parts: bool, ... } }
+    const openCheckpointJobIds = new Set();
     const savingJobIds = new Set();
     const savingJobProgress = new Map();
     const savingResumeIndex = new Map(); // jobKey -> next row index to upsert after a partial failure
@@ -165,6 +167,63 @@
         return `${Math.round(min / 60)}h ago`;
     }
 
+    function formatDuration(ms) {
+        if (ms == null || !Number.isFinite(ms) || ms < 0) return "";
+        const totalSec = Math.floor(ms / 1000);
+        const h = Math.floor(totalSec / 3600);
+        const m = Math.floor((totalSec % 3600) / 60);
+        const s = totalSec % 60;
+        if (h > 0) return `${h}h ${m}m ${String(s).padStart(2, "0")}s`;
+        if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`;
+        return `${s}s`;
+    }
+
+    function getLatestCheckpointWithElapsed(job) {
+        const cps = Array.isArray(job && job.checkpoints) ? job.checkpoints : [];
+        for (let i = cps.length - 1; i >= 0; i--) {
+            if (cps[i] && typeof cps[i].elapsed_ms === "number" && Number.isFinite(cps[i].elapsed_ms)) {
+                return cps[i];
+            }
+        }
+        return null;
+    }
+
+    function getJobDurationMs(job) {
+        if (!job) return null;
+        const interrupted = isJobInterrupted(job);
+        if (job.status === "running" && !interrupted) {
+            const latestCp = getLatestCheckpointWithElapsed(job);
+            if (latestCp && latestCp.at) {
+                const cpTime = new Date(latestCp.at).getTime();
+                if (!Number.isNaN(cpTime)) {
+                    return Math.max(0, latestCp.elapsed_ms + (Date.now() - cpTime));
+                }
+            }
+            if (job.started_at) {
+                const st = new Date(job.started_at).getTime();
+                if (!Number.isNaN(st)) return Math.max(0, Date.now() - st);
+            }
+            return null;
+        }
+        if (job.result && typeof job.result.elapsed_ms === "number" && Number.isFinite(job.result.elapsed_ms)) {
+            return Math.max(0, job.result.elapsed_ms);
+        }
+        if (job.resume_state && typeof job.resume_state.elapsed_ms === "number" && Number.isFinite(job.resume_state.elapsed_ms)) {
+            return Math.max(0, job.resume_state.elapsed_ms);
+        }
+        const latestCp = getLatestCheckpointWithElapsed(job);
+        if (latestCp) return Math.max(0, latestCp.elapsed_ms);
+        if (job.started_at) {
+            const endIso = job.finished_at || job.last_heartbeat_at;
+            if (endIso) {
+                const st = new Date(job.started_at).getTime();
+                const en = new Date(endIso).getTime();
+                if (!Number.isNaN(st) && !Number.isNaN(en)) return Math.max(0, en - st);
+            }
+        }
+        return null;
+    }
+
     function isWorkerAlive(w) {
         if (!w || w.status === "offline" || !w.last_seen_at) return false;
         return Date.now() - new Date(w.last_seen_at).getTime() <= WORKER_ONLINE_WINDOW_MS;
@@ -172,9 +231,18 @@
 
     function isJobInterrupted(job) {
         if (!job || job.status !== "running") return false;
+        // If the claimed worker is actively heartbeating as busy on this exact job, it is NOT offline
+        if (job.claimed_by) {
+            const w = workersCache.find(
+                (item) => String(item.worker_id || "") === String(job.claimed_by)
+            );
+            if (w && isWorkerAlive(w) && w.status === "busy" && String(w.current_job_id || "") === String(job.id)) {
+                return false;
+            }
+        }
         const beat = job.last_heartbeat_at || job.started_at || job.created_at;
         if (!beat) return false;
-        return Date.now() - new Date(beat).getTime() > WORKER_ONLINE_WINDOW_MS;
+        return Date.now() - new Date(beat).getTime() > JOB_STALE_WINDOW_MS;
     }
 
     function isMyJob(job) {
@@ -799,9 +867,12 @@
             changed = true;
 
             if (job.status === "completed") {
-                const count = job.result && typeof job.result.collected === "number" ? job.result.collected : "?";
+                const res = job.result || {};
+                const readyMsg = job.task_type === "sync_parts_catalog"
+                    ? `Catalog Sync #${job.id} Ready — ${res.models_completed ?? "?"}/${res.models_total ?? "?"} model(s), ${res.parts_saved ?? 0} part(s) saved. Click to view in My Tasks.`
+                    : `Task #${job.id} Ready — ${typeof res.collected === "number" ? res.collected : "?"} order(s) collected. Click to view in My Tasks.`;
                 showToast(
-                    `Task #${job.id} Ready — ${count} order(s) collected. Click to view in My Tasks.`,
+                    readyMsg,
                     "success",
                     () => openModal("mine")
                 );
@@ -915,6 +986,13 @@
                 const showRetry = canRetryJob(job);
                 const autoRetryMin = Number(job.auto_retry_interval_min) || 0;
                 const autoRetryEnabled = Boolean(job.auto_retry_enabled) && autoRetryMin > 0;
+                const durationMs = getJobDurationMs(job);
+                const durationText = durationMs !== null ? formatDuration(durationMs) : "";
+                const durationLabel = job.status === "running" && !interrupted
+                    ? "Working"
+                    : job.status === "paused" || interrupted
+                    ? "Worked"
+                    : "Duration";
 
                 return `
                     <div class="gspn-job-item ${interrupted ? "is-interrupted" : ""}" data-job-id="${escapeHtml(job.id)}">
@@ -928,6 +1006,7 @@
                         <div class="gspn-meta">
                             Type: <code>${escapeHtml(job.task_type)}</code> · Sent by: <span class="gspn-tag-issuer">${escapeHtml(job.requested_by || "—")}</span> · Sent at: ${escapeHtml(formatTime(job.created_at))}
                             ${job.claimed_by ? ` · Worker: <code>${escapeHtml(job.claimed_by)}</code>` : ""}
+                            ${durationText ? ` · ${durationLabel}: <strong>${escapeHtml(durationText)}</strong>` : ""}
                         </div>
                         <div class="gspn-progress-track">
                             <div class="gspn-progress-fill ${interrupted ? "is-interrupted" : ""}" style="width: ${pct}%;"></div>
@@ -968,10 +1047,13 @@
                             </div>
                         ` : ""}
                         ${cps.length > 0 ? `
-                            <details>
+                            <details class="gspn-checkpoints-details" data-job-id="${escapeHtml(job.id)}" ${openCheckpointJobIds.has(String(job.id)) ? "open" : ""}>
                                 <summary class="gspn-meta" style="cursor: pointer;">Checkpoints (${cps.length})</summary>
                                 <ul class="gspn-checkpoints">
-                                    ${cps.map((cp) => `<li><strong>${escapeHtml(cp.pct ?? "")}%</strong> — ${escapeHtml(cp.message || "")} <span style="opacity:0.65;">(${escapeHtml(formatTime(cp.at))})</span></li>`).join("")}
+                                    ${cps.map((cp) => {
+                                        const cpElapsed = cp && typeof cp.elapsed_ms === "number" ? ` · ${formatDuration(cp.elapsed_ms)}` : "";
+                                        return `<li><strong>${escapeHtml(cp.pct ?? "")}%</strong> — ${escapeHtml(cp.message || "")} <span style="opacity:0.65;">(${escapeHtml(formatTime(cp.at))}${escapeHtml(cpElapsed)})</span></li>`;
+                                    }).join("")}
                                 </ul>
                             </details>
                         ` : ""}
@@ -1051,6 +1133,15 @@
             btn.addEventListener("click", () => {
                 const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
                 if (job) deleteJob(job, btn);
+            });
+        });
+
+        jobsEl.querySelectorAll("details.gspn-checkpoints-details").forEach((det) => {
+            det.addEventListener("toggle", () => {
+                const jid = String(det.dataset.jobId || "");
+                if (!jid) return;
+                if (det.open) openCheckpointJobIds.add(jid);
+                else openCheckpointJobIds.delete(jid);
             });
         });
     }

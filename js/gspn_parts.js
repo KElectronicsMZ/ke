@@ -34,7 +34,7 @@ const GEAR_SVG = `
     </span>
 `;
 
-const PARTS_PAGE_SIZE = 100;
+let PARTS_PAGE_SIZE = 50;
 
 const partsUIState = {
     dockTicket: null,
@@ -246,6 +246,174 @@ async function queueAltJob(partNo, so, model) {
     return data;
 }
 
+let dockCacheState = {
+    so: "",
+    model: "",
+    loading: false,
+    rows: [],
+    versionMatched: false,
+    matchedVersions: [],
+    lastSyncedAt: null,
+};
+
+function formatCacheAge(isoStr) {
+    if (!isoStr) return "";
+    const diffMs = Date.now() - new Date(isoStr).getTime();
+    if (isNaN(diffMs) || diffMs < 0) return "just now";
+    const hrs = Math.floor(diffMs / (1000 * 60 * 60));
+    if (hrs < 1) return "just now";
+    if (hrs < 24) return `${hrs}h ago`;
+    return `${Math.floor(hrs / 24)}d ago`;
+}
+
+async function loadCachedPartsForTicket(ticket) {
+    const so = String(ticket?.so || "").trim();
+    const cleanModel = String(ticket?.model || "").trim().toUpperCase().split(/\s+/)[0];
+    if (!so || !isUsableModel(cleanModel) || !window.supabaseClient) {
+        dockCacheState = { so, model: cleanModel, loading: false, rows: [], versionMatched: false, matchedVersions: [], lastSyncedAt: null };
+        return;
+    }
+
+    dockCacheState = { so, model: cleanModel, loading: true, rows: [], versionMatched: false, matchedVersions: [], lastSyncedAt: null };
+    renderDock();
+
+    try {
+        const { data, error } = await window.supabaseClient
+            .from("inventory_catalog")
+            .select("part_name,tech_keyword,description,location,status,qty,unit_price,price_history,stock_availability,valid_from,valid_to,alternatives,models,last_synced_at")
+            .contains("models", { [cleanModel]: [] });
+
+        if (error || !Array.isArray(data) || data.length === 0) {
+            if (dockCacheState.so === so) {
+                dockCacheState = { so, model: cleanModel, loading: false, rows: [], versionMatched: false, matchedVersions: [], lastSyncedAt: null };
+                renderDock();
+            }
+            return;
+        }
+
+        const rawOrderVer = String(ticket?.model_version || "").trim().toUpperCase();
+        const paddedOrderVer = /^\d{1,3}$/.test(rawOrderVer) ? rawOrderVer.padStart(4, "0") : "";
+        const wantExact = Boolean(rawOrderVer);
+
+        const matchedExact = [];
+        const allForModel = [];
+        let latestSyncTs = 0;
+
+        for (const item of data) {
+            const verArr = Array.isArray(item.models?.[cleanModel]) ? item.models[cleanModel].map((v) => String(v || "").toUpperCase()) : [];
+            const syncTs = item.last_synced_at ? new Date(item.last_synced_at).getTime() : 0;
+            if (syncTs > latestSyncTs) latestSyncTs = syncTs;
+
+            const hist = Array.isArray(item.price_history) ? item.price_history : [];
+            let priceDisplay = item.unit_price != null ? String(item.unit_price) : "";
+            if (hist.length >= 2 && item.unit_price != null) {
+                const prev = Number(hist[hist.length - 2]?.price);
+                const cur = Number(item.unit_price);
+                if (!isNaN(prev) && !isNaN(cur) && prev > 0 && Math.abs(cur - prev) > 0.009) {
+                    const arrow = cur > prev ? "▲" : "▼";
+                    priceDisplay = `${cur} ${arrow}`;
+                }
+            }
+
+            const mapped = {
+                so,
+                model: cleanModel,
+                version: verArr.join(", "),
+                no: "",
+                partNo: item.part_name || "",
+                techKeyword: item.tech_keyword || "",
+                description: item.description || "",
+                location: item.location || "",
+                status: item.status || "",
+                quantity: item.qty || "",
+                validFrom: item.valid_from || "",
+                validTo: item.valid_to || "",
+                unitPrice: priceDisplay,
+                stockAvailability: item.stock_availability || "",
+                ppl: "",
+                icPrice: "",
+                alternatives: Array.isArray(item.alternatives) ? item.alternatives : [],
+                alternativesChecked: Array.isArray(item.alternatives) && item.alternatives.length > 0,
+                priceHistory: hist,
+                fromCatalogCache: true,
+            };
+
+            allForModel.push(mapped);
+            if (wantExact && (verArr.includes(rawOrderVer) || (paddedOrderVer && verArr.includes(paddedOrderVer)))) {
+                matchedExact.push(mapped);
+            }
+        }
+
+        const chosen = matchedExact.length > 0 ? matchedExact : allForModel;
+        const verSet = new Set();
+        chosen.forEach((r) => String(r.version || "").split(",").forEach((v) => { const t = v.trim(); if (t) verSet.add(t); }));
+
+        if (dockCacheState.so === so) {
+            dockCacheState = {
+                so,
+                model: cleanModel,
+                loading: false,
+                rows: chosen,
+                versionMatched: matchedExact.length > 0,
+                matchedVersions: Array.from(verSet),
+                lastSyncedAt: latestSyncTs ? new Date(latestSyncTs).toISOString() : null,
+            };
+            renderDock();
+        }
+    } catch {
+        if (dockCacheState.so === so) {
+            dockCacheState = { so, model: cleanModel, loading: false, rows: [], versionMatched: false, matchedVersions: [], lastSyncedAt: null };
+            renderDock();
+        }
+    }
+}
+
+function openFromCatalogCache() {
+    if (!dockCacheState.rows || dockCacheState.rows.length === 0) return;
+    partsUIState.modalJobId = null;
+    partsUIState.modalSo = dockCacheState.so;
+    partsUIState.modalModel = dockCacheState.model;
+    partsUIState.modalVersions = Array.isArray(dockCacheState.matchedVersions) ? [...dockCacheState.matchedVersions] : [];
+    partsUIState.modalPendingVersions = [];
+    partsUIState.allRows = dockCacheState.rows.map((r) => ({ ...r }));
+    partsUIState.keywords = partsUIState.dockKeywords || "";
+    partsUIState.colFilters = {};
+    partsUIState.altPartNo = "";
+    partsUIState.altJobId = null;
+    partsUIState.calcParts = [];
+    partsUIState.calcSize = "";
+    partsUIState.breakdownOpen = false;
+    partsUIState.reqParts = [];
+    partsUIState.reqStatus = "ST030";
+    partsUIState.reqReason = "HP045";
+    partsUIState.reqStatusComment = "";
+    partsUIState.reqStatusCommentDirty = false;
+    partsUIState.reqRepairDesc = "";
+    partsUIState.reqRepairDescDirty = false;
+
+    const decoded = decodeSamsungModel(partsUIState.modalModel || "");
+    const titleEl = el("gspnPartsModalTitle");
+    if (titleEl) {
+        titleEl.textContent = `Cached Parts — SO ${partsUIState.modalSo || "—"} (${dockCacheState.model}${dockCacheState.lastSyncedAt ? ` · ${formatCacheAge(dockCacheState.lastSyncedAt)}` : ""})`;
+    }
+    const badgeEl = el("gspnPartsDeviceBadge");
+    if (badgeEl) {
+        const text = [decoded.label, decoded.subType, decoded.sizeLabel].filter(Boolean).join(" • ");
+        badgeEl.textContent = text;
+        badgeEl.style.display = text && decoded.category !== "UNKNOWN" ? "inline-flex" : "none";
+    }
+    const kwInp = el("gspnPartsKeywordFilter");
+    if (kwInp) kwInp.value = partsUIState.keywords;
+
+    updateViewModeBtns();
+    renderPartsModalCalculator();
+    renderRequestBox();
+    renderAltBox();
+    renderPartsList();
+    const modal = el("gspnPartsModal");
+    if (modal) modal.classList.add("is-open");
+}
+
 // ============================================================================
 // Expandable Parts Dock (inside #detailsModal)
 // ============================================================================
@@ -270,6 +438,15 @@ function renderDock() {
     const online = isWorkerOnline();
     const indicatorClass = online ? "is-online" : "is-offline";
 
+    const hasCachedParts = dockCacheState.so === so && Array.isArray(dockCacheState.rows) && dockCacheState.rows.length > 0;
+    const cachedBtnVerLabel = (() => {
+        if (!hasCachedParts) return "";
+        if (dockCacheState.versionMatched && ticket.model_version) return ` · v${escapeHtml(ticket.model_version)}`;
+        const vers = Array.isArray(dockCacheState.matchedVersions) ? dockCacheState.matchedVersions : [];
+        if (vers.length === 0) return "";
+        if (vers.length <= 2) return ` · ${vers.map((v) => escapeHtml(v)).join(", ")}`;
+        return ` · ${vers.length}v`;
+    })();
     let statusHtml = "";
     if (!modelUsable) {
         statusHtml += `<div class="gspn-parts-status is-warn">Model is <strong>${escapeHtml(ticket.model || "EMPTY")}</strong> — parts lookup is disabled until this order has a valid Samsung model code.</div>`;
@@ -375,6 +552,7 @@ function renderDock() {
                         ${GEAR_SVG}
                         <span>${activeJob ? "In Progress..." : latestCompleted ? "Refresh Parts" : "Get Parts"}</span>
                     </button>
+                    ${hasCachedParts ? `<button type="button" id="btnGspnDockViewCached" class="gspn-action-btn is-primary" style="background:#2e7d32;" title="${dockCacheState.lastSyncedAt ? `Last synced ${escapeHtml(formatCacheAge(dockCacheState.lastSyncedAt))}` : "Loaded from inventory_catalog"}">⚡ View Cached (${dockCacheState.rows.length}${cachedBtnVerLabel})</button>` : ""}
                     ${canViewCompleted ? `<button type="button" id="btnGspnDockView" class="gspn-action-btn is-primary">${latestCompleted.result.status === "multiple_versions" ? "Pick Version" : "View Parts"}</button>` : ""}
                 </div>
             </div>
@@ -394,6 +572,10 @@ function renderDock() {
 
     el("gspnDockKeywords")?.addEventListener("input", (e) => {
         partsUIState.dockKeywords = e.target.value;
+    });
+
+    el("btnGspnDockViewCached")?.addEventListener("click", () => {
+        openFromCatalogCache();
     });
 
     el("btnGspnDockFetch")?.addEventListener("click", async () => {
@@ -1439,13 +1621,13 @@ function getPagedSlice(rows) {
 
 function buildPagerHtml(paged) {
     if (paged.total === 0) return "";
-    if (paged.totalPages <= 1) {
-        return `<div class="gspn-meta" style="padding:6px 4px;text-align:center;">Showing ${paged.startIdx + 1}–${paged.endIdx} of ${paged.total}</div>`;
-    }
+    const sizeSelectHtml = `<select data-parts-page-size title="Results per page" style="padding:2px 6px;font-size:11px;border:1px solid var(--border-color);border-radius:4px;background:var(--bg-color);color:var(--text-color);cursor:pointer;">${[20, 50, 100, 200, 300]
+        .map((n) => `<option value="${n}"${PARTS_PAGE_SIZE === n ? " selected" : ""}>${n} / page</option>`)
+        .join("")}</select>`;
     return `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 4px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 4px;flex-wrap:wrap;">
             <button type="button" class="gspn-action-btn" data-parts-page="prev" ${paged.page <= 0 ? "disabled" : ""}>&larr; Prev</button>
-            <span class="gspn-meta">Showing ${paged.startIdx + 1}–${paged.endIdx} of ${paged.total} (Page ${paged.page + 1}/${paged.totalPages})</span>
+            <span class="gspn-meta" style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;">Showing ${paged.startIdx + 1}–${paged.endIdx} of ${paged.total} ${sizeSelectHtml} (Page ${paged.page + 1}/${paged.totalPages})</span>
             <button type="button" class="gspn-action-btn" data-parts-page="next" ${paged.page >= paged.totalPages - 1 ? "disabled" : ""}>Next &rarr;</button>
         </div>
     `;
@@ -1462,6 +1644,14 @@ function wirePagerButtons(scopeEl, totalPages) {
     scopeEl.querySelector('[data-parts-page="next"]')?.addEventListener("click", () => {
         if (partsUIState.page < totalPages - 1) {
             partsUIState.page++;
+            renderPartsList();
+        }
+    });
+    scopeEl.querySelector('[data-parts-page-size]')?.addEventListener("change", (e) => {
+        const next = Number(e.target.value);
+        if ([20, 50, 100, 200, 300].includes(next)) {
+            PARTS_PAGE_SIZE = next;
+            partsUIState.page = 0;
             renderPartsList();
         }
     });
@@ -1712,6 +1902,7 @@ function attachToOrderModal(ticket) {
     }
     partsUIState.dockTicket = ticket;
     renderDock();
+    loadCachedPartsForTicket(ticket);
 }
 
 function init() {

@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v4.74'; // Rename executeIntraDayResolution -> buildMonitorLeaderboards & drop unused global
+const CACHE_NAME = 'ke-tech-cache-v4.99'; // Keep Checkpoints <details> open across live refreshes
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [
@@ -25,6 +25,8 @@ const ASSETS_TO_CACHE = [
     './js/settings.js',
     './js/accounting.js',
     './js/tracking.js',
+    './js/tracking_image_audit.js',
+    './js/parts_catalog_sync.js',
     './js/assignation.js',
     './js/myteam.js',
     './js/drivers_fleet.js',

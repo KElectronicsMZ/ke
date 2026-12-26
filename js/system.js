@@ -541,11 +541,30 @@ function populateTableRows(dataToDisplay) {
                     if (!window.editedOrders[currentSO]) {
                         window.editedOrders[currentSO] = { ...row };
                     }
-                    window.editedOrders[currentSO][colKey] = e.target.value;
+                    if (colKey === 'model') {
+                        const rawText = String(e.target.value || '').trim();
+                        const m = rawText.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+                        if (m) {
+                            window.editedOrders[currentSO].model = m[1].trim();
+                            window.editedOrders[currentSO].model_version = m[2].trim().toUpperCase();
+                        } else {
+                            window.editedOrders[currentSO].model = rawText;
+                        }
+                    } else {
+                        window.editedOrders[currentSO][colKey] = e.target.value;
+                    }
                 });
             }
             // -------------------------------------
 
+            // Show model version inline as normal text inside the model cell (e.g. "UA50CU7000UXEG (CA10)")
+            if (colKey === 'model' && row.model_version) {
+                const verStr = String(row.model_version || '').trim();
+                const baseModel = String(currentValue || '').trim();
+                if (verStr && baseModel && !baseModel.includes(`(${verStr})`)) {
+                    input.value = `${baseModel} (${verStr})`;
+                }
+            }
 
             td.appendChild(input);
 

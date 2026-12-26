@@ -1034,6 +1034,12 @@
                 const res = job.result || {};
                 const readyMsg = job.task_type === "sync_parts_catalog"
                     ? `Catalog Sync #${job.id} Ready — ${res.models_completed ?? "?"}/${res.models_total ?? "?"} model(s), ${res.parts_saved ?? 0} part(s) saved. Click to view in My Tasks.`
+                    : job.task_type === "get_part_data"
+                    ? `Parts #${job.id} Ready — ${typeof res.part_count === "number" ? res.part_count : Array.isArray(res.parts) ? res.parts.length : 0} part(s) collected. Click to view in My Tasks.`
+                    : job.task_type === "get_part_alternatives"
+                    ? `Alternatives #${job.id} Ready — ${typeof res.count === "number" ? res.count : Array.isArray(res.alternatives) ? res.alternatives.length : 0} alternative(s). Click to view in My Tasks.`
+                    : job.task_type === "request_parts"
+                    ? `Request Parts #${job.id} Completed. Click to view in My Tasks.`
                     : `Task #${job.id} Ready — ${typeof res.collected === "number" ? res.collected : "?"} order(s) collected. Click to view in My Tasks.`;
                 showToast(
                     readyMsg,
@@ -1522,6 +1528,7 @@
         isJobInterrupted,
         refresh: fetchWorkerState,
         openModal,
+        ensureFullJob,
         showToast,
         updateAllIndicators,
     };

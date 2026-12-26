@@ -62,6 +62,7 @@ const partsUIState = {
     breakdownOpen: false,
     lastQuote: null,
     reqParts: [],
+    reqPricesReviewed: false,
     reqStatus: "ST030",
     reqReason: "HP045",
     reqStatusComment: "",
@@ -305,7 +306,15 @@ async function loadCachedPartsForTicket(ticket) {
             return;
         }
 
-        const rawOrderVer = String(ticket?.model_version || "").trim().toUpperCase();
+        let rawOrderVer = String(ticket?.model_version || "").trim().toUpperCase();
+        if (!rawOrderVer) {
+            const latestPartsJob = getJobsForSo(so).find(
+                (j) => j.status === "completed" && j.result && (j.result.version || (Array.isArray(j.result.versions) && j.result.versions.length === 1))
+            );
+            if (latestPartsJob) {
+                rawOrderVer = String(latestPartsJob.result.version || latestPartsJob.result.versions[0] || "").trim().toUpperCase();
+            }
+        }
         const paddedOrderVer = /^\d{1,3}$/.test(rawOrderVer) ? rawOrderVer.padStart(4, "0") : "";
         const wantExact = Boolean(rawOrderVer);
 
@@ -416,6 +425,7 @@ function openFromCatalogCache() {
     partsUIState.calcSize = "";
     partsUIState.breakdownOpen = false;
     partsUIState.reqParts = [];
+    partsUIState.reqPricesReviewed = false;
     partsUIState.reqStatus = "ST030";
     partsUIState.reqReason = "HP045";
     partsUIState.reqStatusComment = "";
@@ -530,7 +540,8 @@ function renderDock() {
                     </div>
                 </div>
             `;
-        } else if (Array.isArray(res.parts) && res.parts.length > 0) {
+        } else if (Number(res.part_count) > 0 || (Array.isArray(res.parts) && res.parts.length > 0)) {
+            const fetchedPartCount = Number(res.part_count) || (Array.isArray(res.parts) ? res.parts.length : 0);
             const verText = Array.isArray(res.versions) && res.versions.length > 0
                 ? ` · Ver: ${res.versions.join(", ")}`
                 : res.version
@@ -538,7 +549,7 @@ function renderDock() {
                 : "";
             statusHtml += `
                 <div class="gspn-parts-status is-ok">
-                    Last fetch: <strong>${res.parts.length} part(s)</strong> for <strong>${escapeHtml(res.model || ticket.model || "")}</strong>${escapeHtml(verText)}
+                    Last fetch: <strong>${fetchedPartCount} part(s)</strong> for <strong>${escapeHtml(res.model || ticket.model || "")}</strong>${escapeHtml(verText)}
                 </div>
             `;
         } else {
@@ -554,10 +565,9 @@ function renderDock() {
 
     const canViewCompleted =
         latestCompleted &&
-        ((Array.isArray(latestCompleted.result?.parts) && latestCompleted.result.parts.length > 0) ||
-            (latestCompleted.result?.status === "multiple_versions" &&
-                Array.isArray(latestCompleted.result?.versions) &&
-                latestCompleted.result.versions.length > 0));
+        (Number(latestCompleted.result?.part_count) > 0 ||
+            (Array.isArray(latestCompleted.result?.parts) && latestCompleted.result.parts.length > 0) ||
+            latestCompleted.result?.status === "multiple_versions");
 
     mount.innerHTML = `
         <div class="gspn-parts-dock ${partsUIState.dockExpanded ? "is-open" : ""}">
@@ -566,7 +576,7 @@ function renderDock() {
                     ${GEAR_SVG}
                     <span>GSPN Parts &amp; Pricing</span>
                     ${activeJob ? `<span class="gspn-pill is-running">Running</span>` : ""}
-                    ${canViewCompleted && !activeJob ? `<span class="gspn-pill is-completed">${latestCompleted.result.status === "multiple_versions" ? "Pick Version" : `${latestCompleted.result.parts.length} Parts`}</span>` : ""}
+                    ${canViewCompleted && !activeJob ? `<span class="gspn-pill is-completed">${latestCompleted.result.status === "multiple_versions" ? "Pick Version" : `${Number(latestCompleted.result.part_count) || (Array.isArray(latestCompleted.result.parts) ? latestCompleted.result.parts.length : 0)} Parts`}</span>` : ""}
                 </span>
                 <span>${partsUIState.dockExpanded ? "▲" : "▼"}</span>
             </button>
@@ -622,8 +632,22 @@ function renderDock() {
         renderDock();
     });
 
-    el("btnGspnDockView")?.addEventListener("click", () => {
-        if (latestCompleted) openFromJob(latestCompleted, partsUIState.dockKeywords);
+    el("btnGspnDockView")?.addEventListener("click", async () => {
+        if (!latestCompleted) return;
+        const btn = el("btnGspnDockView");
+        let fullJob = latestCompleted;
+        if (getWorkerUI()?.ensureFullJob) {
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = "Loading...";
+            }
+            fullJob = (await getWorkerUI().ensureFullJob(latestCompleted)) || latestCompleted;
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = "View Parts";
+            }
+        }
+        openFromJob(fullJob, partsUIState.dockKeywords);
     });
 
     el("btnDockVerAll")?.addEventListener("click", () => {
@@ -962,15 +986,50 @@ function getShortPartLabel(part) {
 }
 
 function buildDefaultStatusComment() {
-    if (!partsUIState.reqParts.length) return "";
-    const labels = partsUIState.reqParts.map((p) => {
-        const base = getShortPartLabel(p);
-        return p.qty > 1 ? `${base} x${p.qty}` : base;
-    });
+    const combinedByPart = new Map();
+    for (const ep of getExistingTicketParts()) {
+        const pn = String(ep.partNo || "").trim().toUpperCase();
+        if (!pn) continue;
+        const bom = findBomRowForPart(pn) || {};
+        combinedByPart.set(pn, {
+            partNo: pn,
+            qty: Math.max(1, Number(ep.qty) || 1),
+            techKeyword: bom.techKeyword || getTechKeywordForRow(bom, partsUIState.modalModel),
+            description: bom.description || "",
+        });
+    }
+    for (const rp of partsUIState.reqParts) {
+        const pn = String(rp.partNo || "").trim().toUpperCase();
+        if (!pn) continue;
+        const qty = Math.max(1, Number(rp.qty) || 1);
+        if (combinedByPart.has(pn)) {
+            combinedByPart.get(pn).qty = Math.max(combinedByPart.get(pn).qty, qty);
+        } else {
+            const bom = findBomRowForPart(pn) || {};
+            combinedByPart.set(pn, {
+                partNo: pn,
+                qty,
+                techKeyword: rp.techKeyword || bom.techKeyword || getTechKeywordForRow(rp, partsUIState.modalModel),
+                description: rp.description || bom.description || "",
+            });
+        }
+    }
+    if (combinedByPart.size === 0) return "";
+
+    // Sum quantities by matched keyword/short label so duplicate keywords stay compact (e.g. "ليد بار x8 + كارت باور")
+    const qtyByLabel = new Map();
+    for (const item of combinedByPart.values()) {
+        const base = getShortPartLabel(item);
+        qtyByLabel.set(base, (qtyByLabel.get(base) || 0) + item.qty);
+    }
+    const labels = Array.from(qtyByLabel.entries()).map(([base, totalQty]) =>
+        totalQty > 1 ? `${base} x${totalQty}` : base
+    );
+
     const inWty = isOrderInWarranty();
     const totalPrice = Number(partsUIState.lastQuote?.totalPrice || 0);
     if (!inWty && totalPrice > 0) {
-        return `${Math.round(totalPrice)} ${labels.join(" + ")}`;
+        return `${labels.join(" + ")} = ${Math.round(totalPrice)}`;
     }
     return labels.join(" + ");
 }
@@ -1038,10 +1097,78 @@ function addPartToRequest(partRow) {
             qty: 1,
         });
     }
+    partsUIState.reqPricesReviewed = false;
     syncRequestAutoText();
     renderRequestBox();
     const box = el("gspnPartsRequestBox");
     if (box) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function isCustomerConfirmReason() {
+    return String(partsUIState.reqReason || "").trim().toUpperCase() === "HP030";
+}
+
+function syncAllRequestPartsToCalculator() {
+    const modelCode = partsUIState.modalModel || "";
+    const decoded = decodeSamsungModel(modelCode);
+    const useHa = isHaCategory(decoded.category);
+    if (!useHa && !partsUIState.calcSize) {
+        const autoSize = parseTvSizeFromModel(modelCode);
+        if (autoSize) partsUIState.calcSize = String(autoSize);
+    }
+
+    const combined = new Map();
+    // 1. Existing parts already on the order
+    for (const ep of getExistingTicketParts()) {
+        const pn = String(ep.partNo || "").trim().toUpperCase();
+        if (!pn) continue;
+        combined.set(pn, {
+            partNo: pn,
+            qty: Math.max(1, Math.floor(Number(ep.qty) || 1)),
+            source: null,
+        });
+    }
+    // 2. Newly requested parts (add or update qty)
+    for (const rp of partsUIState.reqParts) {
+        const pn = String(rp.partNo || "").trim().toUpperCase();
+        if (!pn) continue;
+        const reqQty = Math.max(1, Math.floor(Number(rp.qty) || 1));
+        if (combined.has(pn)) {
+            combined.get(pn).qty = Math.max(combined.get(pn).qty, reqQty);
+            combined.get(pn).source = rp;
+        } else {
+            combined.set(pn, { partNo: pn, qty: reqQty, source: rp });
+        }
+    }
+
+    let addedCount = 0;
+    for (const [pn, entry] of combined.entries()) {
+        const alreadyInCalc = partsUIState.calcParts.find(
+            (cp) => String(cp.partNo || "").trim().toUpperCase() === pn
+        );
+        if (alreadyInCalc) {
+            alreadyInCalc.qty = entry.qty;
+            continue;
+        }
+        const bomRow = findBomRowForPart(pn) || entry.source || {};
+        const parsedPrice = parseUnitPrice(bomRow.unitPrice || entry.source?.unitPrice || 0);
+        const itemType = useHa
+            ? guessHaItemType(bomRow.description || "", decoded.category)
+            : guessTvItemType(bomRow.description || "");
+        partsUIState.calcParts.push({
+            id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            partNo: pn,
+            description: bomRow.description || entry.source?.description || "",
+            techKeyword: bomRow.techKeyword || getTechKeywordForRow(bomRow, modelCode),
+            partPrice: parsedPrice,
+            qty: entry.qty,
+            itemType,
+        });
+        addedCount++;
+    }
+
+    renderPartsModalCalculator();
+    return addedCount;
 }
 
 async function queueRequestPartsJob() {
@@ -1060,6 +1187,26 @@ async function queueRequestPartsJob() {
     const statusComment = String(partsUIState.reqStatusComment || "").trim();
     const repairDesc = String(partsUIState.reqRepairDesc || "").trim();
     const inWty = isOrderInWarranty();
+    const isCustomerConfirm = isCustomerConfirmReason();
+
+    // Two-step price review gate ONLY for HP030 (Waiting for confirmation from customer):
+    // First click loads all existing + requested parts into the calculator and turns the button orange.
+    // Second click on the orange button confirms & queues the job with skipNewRequest: true.
+    if (isCustomerConfirm && !partsUIState.reqPricesReviewed) {
+        const added = syncAllRequestPartsToCalculator();
+        partsUIState.reqPricesReviewed = true;
+        syncRequestAutoText();
+        renderRequestBox();
+        const calcBox = el("gspnPartsCalcBox");
+        if (calcBox) calcBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        toast(
+            added > 0
+                ? `Loaded ${added} part(s) into the calculator — review prices, then click the orange button again to save.`
+                : "Please review all part prices in the calculator above, then click the orange button again to save.",
+            "info"
+        );
+        return;
+    }
     const partsPayload = partsUIState.reqParts.map((p) => ({
         partNo: p.partNo,
         qty: Math.max(1, Math.floor(Number(p.qty) || 1)),
@@ -1077,9 +1224,10 @@ async function queueRequestPartsJob() {
         `Queue GSPN Request Parts for SO ${so} (${inWty ? "In Warranty" : "Out of Warranty"})?\n\n` +
             `${summary}\n\n` +
             `Status: ${statusLabel}\n` +
-            `Reason: ${reasonLabel}\n` +
+            `Reason: ${reasonLabel}${isCustomerConfirm ? " (SKIP New Request / #btnNewMR)" : ""}\n` +
             `Status Comment: ${statusComment || "(keep existing)"}\n` +
-            `Repair Detail DESC: ${repairDesc || "(keep existing)"}`
+            `Repair Detail DESC: ${repairDesc || "(keep existing)"}\n` +
+            (isCustomerConfirm ? `\nHave you reviewed all prices in the calculator above?` : "")
     );
     if (!okConfirm) return;
 
@@ -1088,7 +1236,7 @@ async function queueRequestPartsJob() {
     try {
         const { error } = await client.from("gspn_jobs").insert({
             task_type: "request_parts",
-            title: `Request Parts: SO ${so} (${partsPayload.length} part${partsPayload.length > 1 ? "s" : ""})`,
+            title: `Request Parts: SO ${so} (${partsPayload.length} part${partsPayload.length > 1 ? "s" : ""})${isCustomerConfirm ? " [HP030 No-MR]" : ""}`,
             payload: {
                 so,
                 model: partsUIState.modalModel || "",
@@ -1096,6 +1244,7 @@ async function queueRequestPartsJob() {
                 parts: partsPayload,
                 status: statusCode,
                 reason: reasonCode,
+                skipNewRequest: isCustomerConfirm,
                 statusComment,
                 repairDesc,
             },
@@ -1217,10 +1366,11 @@ function renderRequestBox() {
             <textarea id="keReqRepairDesc" class="gspn-req-textarea" rows="2" placeholder="Leave empty to keep existing GSPN description">${escapeHtml(partsUIState.reqRepairDesc)}</textarea>
         </div>
         <div class="gspn-meta">Any field left empty stays unchanged on GSPN.</div>
+        ${isCustomerConfirmReason() ? `<div class="gspn-meta" style="color:#b45309;font-weight:600;">⚠ HP030 selected: all existing &amp; requested parts are loaded in the calculator above. <strong>New Request (#btnNewMR)</strong> will be skipped — review prices, then click the orange button to save.</div>` : ""}
         <div style="display:flex;justify-content:flex-end;gap:8px;align-items:center;flex-wrap:wrap;">
             ${!online ? `<span class="gspn-meta">No worker online — job will stay queued.</span>` : ""}
-            <button type="button" id="btnKeQueueRequestParts" class="gspn-sync-btn ${online ? "is-online" : "is-offline"}" data-gspn-worker-indicator>
-                ${GEAR_SVG}<span>Request Parts</span>
+            <button type="button" id="btnKeQueueRequestParts" class="gspn-sync-btn ${isCustomerConfirmReason() ? "is-review-prices" : online ? "is-online" : "is-offline"}" data-gspn-worker-indicator>
+                ${GEAR_SVG}<span>${isCustomerConfirmReason() ? "Review Prices — Save Without MR" : "Request Parts"}</span>
             </button>
         </div>
     `;
@@ -1228,6 +1378,7 @@ function renderRequestBox() {
 
     el("btnKeReqClear")?.addEventListener("click", () => {
         partsUIState.reqParts = [];
+    partsUIState.reqPricesReviewed = false;
         partsUIState.reqStatus = "ST030";
         partsUIState.reqReason = "HP045";
         partsUIState.reqStatusComment = "";
@@ -1249,18 +1400,35 @@ function renderRequestBox() {
     });
     el("keReqReason")?.addEventListener("change", (e) => {
         partsUIState.reqReason = e.target.value;
+        if (isCustomerConfirmReason()) {
+            const added = syncAllRequestPartsToCalculator();
+            partsUIState.reqPricesReviewed = true;
+            toast(
+                added > 0
+                    ? `Added ${added} part(s) to the calculator — please review prices, then click the orange button to save.`
+                    : "Review all part prices in the calculator above, then click the orange button to save (HP030 skips New Request).",
+                "info"
+            );
+            const calcBox = el("gspnPartsCalcBox");
+            if (calcBox) calcBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        } else {
+            partsUIState.reqPricesReviewed = false;
+        }
+        renderRequestBox();
     });
     box.querySelectorAll("[data-req-qty]").forEach((inp) => {
         inp.addEventListener("input", () => {
             const p = partsUIState.reqParts[Number(inp.dataset.reqQty)];
             if (!p) return;
             p.qty = Math.max(1, Math.floor(Number(inp.value) || 1));
+            partsUIState.reqPricesReviewed = false;
             syncRequestAutoText();
         });
     });
     box.querySelectorAll("[data-req-remove]").forEach((btn) => {
         btn.addEventListener("click", () => {
             partsUIState.reqParts.splice(Number(btn.dataset.reqRemove), 1);
+            partsUIState.reqPricesReviewed = false;
             syncRequestAutoText();
             renderRequestBox();
         });
@@ -1801,39 +1969,15 @@ function updateSummaryText() {
         !partsUIState.showEmptyQty ||
         parseKeywords(partsUIState.keywords).length > 0 ||
         Object.values(partsUIState.colFilters || {}).some((v) => String(v || "").trim() !== "");
-    const verTxt = partsUIState.modalVersions.length ? ` · Ver: ${partsUIState.modalVersions.join(", ")}` : "";
+    const onlyOrderVer = partsUIState.fromCatalogCache && partsUIState.cacheHasExactVersion && !partsUIState.cacheShowAllVersions && partsUIState.cacheOrderVersion;
+    const verTxt = onlyOrderVer
+        ? ` · Ver: ${partsUIState.cacheOrderVersion}`
+        : partsUIState.modalVersions.length
+        ? ` · Ver: ${partsUIState.modalVersions.join(", ")}`
+        : "";
     const countTxt = hasFilter
         ? `${matched} match(es) out of ${total} part(s)${verTxt}`
         : `${total} part(s)${verTxt}`;
-
-    if (partsUIState.fromCatalogCache) {
-        const locked = !partsUIState.cacheHasExactVersion;
-        const checked = locked || partsUIState.cacheShowAllVersions;
-        const tip = locked
-            ? partsUIState.cacheOrderVersion
-                ? `No cached parts matched order version ${partsUIState.cacheOrderVersion} — showing all versions`
-                : "Order has no version — showing all cached versions"
-            : checked
-            ? `Uncheck to show only order version (${partsUIState.cacheOrderVersion || partsUIState.cacheExactVersions.join(", ")})`
-            : `Check to show all cached versions for ${partsUIState.modalModel}`;
-        summaryEl.innerHTML = `${escapeHtml(countTxt)} <label class="gspn-ver-toggle${locked ? " is-disabled" : ""}" title="${escapeHtml(tip)}"><input type="checkbox" id="chkGspnShowAllVersions"${checked ? " checked" : ""}${locked ? " disabled" : ""}><span>All versions</span></label>`;
-        el("chkGspnShowAllVersions")?.addEventListener("change", (e) => {
-            if (!partsUIState.cacheHasExactVersion) return;
-            const showAll = Boolean(e.target.checked);
-            partsUIState.cacheShowAllVersions = showAll;
-            partsUIState.page = 0;
-            if (showAll) {
-                partsUIState.allRows = partsUIState.cacheAllRows.map((r) => ({ ...r }));
-                partsUIState.modalVersions = [...partsUIState.cacheAllVersions];
-            } else {
-                partsUIState.allRows = partsUIState.cacheExactRows.map((r) => ({ ...r }));
-                partsUIState.modalVersions = [...partsUIState.cacheExactVersions];
-            }
-            renderPartsList();
-        });
-        return;
-    }
-
     summaryEl.textContent = countTxt;
 }
 
@@ -1869,14 +2013,15 @@ function buildTableRowsHtml(rowsToShow) {
     }
     const online = isWorkerOnline();
     const showReq = canRequestParts();
+    const onlyOrderVer = partsUIState.fromCatalogCache && partsUIState.cacheHasExactVersion && !partsUIState.cacheShowAllVersions && partsUIState.cacheOrderVersion;
     return rowsToShow
         .map(
             (r, idx) => `
         <tr>
             <td style="text-align:center;"><span class="gspn-row-actions"><button type="button" class="gspn-part-add-btn" data-part-add="${idx}" title="Add to calculator">+</button>${showReq ? `<button type="button" class="gspn-part-req-btn" data-part-req="${idx}" title="Add to Request Parts">${REQ_ICON_SVG}</button>` : ""}</span></td>
-            <td>${escapeHtml(r.version)}</td>
+            <td>${escapeHtml(onlyOrderVer ? partsUIState.cacheOrderVersion : r.version)}</td>
             <td>${escapeHtml(r.no)}</td>
-            <td><button type="button" class="gspn-part-chip" data-part-alt="${escapeHtml(r.partNo)}" title="View part details, models, price history & alternatives">${escapeHtml(r.partNo)}</button></td>
+            <td><div style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;"><button type="button" class="gspn-part-chip" data-part-alt="${escapeHtml(r.partNo)}" title="View part details, models, price history & alternatives">${escapeHtml(r.partNo)}</button>${/^(yes|no)$/i.test(String(r.stockAvailability || "").trim()) ? `<span class="gspn-stock-tag ${/^yes$/i.test(String(r.stockAvailability).trim()) ? "is-yes" : "is-no"}">${escapeHtml(String(r.stockAvailability).trim().toUpperCase())}</span>` : ""}</div></td>
             <td class="gspn-td-desc">${r.techKeyword ? `<span class="gspn-kw-badge">${escapeHtml(r.techKeyword)}</span> ` : ""}${escapeHtml(r.description)}${buildInlineAltsHtml(r, idx)}</td>
             <td>${escapeHtml(r.location)}</td>
             <td>${escapeHtml(r.status)}</td>
@@ -2063,7 +2208,21 @@ function renderPartsList() {
                     <thead>
                         <tr>
                             <th></th>
-                            ${TABLE_COLS.map((c) => `<th>${escapeHtml(c.label)}</th>`).join("")}
+                            ${TABLE_COLS.map((c) => {
+                                if (c.key === "version" && partsUIState.fromCatalogCache) {
+                                    const locked = !partsUIState.cacheHasExactVersion;
+                                    const checked = locked || partsUIState.cacheShowAllVersions;
+                                    const tip = locked
+                                        ? partsUIState.cacheOrderVersion
+                                            ? `No cached parts matched ${partsUIState.cacheOrderVersion} — showing all versions`
+                                            : "Order has no version — showing all cached versions"
+                                        : checked
+                                        ? `Uncheck to show only ${partsUIState.cacheOrderVersion}`
+                                        : `Check to show all cached versions`;
+                                    return `<th><div style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;"><span>${escapeHtml(c.label)}</span><label class="gspn-ver-toggle${locked ? " is-disabled" : ""}" style="margin-left:0;font-size:10.5px;padding:1px 6px;background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.4);color:#fff;" title="${escapeHtml(tip)}"><input type="checkbox" id="chkGspnColAllVersions" style="width:12px;height:12px;margin:0;flex-shrink:0;"${checked ? " checked" : ""}${locked ? " disabled" : ""}><span>All</span></label></div></th>`;
+                                }
+                                return `<th>${escapeHtml(c.label)}</th>`;
+                            }).join("")}
                         </tr>
                         <tr class="gspn-col-filter-row">
                             <th style="text-align:center;"><button type="button" id="btnClearColFilters" class="gspn-sync-mini-link" title="Clear column filters">✕</button></th>
@@ -2079,6 +2238,20 @@ function renderPartsList() {
         `;
         wireRowActions(el("gspnPartsTableBody"), rowsToShow);
         wirePagerButtons(el("gspnPartsPager"), paged.totalPages);
+        el("chkGspnColAllVersions")?.addEventListener("change", (e) => {
+            if (!partsUIState.cacheHasExactVersion) return;
+            const showAll = Boolean(e.target.checked);
+            partsUIState.cacheShowAllVersions = showAll;
+            partsUIState.page = 0;
+            if (showAll) {
+                partsUIState.allRows = partsUIState.cacheAllRows.map((r) => ({ ...r }));
+                partsUIState.modalVersions = [...partsUIState.cacheAllVersions];
+            } else {
+                partsUIState.allRows = partsUIState.cacheExactRows.map((r) => ({ ...r }));
+                partsUIState.modalVersions = [...partsUIState.cacheExactVersions];
+            }
+            renderPartsList();
+        });
         container.querySelectorAll("[data-col-filter]").forEach((inp) => {
             inp.addEventListener("input", () => {
                 partsUIState.colFilters[inp.dataset.colFilter] = inp.value;
@@ -2173,6 +2346,7 @@ function openFromJob(job, initialKeywords = "") {
         partsUIState.calcSize = "";
         partsUIState.breakdownOpen = false;
         partsUIState.reqParts = [];
+    partsUIState.reqPricesReviewed = false;
         partsUIState.reqStatus = "ST030";
         partsUIState.reqReason = "HP045";
         partsUIState.reqStatusComment = "";

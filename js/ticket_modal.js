@@ -218,7 +218,7 @@ async function openDetailsModal(ticket, viewMode = 'technician') {
         <div class="ticket-row"><span><strong>Date:</strong> ${ticket.date || 'N/A'}</span> <span>${p2}</span></div>
         ${p3 ? `<div class="ticket-row"><span><strong>Other phone:</strong></span><span>${p3}</span></div>` : ''}
         <div class="ticket-row" style="margin-top: 5px;"><strong>Address:</strong> ${ticket.address || 'N/A'}</div>
-        <div class="ticket-row"><span><strong>Model:</strong> ${ticket.model || 'N/A'}</span> <span><strong>SN:</strong> ${ticket.serial || 'N/A'}</span></div>
+        <div class="ticket-row"><span><strong>Model:</strong> ${ticket.model ? `${ticket.model}${ticket.model_version ? ` (${ticket.model_version})` : ''}` : 'N/A'}</span> <span><strong>SN:</strong> ${ticket.serial || 'N/A'}</span></div>
         <hr style="border-color: var(--border-color); margin: 12px 0;">
         <strong>Remark:</strong> ${ticket.remark || 'N/A'}<br>
         <strong>Status Comment:</strong> ${ticket.status_comment || 'N/A'}<br>
@@ -370,7 +370,7 @@ document.getElementById('modalCopyBtn').addEventListener('click', () => {
     Phones: ${hideKECustomerPhones() ? 'PBX calling only' : `${t.phone || ''} ${t.phone_2 ? '/ ' + t.phone_2 : ''}`}
     Date: ${t.date || 'N/A'}
     Address: ${t.address || 'N/A'}
-    Model: ${t.model || 'N/A'}
+    Model: ${t.model ? `${t.model}${t.model_version ? ` (${t.model_version})` : ''}` : 'N/A'}
     SN: ${t.serial || 'N/A'}
     Remark: ${t.remark || 'N/A'}
     Status Comment: ${t.status_comment || 'N/A'}
@@ -485,7 +485,7 @@ async function openViewOnlyModal(ticket) {
         <div class="ticket-row"><span><strong>Date:</strong> ${ticket.date || 'N/A'}</span> <span>${p2}</span></div>
         ${p3 ? `<div class="ticket-row"><span><strong>Other phone:</strong></span><span>${p3}</span></div>` : ''}
         <div class="ticket-row" style="margin-top: 5px;"><strong>Address:</strong> ${ticket.address || 'N/A'}</div>
-        <div class="ticket-row"><span><strong>Model:</strong> ${ticket.model || 'N/A'}</span> <span><strong>SN:</strong> ${ticket.serial || 'N/A'}</span></div>
+        <div class="ticket-row"><span><strong>Model:</strong> ${ticket.model ? `${ticket.model}${ticket.model_version ? ` (${ticket.model_version})` : ''}` : 'N/A'}</span> <span><strong>SN:</strong> ${ticket.serial || 'N/A'}</span></div>
         <hr style="border-color: var(--border-color); margin: 12px 0;">
         <strong>Remark:</strong> ${ticket.remark || 'N/A'}<br>
         <strong>Status Comment:</strong> ${ticket.status_comment || 'N/A'}<br>

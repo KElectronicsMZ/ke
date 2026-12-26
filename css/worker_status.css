@@ -984,6 +984,154 @@
 .gspn-alt-item { border: 1px solid var(--border-color, #cbd5e1); border-radius: 6px; padding: 7px 9px; background: var(--card-bg, #ffffff); display: flex; flex-direction: column; gap: 4px; }
 .gspn-alt-item-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
+/* Part Details panel inside #gspnPartsAltBox */
+.gspn-pd-desc {
+    font-size: 12.5px;
+    line-height: 1.4;
+    padding: 4px 0 2px;
+    color: var(--text-color, inherit);
+}
+.gspn-pd-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 6px;
+    margin-top: 4px;
+}
+.gspn-pd-kv {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color, rgba(148, 163, 184, 0.35));
+    background: rgba(15, 23, 42, 0.04);
+    font-size: 11px;
+}
+.gspn-pd-kv > span {
+    opacity: 0.72;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+.gspn-pd-kv > strong {
+    font-size: 12px;
+    word-break: break-word;
+}
+.gspn-pd-section {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-color, rgba(148, 163, 184, 0.3));
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.gspn-pd-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+}
+.gspn-pd-models-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    max-height: 110px;
+    overflow-y: auto;
+}
+.gspn-pd-model-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 7px;
+    border-radius: 5px;
+    border: 1px solid var(--border-color, rgba(148, 163, 184, 0.4));
+    background: var(--card-bg, rgba(15, 23, 42, 0.06));
+    font-family: monospace;
+    font-size: 11px;
+}
+.gspn-pd-scroll {
+    max-height: 180px;
+    overflow: auto;
+    border: 1px solid var(--border-color, rgba(148, 163, 184, 0.3));
+    border-radius: 6px;
+}
+.gspn-pd-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+}
+.gspn-pd-table th,
+.gspn-pd-table td {
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border-color, rgba(148, 163, 184, 0.2));
+    text-align: left;
+    white-space: nowrap;
+}
+.gspn-pd-table thead th {
+    position: sticky;
+    top: 0;
+    background: var(--card-bg, #1e293b);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    opacity: 0.85;
+}
+.gspn-pd-delta.is-up { color: #dc2626; font-weight: 700; }
+.gspn-pd-delta.is-down { color: #16a34a; font-weight: 700; }
+
+.gspn-ver-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 8px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border-color, rgba(148, 163, 184, 0.45));
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    vertical-align: middle;
+}
+.gspn-ver-toggle input[type="checkbox"] {
+    margin: 0;
+    cursor: pointer;
+}
+.gspn-ver-toggle.is-disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.gspn-ver-toggle.is-disabled input[type="checkbox"] {
+    cursor: not-allowed;
+}
+
+.gspn-toolbar-checks {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+}
+.gspn-toolbar-chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color, rgba(148, 163, 184, 0.45));
+    background: var(--card-bg, rgba(15, 23, 42, 0.04));
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+.gspn-toolbar-chk input[type="checkbox"] {
+    margin: 0;
+    cursor: pointer;
+}
+
 .gspn-calc-params { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
 .gspn-calc-params input, .gspn-calc-params select,
 .gspn-calc-row-controls select, .gspn-calc-row-controls input {

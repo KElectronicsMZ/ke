@@ -23,6 +23,170 @@
 
     let workersCache = [];
     let jobsCache = [];
+    const fullJobsCache = new Map(); // jobId(string) -> full row fetched on demand
+    let isFetchingWorkers = false;
+    let pendingWorkersRefresh = false;
+    let isFetchingJobs = false;
+    let pendingJobsRefresh = false;
+    let workersDebounceTimer = null;
+    let jobsDebounceTimer = null;
+    let needsRefreshOnVisible = false;
+    const WORKERS_DEBOUNCE_MS = 1500;
+    const JOBS_DEBOUNCE_MS = 1800;
+
+    // Lightweight summary projection for gspn_jobs list/indicator (avoids pulling huge JSONB blobs on every poll/Realtime event)
+    const GSPN_JOB_LIST_COLUMNS = [
+        "id",
+        "task_type",
+        "title",
+        "status",
+        "priority",
+        "requested_by",
+        "requested_by_role",
+        "claimed_by",
+        "progress_percent",
+        "current_checkpoint",
+        "error",
+        "control_action",
+        "auto_retry_enabled",
+        "auto_retry_interval_min",
+        "next_retry_at",
+        "retry_count",
+        "last_heartbeat_at",
+        "created_at",
+        "started_at",
+        "finished_at",
+        "payload_so:payload->so",
+        "payload_model:payload->model",
+        "payload_part_no:payload->partNo",
+        "res_status:result->status",
+        "res_so:result->so",
+        "res_model:result->model",
+        "res_part_no:result->partNo",
+        "res_collected:result->collected",
+        "res_skipped:result->skipped",
+        "res_part_count:result->part_count",
+        "res_count:result->count",
+        "res_db_saved:result->db_saved",
+        "res_elapsed_ms:result->elapsed_ms",
+        "res_duration_sec:result->duration_sec",
+        "resume_elapsed_ms:resume_state->elapsed_ms",
+    ].join(",");
+
+    const GSPN_JOB_FALLBACK_COLUMNS = [
+        "id",
+        "task_type",
+        "title",
+        "status",
+        "priority",
+        "requested_by",
+        "requested_by_role",
+        "claimed_by",
+        "progress_percent",
+        "current_checkpoint",
+        "error",
+        "control_action",
+        "auto_retry_enabled",
+        "auto_retry_interval_min",
+        "next_retry_at",
+        "retry_count",
+        "last_heartbeat_at",
+        "created_at",
+        "started_at",
+        "finished_at",
+    ].join(",");
+
+    function normalizeLightJob(raw) {
+        if (!raw) return raw;
+        const job = { ...raw };
+        // Reconstruct lightweight payload/result objects so existing UI badges & helpers keep working
+        if (!job.payload || typeof job.payload !== "object") {
+            const p = {};
+            if (raw.payload_so != null) p.so = raw.payload_so;
+            if (raw.payload_model != null) p.model = raw.payload_model;
+            if (raw.payload_part_no != null) p.partNo = raw.payload_part_no;
+            job.payload = p;
+        }
+        if (!job.result || typeof job.result !== "object") {
+            const r = {};
+            if (raw.res_status != null) r.status = raw.res_status;
+            if (raw.res_so != null) r.so = raw.res_so;
+            if (raw.res_model != null) r.model = raw.res_model;
+            if (raw.res_part_no != null) r.partNo = raw.res_part_no;
+            if (raw.res_collected != null) r.collected = raw.res_collected;
+            if (raw.res_skipped != null) r.skipped = raw.res_skipped;
+            if (raw.res_part_count != null) r.part_count = raw.res_part_count;
+            if (raw.res_count != null) r.count = raw.res_count;
+            if (raw.res_db_saved != null) r.db_saved = raw.res_db_saved;
+            if (raw.res_elapsed_ms != null) r.elapsed_ms = raw.res_elapsed_ms;
+            if (raw.res_duration_sec != null) r.duration_sec = raw.res_duration_sec;
+            job.result = r;
+        }
+        if (!job.resume_state || typeof job.resume_state !== "object") {
+            job.resume_state = raw.resume_elapsed_ms != null ? { elapsed_ms: raw.resume_elapsed_ms } : null;
+        }
+        // Preserve already-fetched full payload/result when a job is completed and cached
+        const full = fullJobsCache.get(String(job.id));
+        if (full && job.status === "completed") {
+            if (full.result && typeof full.result === "object") {
+                job.result = { ...full.result, ...job.result, tsv_text: full.result.tsv_text, parts: full.result.parts, alternatives: full.result.alternatives, versions: full.result.versions, partInfo: full.result.partInfo };
+            }
+            if (full.payload && typeof full.payload === "object") {
+                job.payload = full.payload;
+            }
+            if (Array.isArray(full.checkpoints)) {
+                job.checkpoints = full.checkpoints;
+            }
+        }
+        return job;
+    }
+
+    function hasFullResultData(job) {
+        if (!job || !job.result || typeof job.result !== "object") return false;
+        const r = job.result;
+        if (job.task_type === "get_part_data") {
+            return Array.isArray(r.parts) || Array.isArray(r.versions);
+        }
+        if (job.task_type === "get_part_alternatives") {
+            return Array.isArray(r.alternatives);
+        }
+        if (job.task_type === "collect_orders" || job.task_type === "fetch_and_collect") {
+            return typeof r.tsv_text === "string";
+        }
+        return true;
+    }
+
+    async function ensureFullJob(job) {
+        if (!job || job.id == null) return null;
+        if (hasFullResultData(job)) return job;
+        const key = String(job.id);
+        const cached = fullJobsCache.get(key);
+        if (cached && hasFullResultData(cached)) return cached;
+
+        const client = getClient();
+        if (!client) {
+            showToast("Database client not ready.", "error");
+            return null;
+        }
+        try {
+            const { data, error } = await client
+                .from("gspn_jobs")
+                .select("*")
+                .eq("id", job.id)
+                .single();
+            if (error || !data) {
+                showToast(`Could not load full job #${job.id}: ${error ? error.message : "Not found"}`, "error");
+                return null;
+            }
+            fullJobsCache.set(key, data);
+            const idx = jobsCache.findIndex((j) => String(j.id) === key);
+            if (idx >= 0) jobsCache[idx] = data;
+            return data;
+        } catch (err) {
+            showToast(`Could not load full job #${job.id}: ${err && err.message ? err.message : err}`, "error");
+            return null;
+        }
+    }
     let workerPermsCache = {}; // { "<role_lowercase>": { worker_gear: bool, system_sync: bool, order_parts: bool, ... } }
     const openCheckpointJobIds = new Set();
     const savingJobIds = new Set();
@@ -967,11 +1131,13 @@
                 const isAltJob = job.task_type === "get_part_alternatives";
                 const isReqPartsJob = job.task_type === "request_parts";
                 const canViewParts = job.status === "completed" && isPartsJob && (
+                    Number(res.part_count) > 0 ||
                     (Array.isArray(res.parts) && res.parts.length > 0) ||
-                    (res.status === "multiple_versions" && Array.isArray(res.versions) && res.versions.length > 0)
+                    res.status === "multiple_versions"
                 );
                 const canViewAlts = job.status === "completed" && isAltJob;
-                const canAct = job.status === "completed" && hasTsv;
+                const isOrderTask = job.task_type === "collect_orders" || job.task_type === "fetch_and_collect";
+                const canAct = job.status === "completed" && (hasTsv || (isOrderTask && Number(res.collected) > 0));
                 const hasOrderSummary = job.status === "completed" && typeof res.collected === "number";
                 const hasPartsSummary = job.status === "completed" && isPartsJob && typeof res.part_count === "number";
                 const hasAltsSummary = job.status === "completed" && isAltJob && typeof res.count === "number";
@@ -1019,8 +1185,8 @@
                         ${hasReqSummary ? `<div class="gspn-mr-summary">${res.parts.map((p) => `<span class="gspn-mr-badge${p.isNew ? " is-new" : ""}"><strong>${escapeHtml(p.partNo)}</strong> ×${escapeHtml(p.qty || 1)}${p.mrNo ? ` · MR: <code>${escapeHtml(p.mrNo)}</code>` : ""}${p.poNo ? ` · PO: <code>${escapeHtml(p.poNo)}</code>` : ""}</span>`).join("")}</div>` : ""}
                         ${(canAct || canViewParts || canViewAlts || hasOrderSummary || hasPartsSummary || hasAltsSummary || hasReqSummary || showDelete || showPause || showResume || showCancel || showRetry) ? `
                             <div class="gspn-job-actions">
-                                ${canViewParts ? `<button type="button" class="gspn-action-btn is-primary" data-action="view-parts" data-job-id="${escapeHtml(job.id)}">${res.status === "multiple_versions" ? `Pick Version (${res.versions.length})` : `View Parts (${Array.isArray(res.parts) ? res.parts.length : 0})`}</button>` : ""}
-                                ${canViewAlts ? `<button type="button" class="gspn-action-btn is-primary" data-action="view-alts" data-job-id="${escapeHtml(job.id)}">View Alternatives (${Array.isArray(res.alternatives) ? res.alternatives.length : 0})</button>` : ""}
+                                ${canViewParts ? `<button type="button" class="gspn-action-btn is-primary" data-action="view-parts" data-job-id="${escapeHtml(job.id)}">${res.status === "multiple_versions" ? `Pick Version${Array.isArray(res.versions) ? ` (${res.versions.length})` : ""}` : `View Parts (${typeof res.part_count === "number" ? res.part_count : Array.isArray(res.parts) ? res.parts.length : 0})`}</button>` : ""}
+                                ${canViewAlts ? `<button type="button" class="gspn-action-btn is-primary" data-action="view-alts" data-job-id="${escapeHtml(job.id)}">View Alternatives (${typeof res.count === "number" ? res.count : Array.isArray(res.alternatives) ? res.alternatives.length : 0})</button>` : ""}
                                 ${canAct ? `<button type="button" class="gspn-action-btn" data-action="download-txt" data-job-id="${escapeHtml(job.id)}">Download .txt</button>` : ""}
                                 ${canAct ? `<button type="button" class="gspn-action-btn" data-action="download-excel" data-job-id="${escapeHtml(job.id)}">Download Excel</button>` : ""}
                                 ${canAct ? (res.db_saved
@@ -1063,10 +1229,17 @@
             .join("");
 
         jobsEl.querySelectorAll('[data-action="view-parts"], [data-action="view-alts"]').forEach((btn) => {
-            btn.addEventListener("click", () => {
+            btn.addEventListener("click", async () => {
                 const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
-                if (job && window.GspnPartsUI && typeof window.GspnPartsUI.openFromJob === "function") {
-                    window.GspnPartsUI.openFromJob(job);
+                if (!job) return;
+                if (window.GspnPartsUI && typeof window.GspnPartsUI.openFromJob === "function") {
+                    const prevText = btn.textContent;
+                    btn.disabled = true;
+                    btn.textContent = "Loading...";
+                    const fullJob = await ensureFullJob(job);
+                    btn.disabled = false;
+                    btn.textContent = prevText;
+                    if (fullJob) window.GspnPartsUI.openFromJob(fullJob);
                 } else {
                     showToast("Parts viewer module is still loading.", "info");
                 }
@@ -1074,23 +1247,33 @@
         });
 
         jobsEl.querySelectorAll('[data-action="download-txt"]').forEach((btn) => {
-            btn.addEventListener("click", () => {
+            btn.addEventListener("click", async () => {
                 const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
-                if (job) downloadTsvForJob(job);
+                if (!job) return;
+                btn.disabled = true;
+                const fullJob = await ensureFullJob(job);
+                btn.disabled = false;
+                if (fullJob) downloadTsvForJob(fullJob);
             });
         });
 
         jobsEl.querySelectorAll('[data-action="download-excel"]').forEach((btn) => {
-            btn.addEventListener("click", () => {
+            btn.addEventListener("click", async () => {
                 const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
-                if (job) downloadExcelForJob(job);
+                if (!job) return;
+                btn.disabled = true;
+                const fullJob = await ensureFullJob(job);
+                btn.disabled = false;
+                if (fullJob) downloadExcelForJob(fullJob);
             });
         });
 
         jobsEl.querySelectorAll('[data-action="add-to-db"]').forEach((btn) => {
-            btn.addEventListener("click", () => {
+            btn.addEventListener("click", async () => {
                 const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
-                if (job) addJobResultToDatabase(job, btn);
+                if (!job) return;
+                const fullJob = await ensureFullJob(job);
+                if (fullJob) addJobResultToDatabase(fullJob, btn);
             });
         });
 
@@ -1146,32 +1329,130 @@
         });
     }
 
-    async function fetchWorkerState() {
+    function afterWorkerStateChange() {
+        updateAllIndicators();
+        applyWorkerTaskVisibility();
+        const modal = document.getElementById("gspnWorkerModal");
+        if (modal && modal.classList.contains("is-open")) {
+            renderModal();
+        }
+        window.dispatchEvent(new CustomEvent("gspn-worker-state-updated"));
+    }
+
+    async function fetchWorkers({ force = false } = {}) {
+        if (!force && document.hidden) {
+            needsRefreshOnVisible = true;
+            return;
+        }
+        if (isFetchingWorkers) {
+            pendingWorkersRefresh = true;
+            return;
+        }
         const client = getClient();
         if (!client) return;
 
+        isFetchingWorkers = true;
         try {
-            const [wRes, jRes] = await Promise.all([
-                client.from("gspn_workers").select("*").order("last_seen_at", { ascending: false }).limit(20),
-                client.from("gspn_jobs").select("*").order("created_at", { ascending: false }).limit(40),
-            ]);
-
-            if (!wRes.error && Array.isArray(wRes.data)) workersCache = wRes.data;
-            if (!jRes.error && Array.isArray(jRes.data)) jobsCache = jRes.data;
-
-            updateAllIndicators();
-            applyWorkerTaskVisibility();
-            checkCompletedJobNotifications();
-            checkDueAutoRetriesClientFallback();
-
-            const modal = document.getElementById("gspnWorkerModal");
-            if (modal && modal.classList.contains("is-open")) {
-                renderModal();
+            const wRes = await client
+                .from("gspn_workers")
+                .select("worker_id,display_name,owner_username,status,branch_label,capabilities,current_job_id,current_step,last_seen_at")
+                .order("last_seen_at", { ascending: false })
+                .limit(20);
+            if (!wRes.error && Array.isArray(wRes.data)) {
+                workersCache = wRes.data;
+                afterWorkerStateChange();
             }
-            window.dispatchEvent(new CustomEvent("gspn-worker-state-updated"));
         } catch {
             // Silent fail until Supabase tables exist
+        } finally {
+            isFetchingWorkers = false;
+            if (pendingWorkersRefresh) {
+                pendingWorkersRefresh = false;
+                scheduleWorkersRefresh();
+            }
         }
+    }
+
+    async function fetchJobs({ force = false } = {}) {
+        if (!force && document.hidden) {
+            needsRefreshOnVisible = true;
+            return;
+        }
+        if (isFetchingJobs) {
+            pendingJobsRefresh = true;
+            return;
+        }
+        const client = getClient();
+        if (!client) return;
+
+        isFetchingJobs = true;
+        try {
+            let jRes = await client
+                .from("gspn_jobs")
+                .select(GSPN_JOB_LIST_COLUMNS)
+                .order("created_at", { ascending: false })
+                .limit(40);
+            if (jRes.error) {
+                console.warn("[GspnWorkerUI] fetchJobs summary query failed, retrying fallback columns:", jRes.error);
+                jRes = await client
+                    .from("gspn_jobs")
+                    .select(GSPN_JOB_FALLBACK_COLUMNS)
+                    .order("created_at", { ascending: false })
+                    .limit(40);
+            }
+            if (jRes.error) {
+                console.warn("[GspnWorkerUI] fetchJobs error:", jRes.error);
+            } else if (Array.isArray(jRes.data)) {
+                jobsCache = jRes.data.map(normalizeLightJob);
+                // Keep fullJobsCache bounded to the latest 15 opened jobs
+                if (fullJobsCache.size > 15) {
+                    const keepIds = new Set(jobsCache.slice(0, 15).map((j) => String(j.id)));
+                    for (const k of fullJobsCache.keys()) {
+                        if (!keepIds.has(k)) fullJobsCache.delete(k);
+                    }
+                }
+                checkCompletedJobNotifications();
+                checkDueAutoRetriesClientFallback();
+                afterWorkerStateChange();
+            }
+        } catch {
+            // Silent fail until Supabase tables exist
+        } finally {
+            isFetchingJobs = false;
+            if (pendingJobsRefresh) {
+                pendingJobsRefresh = false;
+                scheduleJobsRefresh();
+            }
+        }
+    }
+
+    function scheduleWorkersRefresh() {
+        if (document.hidden) {
+            needsRefreshOnVisible = true;
+            return;
+        }
+        if (workersDebounceTimer) return;
+        workersDebounceTimer = setTimeout(() => {
+            workersDebounceTimer = null;
+            fetchWorkers();
+        }, WORKERS_DEBOUNCE_MS);
+    }
+
+    function scheduleJobsRefresh() {
+        if (document.hidden) {
+            needsRefreshOnVisible = true;
+            return;
+        }
+        if (jobsDebounceTimer) return;
+        jobsDebounceTimer = setTimeout(() => {
+            jobsDebounceTimer = null;
+            fetchJobs();
+        }, JOBS_DEBOUNCE_MS);
+    }
+
+    async function fetchWorkerState(opts = {}) {
+        const force = Boolean(opts && opts.force);
+        await Promise.all([fetchWorkers({ force }), fetchJobs({ force })]);
     }
 
     function ensureRealtime() {
@@ -1181,14 +1462,21 @@
         try {
             realtimeChannel = client
                 .channel("gspn_worker_status_live")
-                .on("postgres_changes", { event: "*", schema: "public", table: "gspn_workers" }, () => fetchWorkerState())
-                .on("postgres_changes", { event: "*", schema: "public", table: "gspn_jobs" }, () => fetchWorkerState())
+                .on("postgres_changes", { event: "*", schema: "public", table: "gspn_workers" }, () => scheduleWorkersRefresh())
+                .on("postgres_changes", { event: "*", schema: "public", table: "gspn_jobs" }, () => scheduleJobsRefresh())
                 .on("postgres_changes", { event: "*", schema: "public", table: "role_permissions" }, () => fetchWorkerPermissions().then(() => window.dispatchEvent(new CustomEvent("gspn-worker-state-updated"))))
                 .subscribe();
         } catch {
             subscribed = false;
         }
     }
+
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && needsRefreshOnVisible) {
+            needsRefreshOnVisible = false;
+            fetchWorkerState({ force: true });
+        }
+    });
 
     function openModal(tab = null) {
         if (!canUseWorkerTask("worker_gear")) {

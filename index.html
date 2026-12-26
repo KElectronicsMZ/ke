@@ -2252,6 +2252,16 @@
             <div class="gspn-modal-body">
                 <div class="gspn-parts-toolbar">
                     <input id="gspnPartsKeywordFilter" type="text" placeholder="Filter by part no, keyword (e.g. MAIN, كارت باور), or location..." />
+                    <div class="gspn-toolbar-checks">
+                        <label class="gspn-toolbar-chk" title="When unchecked, hides parts where neither the main part nor any alternative has a unit price > 0">
+                            <input id="chkGspnShowEmptyPrice" type="checkbox" />
+                            <span>Empty price</span>
+                        </label>
+                        <label class="gspn-toolbar-chk" title="When unchecked, hides parts with empty or zero quantity">
+                            <input id="chkGspnShowEmptyQty" type="checkbox" />
+                            <span>Empty qty</span>
+                        </label>
+                    </div>
                     <div class="gspn-tab-switch">
                         <button id="btnGspnViewCards" type="button" class="gspn-tab-btn">Cards</button>
                         <button id="btnGspnViewTable" type="button" class="gspn-tab-btn">Table</button>

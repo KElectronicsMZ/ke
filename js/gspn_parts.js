@@ -68,6 +68,16 @@ const partsUIState = {
     reqStatusCommentDirty: false,
     reqRepairDesc: "",
     reqRepairDescDirty: false,
+    fromCatalogCache: false,
+    cacheExactRows: [],
+    cacheAllRows: [],
+    cacheExactVersions: [],
+    cacheAllVersions: [],
+    cacheHasExactVersion: false,
+    cacheShowAllVersions: false,
+    cacheOrderVersion: "",
+    showEmptyPrice: false,
+    showEmptyQty: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -251,8 +261,12 @@ let dockCacheState = {
     model: "",
     loading: false,
     rows: [],
+    exactRows: [],
+    allRows: [],
+    orderVersion: "",
     versionMatched: false,
     matchedVersions: [],
+    allVersionsList: [],
     lastSyncedAt: null,
 };
 
@@ -345,8 +359,13 @@ async function loadCachedPartsForTicket(ticket) {
         }
 
         const chosen = matchedExact.length > 0 ? matchedExact : allForModel;
-        const verSet = new Set();
-        chosen.forEach((r) => String(r.version || "").split(",").forEach((v) => { const t = v.trim(); if (t) verSet.add(t); }));
+        const collectVersions = (list) => {
+            const verSet = new Set();
+            list.forEach((r) => String(r.version || "").split(",").forEach((v) => { const t = v.trim(); if (t) verSet.add(t); }));
+            return Array.from(verSet).sort();
+        };
+        const chosenVersions = collectVersions(chosen);
+        const allVersionsList = collectVersions(allForModel);
 
         if (dockCacheState.so === so) {
             dockCacheState = {
@@ -354,8 +373,12 @@ async function loadCachedPartsForTicket(ticket) {
                 model: cleanModel,
                 loading: false,
                 rows: chosen,
+                exactRows: matchedExact,
+                allRows: allForModel,
+                orderVersion: rawOrderVer,
                 versionMatched: matchedExact.length > 0,
-                matchedVersions: Array.from(verSet),
+                matchedVersions: chosenVersions,
+                allVersionsList,
                 lastSyncedAt: latestSyncTs ? new Date(latestSyncTs).toISOString() : null,
             };
             renderDock();
@@ -375,7 +398,16 @@ function openFromCatalogCache() {
     partsUIState.modalModel = dockCacheState.model;
     partsUIState.modalVersions = Array.isArray(dockCacheState.matchedVersions) ? [...dockCacheState.matchedVersions] : [];
     partsUIState.modalPendingVersions = [];
+    partsUIState.fromCatalogCache = true;
+    partsUIState.cacheExactRows = Array.isArray(dockCacheState.exactRows) ? dockCacheState.exactRows.map((r) => ({ ...r })) : [];
+    partsUIState.cacheAllRows = Array.isArray(dockCacheState.allRows) ? dockCacheState.allRows.map((r) => ({ ...r })) : dockCacheState.rows.map((r) => ({ ...r }));
+    partsUIState.cacheExactVersions = Array.isArray(dockCacheState.matchedVersions) ? [...dockCacheState.matchedVersions] : [];
+    partsUIState.cacheAllVersions = Array.isArray(dockCacheState.allVersionsList) ? [...dockCacheState.allVersionsList] : [...partsUIState.modalVersions];
+    partsUIState.cacheHasExactVersion = Boolean(dockCacheState.versionMatched && partsUIState.cacheExactRows.length > 0);
+    partsUIState.cacheShowAllVersions = !partsUIState.cacheHasExactVersion;
+    partsUIState.cacheOrderVersion = dockCacheState.orderVersion || "";
     partsUIState.allRows = dockCacheState.rows.map((r) => ({ ...r }));
+    partsUIState.page = 0;
     partsUIState.keywords = partsUIState.dockKeywords || "";
     partsUIState.colFilters = {};
     partsUIState.altPartNo = "";
@@ -1257,8 +1289,230 @@ function renderRequestBox() {
 }
 
 // ============================================================================
-// Alternative Parts Box (inside #gspnPartsModal)
+// Part Details & Alternative Parts Box (inside #gspnPartsModal)
 // ============================================================================
+const partDetailsState = {
+    catalogByPart: new Map(),
+    ordersByPart: new Map(),
+};
+
+function getPartDetailEntry(cleanPn) {
+    if (!partDetailsState.catalogByPart.has(cleanPn)) {
+        partDetailsState.catalogByPart.set(cleanPn, { loading: false, row: null, error: "" });
+    }
+    return partDetailsState.catalogByPart.get(cleanPn);
+}
+
+function getPartOrdersEntry(cleanPn) {
+    if (!partDetailsState.ordersByPart.has(cleanPn)) {
+        partDetailsState.ordersByPart.set(cleanPn, { loading: false, loaded: false, rows: [], error: "" });
+    }
+    return partDetailsState.ordersByPart.get(cleanPn);
+}
+
+async function fetchPartCatalogDetails(cleanPn, force = false) {
+    const entry = getPartDetailEntry(cleanPn);
+    if (entry.loading || (!force && entry.row !== null && !entry.error)) return entry;
+    const client = getClient();
+    if (!client) {
+        entry.error = "Database client not ready.";
+        return entry;
+    }
+    entry.loading = true;
+    entry.error = "";
+    try {
+        const { data, error } = await client
+            .from("inventory_catalog")
+            .select("part_name,tech_keyword,description,location,status,qty,unit_price,price_history,stock_availability,valid_from,valid_to,alternatives,models,last_synced_at")
+            .eq("part_name", cleanPn)
+            .maybeSingle();
+        if (error) {
+            entry.error = error.message || "Could not load catalog record.";
+        } else {
+            entry.row = data || null;
+        }
+    } catch (err) {
+        entry.error = err && err.message ? err.message : String(err);
+    } finally {
+        entry.loading = false;
+    }
+    return entry;
+}
+
+async function loadOrdersUsingPart(cleanPn) {
+    const entry = getPartOrdersEntry(cleanPn);
+    if (entry.loading) return;
+    const client = getClient();
+    if (!client) {
+        entry.error = "Database client not ready.";
+        renderAltBox();
+        return;
+    }
+    entry.loading = true;
+    entry.error = "";
+    renderAltBox();
+
+    try {
+        const pattern = `%${cleanPn}%`;
+        const { data, error } = await client
+            .from("orders")
+            .select("so,date,status,model,assigned_tech,rout,part_1,qty_1,part_2,qty_2,part_3,qty_3,part_4,qty_4,part_5,qty_5")
+            .or(`part_1.ilike.${pattern},part_2.ilike.${pattern},part_3.ilike.${pattern},part_4.ilike.${pattern},part_5.ilike.${pattern}`)
+            .order("so", { ascending: false })
+            .limit(60);
+        if (error) {
+            entry.error = error.message || "Failed to load orders.";
+            entry.rows = [];
+        } else {
+            entry.rows = Array.isArray(data) ? data : [];
+            entry.loaded = true;
+        }
+    } catch (err) {
+        entry.error = err && err.message ? err.message : String(err);
+        entry.rows = [];
+    } finally {
+        entry.loading = false;
+        if (partsUIState.altPartNo === cleanPn) renderAltBox();
+    }
+}
+
+function getMatchedPartQty(orderRow, cleanPn) {
+    for (let i = 1; i <= 5; i++) {
+        const p = String(orderRow[`part_${i}`] || "").trim().toUpperCase();
+        if (p && p.includes(cleanPn)) {
+            return String(orderRow[`qty_${i}`] || "1").trim() || "1";
+        }
+    }
+    return "";
+}
+
+function buildPartDetailsModelsHtml(modelsObj) {
+    if (!modelsObj || typeof modelsObj !== "object") {
+        return `<div class="gspn-meta">No compatible models recorded in catalog yet.</div>`;
+    }
+    const entries = Object.entries(modelsObj).sort((a, b) => a[0].localeCompare(b[0]));
+    if (entries.length === 0) {
+        return `<div class="gspn-meta">No compatible models recorded in catalog yet.</div>`;
+    }
+    const chips = entries
+        .map(([m, vers]) => {
+            const verList = Array.isArray(vers) ? vers.filter(Boolean).join(", ") : "";
+            return `<span class="gspn-pd-model-chip" title="${escapeHtml(verList ? `Versions: ${verList}` : m)}">${escapeHtml(m)}${verList ? ` <span class="gspn-meta">(${escapeHtml(verList)})</span>` : ""}</span>`;
+        })
+        .join("");
+    return `<div class="gspn-pd-models-wrap">${chips}</div>`;
+}
+
+function buildPartDetailsPriceHistoryHtml(history) {
+    if (!Array.isArray(history) || history.length === 0) {
+        return `<div class="gspn-meta">No price history recorded yet.</div>`;
+    }
+    // Show newest first, computing delta against chronologically previous entry
+    const chronological = history
+        .map((h) => ({
+            date: String(h?.date || h?.at || h?.synced_at || "").trim(),
+            price: h?.price != null ? Number(h.price) : null,
+        }))
+        .filter((h) => h.price !== null && Number.isFinite(h.price));
+    if (chronological.length === 0) {
+        return `<div class="gspn-meta">No price history recorded yet.</div>`;
+    }
+
+    const rowsHtml = [];
+    for (let i = chronological.length - 1; i >= 0; i--) {
+        const cur = chronological[i];
+        const prev = i > 0 ? chronological[i - 1] : null;
+        let deltaHtml = `<span class="gspn-meta">—</span>`;
+        if (prev) {
+            const diff = cur.price - prev.price;
+            if (Math.abs(diff) > 0.009) {
+                const up = diff > 0;
+                deltaHtml = `<span class="gspn-pd-delta ${up ? "is-up" : "is-down"}">${up ? "▲ +" : "▼ "}${formatMoney(diff)}</span>`;
+            } else {
+                deltaHtml = `<span class="gspn-meta">No change</span>`;
+            }
+        }
+        rowsHtml.push(`
+            <tr>
+                <td>${escapeHtml(cur.date || "—")}</td>
+                <td style="text-align:right;font-weight:700;">${formatMoney(cur.price)} EGP</td>
+                <td style="text-align:right;">${deltaHtml}</td>
+            </tr>
+        `);
+    }
+
+    return `
+        <div class="gspn-pd-scroll">
+            <table class="gspn-pd-table">
+                <thead><tr><th>Date</th><th style="text-align:right;">Price</th><th style="text-align:right;">Change</th></tr></thead>
+                <tbody>${rowsHtml.join("")}</tbody>
+            </table>
+        </div>
+    `;
+}
+
+function buildPartOrdersSectionHtml(cleanPn) {
+    const ordersEntry = getPartOrdersEntry(cleanPn);
+    const btnLabel = ordersEntry.loading
+        ? "Loading..."
+        : ordersEntry.loaded
+        ? `Reload Orders (${ordersEntry.rows.length})`
+        : "Load Orders Using This Part";
+
+    let bodyHtml = "";
+    if (ordersEntry.error) {
+        bodyHtml = `<div class="gspn-parts-status is-warn" style="margin-top:6px;">${escapeHtml(ordersEntry.error)}</div>`;
+    } else if (ordersEntry.loaded && ordersEntry.rows.length === 0) {
+        bodyHtml = `<div class="gspn-meta" style="margin-top:6px;">No orders found in the orders table using ${escapeHtml(cleanPn)}.</div>`;
+    } else if (ordersEntry.loaded && ordersEntry.rows.length > 0) {
+        const rowsHtml = ordersEntry.rows
+            .map((o) => {
+                const qty = getMatchedPartQty(o, cleanPn);
+                return `
+                    <tr>
+                        <td style="font-family:monospace;font-weight:700;">${escapeHtml(o.so || "—")}</td>
+                        <td>${escapeHtml(o.date || "—")}</td>
+                        <td>${escapeHtml(o.model || "—")}</td>
+                        <td>${escapeHtml(o.status || "—")}</td>
+                        <td>${escapeHtml(o.assigned_tech || "—")}</td>
+                        <td style="text-align:right;">${escapeHtml(qty || "—")}</td>
+                    </tr>
+                `;
+            })
+            .join("");
+        bodyHtml = `
+            <div class="gspn-pd-scroll" style="margin-top:6px;">
+                <table class="gspn-pd-table">
+                    <thead><tr><th>SO</th><th>Date</th><th>Model</th><th>Status</th><th>Tech</th><th style="text-align:right;">Qty</th></tr></thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+            </div>
+        `;
+    }
+
+    return `
+        <div class="gspn-pd-section">
+            <div class="gspn-pd-section-head">
+                <strong>Orders Using This Part</strong>
+                <button type="button" id="btnLoadPartOrders" class="gspn-action-btn" style="padding:3px 9px;font-size:11px;" ${ordersEntry.loading ? "disabled" : ""}>${escapeHtml(btnLabel)}</button>
+            </div>
+            ${bodyHtml}
+        </div>
+    `;
+}
+
+function findBomRowForPart(cleanPn) {
+    const direct = partsUIState.allRows.find((r) => String(r.partNo || "").trim().toUpperCase() === cleanPn);
+    if (direct) return direct;
+    // Also search inside inline alternatives
+    for (const r of partsUIState.allRows) {
+        if (!Array.isArray(r.alternatives)) continue;
+        const alt = r.alternatives.find((a) => String(a.partNo || "").trim().toUpperCase() === cleanPn);
+        if (alt) return { ...alt, model: r.model || partsUIState.modalModel };
+    }
+    return null;
+}
+
 function renderAltBox() {
     const box = el("gspnPartsAltBox");
     if (!box) return;
@@ -1270,108 +1524,57 @@ function renderAltBox() {
     }
 
     const pn = partsUIState.altPartNo;
+    const catEntry = getPartDetailEntry(pn);
+    const catRow = catEntry.row;
+    const bomRow = findBomRowForPart(pn);
     const altJobs = getAltJobsForPart(pn);
     const activeAlt = partsUIState.altJobId
         ? altJobs.find((j) => String(j.id) === String(partsUIState.altJobId))
         : altJobs[0] || null;
     const online = isWorkerOnline();
 
-    box.style.display = "block";
-    if (activeAlt && (activeAlt.status === "queued" || activeAlt.status === "running")) {
+    // Merge best available metadata (catalog > active job partInfo > BOM row)
+    const jobPartInfo = activeAlt && activeAlt.status === "completed" ? activeAlt.result?.partInfo || {} : {};
+    const description = (catRow && catRow.description) || jobPartInfo.description || (bomRow && bomRow.description) || "";
+    const techKeyword = (catRow && catRow.tech_keyword) || (bomRow && bomRow.techKeyword) || getTechKeywordForRow({ partNo: pn, description }, partsUIState.modalModel);
+    const unitPrice = catRow && catRow.unit_price != null ? formatMoney(catRow.unit_price) : jobPartInfo.unitPrice || (bomRow && bomRow.unitPrice) || "-";
+    const stock = (catRow && catRow.stock_availability) || jobPartInfo.stockAvailability || (bomRow && bomRow.stockAvailability) || "-";
+    const location = (catRow && catRow.location) || (bomRow && bomRow.location) || "-";
+    const status = (catRow && catRow.status) || jobPartInfo.salesStatus || (bomRow && bomRow.status) || "-";
+    const qty = (catRow && catRow.qty) || (bomRow && bomRow.quantity) || "-";
+    const validFrom = (catRow && catRow.valid_from) || (bomRow && bomRow.validFrom) || "-";
+    const validTo = (catRow && catRow.valid_to) || (bomRow && bomRow.validTo) || "-";
+    const lastSynced = catRow && catRow.last_synced_at ? formatCacheAge(catRow.last_synced_at) : "";
+    const sourceLabel = catRow ? `Catalog${lastSynced ? ` • ${lastSynced}` : ""}` : bomRow ? "BOM Row (Not in catalog yet)" : "Lookup";
+
+    // Pick best available alternatives list: completed job > catalog > BOM row pre-fetched
+    let alts = [];
+    let altSourceNote = "";
+    if (activeAlt && activeAlt.status === "completed" && Array.isArray(activeAlt.result?.alternatives)) {
+        alts = activeAlt.result.alternatives;
+        altSourceNote = `Live job #${activeAlt.id}`;
+    } else if (catRow && Array.isArray(catRow.alternatives) && catRow.alternatives.length > 0) {
+        alts = catRow.alternatives;
+        altSourceNote = "Cached from catalog";
+    } else if (bomRow && bomRow.alternativesChecked && Array.isArray(bomRow.alternatives)) {
+        alts = bomRow.alternatives;
+        altSourceNote = "Auto-fetched with BOM";
+    }
+
+    const activeAltRunning = activeAlt && (activeAlt.status === "queued" || activeAlt.status === "running");
+    let altBodyHtml = "";
+    if (activeAltRunning) {
         const qPos = activeAlt.status === "queued" ? getWorkerUI()?.getQueuePosition?.(activeAlt.id) : null;
-        box.innerHTML = `
-            <div class="gspn-alt-header">
-                <strong>Alternatives for ${escapeHtml(pn)}</strong>
-                <button type="button" id="btnCloseKeAlt" class="gspn-modal-close" style="width:22px;height:22px;font-size:12px;">X</button>
-            </div>
+        altBodyHtml = `
             <div class="gspn-parts-status is-active">
                 Job #${escapeHtml(activeAlt.id)}: ${activeAlt.status === "queued" ? `Queued (#${qPos || "?"})` : `${activeAlt.progress_percent || 0}% — ${escapeHtml(activeAlt.current_checkpoint || "Loading...")}`}
             </div>
         `;
-    } else if (activeAlt && activeAlt.status === "completed") {
-        const info = activeAlt.result?.partInfo || {};
-        const alts = Array.isArray(activeAlt.result?.alternatives) ? activeAlt.result.alternatives : [];
-        const rowsHtml = alts.length === 0
-            ? `<div class="gspn-meta">No alternative parts listed for ${escapeHtml(pn)}.</div>`
-            : alts
-                  .map((a, idx) => {
-                      const kw = getTechKeywordForRow(a, partsUIState.modalModel);
-                      return `
-                        <div class="gspn-alt-item">
-                            <div class="gspn-alt-item-top">
-                                <button type="button" class="gspn-part-chip" data-alt-lookup="${escapeHtml(a.partNo)}">${escapeHtml(a.partNo)}</button>
-                                ${kw ? `<span class="gspn-kw-badge">${escapeHtml(kw)}</span>` : ""}
-                                <span class="gspn-meta" style="margin-left:auto;">${escapeHtml(a.prime || "")}</span>
-                                <span class="gspn-row-actions"><button type="button" class="gspn-part-add-btn" data-alt-add="${idx}" title="Add to calculator">+</button>${canRequestParts() ? `<button type="button" class="gspn-part-req-btn" data-alt-req="${idx}" title="Add to Request Parts">${REQ_ICON_SVG}</button>` : ""}</span>
-                            </div>
-                            <div style="font-size:12px;">${escapeHtml(a.description || "")}</div>
-                            <div class="gspn-meta">Price: <strong>${escapeHtml(a.unitPrice || "-")}</strong> · Stock: <strong>${escapeHtml(a.stockAvailability || "-")}</strong> · Status: ${escapeHtml(a.salesStatus || "-")}</div>
-                        </div>
-                    `;
-                  })
-                  .join("");
-
-        box.innerHTML = `
-            <div class="gspn-alt-header">
-                <strong>Alternatives for ${escapeHtml(pn)}</strong>
-                <div style="display:flex;gap:6px;align-items:center;">
-                    <button type="button" id="btnRefreshKeAlt" class="gspn-sync-btn ${online ? "is-online" : "is-offline"}" data-gspn-worker-indicator style="padding:2px 7px;font-size:10.5px;">${GEAR_SVG}<span>Refresh</span></button>
-                    <button type="button" id="btnCloseKeAlt" class="gspn-modal-close" style="width:22px;height:22px;font-size:12px;">X</button>
-                </div>
-            </div>
-            <div class="gspn-meta" style="margin-bottom:6px;">
-                <strong>${escapeHtml(info.partNo || pn)}</strong> · ${escapeHtml(info.description || "")} · Price: <strong>${escapeHtml(info.unitPrice || "-")}</strong> · Stock: <strong>${escapeHtml(info.stockAvailability || "-")}</strong>
-            </div>
-            <div class="gspn-alt-list">${rowsHtml}</div>
-        `;
-
-        box.querySelectorAll("[data-alt-add]").forEach((btn) => {
-            btn.addEventListener("click", () => {
-                const a = alts[Number(btn.dataset.altAdd)];
-                if (a) addPartToCalculator({ ...a, model: partsUIState.modalModel });
-            });
-        });
-        box.querySelectorAll("[data-alt-req]").forEach((btn) => {
-            btn.addEventListener("click", () => {
-                const a = alts[Number(btn.dataset.altReq)];
-                if (a) addPartToRequest({ ...a, model: partsUIState.modalModel });
-            });
-        });
-        box.querySelectorAll("[data-alt-lookup]").forEach((btn) => {
-            btn.addEventListener("click", () => requestAlternatives(btn.dataset.altLookup));
-        });
-        el("btnRefreshKeAlt")?.addEventListener("click", () => queueAltJob(pn, partsUIState.modalSo, partsUIState.modalModel).then(renderAltBox));
-    } else {
-        box.innerHTML = `
-            <div class="gspn-alt-header">
-                <strong>Alternatives for ${escapeHtml(pn)}</strong>
-                <button type="button" id="btnCloseKeAlt" class="gspn-modal-close" style="width:22px;height:22px;font-size:12px;">X</button>
-            </div>
-            <div class="gspn-parts-status is-warn">${escapeHtml(activeAlt?.error || "Could not load alternatives.")}</div>
-        `;
-    }
-
-    el("btnCloseKeAlt")?.addEventListener("click", () => {
-        partsUIState.altPartNo = "";
-        partsUIState.altJobId = null;
-        renderAltBox();
-    });
-    getWorkerUI()?.updateAllIndicators?.();
-}
-
-function renderAltBoxFromCache(pn, cachedRow) {
-    const box = el("gspnPartsAltBox");
-    if (!box) return;
-    const info = cachedRow.alternativesPartInfo || {};
-    const alts = Array.isArray(cachedRow.alternatives) ? cachedRow.alternatives : [];
-    const online = isWorkerOnline();
-    box.style.display = "block";
-    const rowsHtml = alts.length === 0
-        ? `<div class="gspn-meta">${escapeHtml(cachedRow.alternativesError || `No alternative parts listed for ${pn}.`)}</div>`
-        : alts
-              .map((a, idx) => {
-                  const kw = getTechKeywordForRow(a, partsUIState.modalModel);
-                  return `
+    } else if (alts.length > 0) {
+        altBodyHtml = `<div class="gspn-alt-list">${alts
+            .map((a, idx) => {
+                const kw = getTechKeywordForRow(a, partsUIState.modalModel);
+                return `
                     <div class="gspn-alt-item">
                         <div class="gspn-alt-item-top">
                             <button type="button" class="gspn-part-chip" data-alt-lookup="${escapeHtml(a.partNo)}">${escapeHtml(a.partNo)}</button>
@@ -1383,22 +1586,99 @@ function renderAltBoxFromCache(pn, cachedRow) {
                         <div class="gspn-meta">Price: <strong>${escapeHtml(a.unitPrice || "-")}</strong> · Stock: <strong>${escapeHtml(a.stockAvailability || "-")}</strong> · Status: ${escapeHtml(a.salesStatus || "-")}</div>
                     </div>
                 `;
-              })
-              .join("");
+            })
+            .join("")}</div>`;
+    } else if (activeAlt && activeAlt.status === "failed") {
+        altBodyHtml = `<div class="gspn-parts-status is-warn">${escapeHtml(activeAlt.error || "Could not load alternatives.")}</div>`;
+    } else if (bomRow && bomRow.alternativesChecked) {
+        altBodyHtml = `<div class="gspn-meta">${escapeHtml(bomRow.alternativesError || `No alternative parts listed for ${pn}.`)}</div>`;
+    } else {
+        altBodyHtml = `<div class="gspn-meta">No cached alternatives yet. Click <strong>${online ? "Fetch Alternatives" : "Fetch Alternatives (worker offline)"}</strong> to check GSPN.</div>`;
+    }
 
+    const actionPartRow = {
+        partNo: pn,
+        description,
+        unitPrice: unitPrice === "-" ? "" : unitPrice,
+        stockAvailability: stock === "-" ? "" : stock,
+        location: location === "-" ? "" : location,
+        model: partsUIState.modalModel,
+    };
+
+    const modelsCount = catRow && catRow.models && typeof catRow.models === "object" ? Object.keys(catRow.models).length : 0;
+    const histCount = catRow && Array.isArray(catRow.price_history) ? catRow.price_history.length : 0;
+
+    box.style.display = "block";
     box.innerHTML = `
         <div class="gspn-alt-header">
-            <strong>Alternatives for ${escapeHtml(pn)} (Auto-fetched)</strong>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong style="font-family:monospace;font-size:14px;">${escapeHtml(pn)}</strong>
+                <button type="button" id="btnCopyPdPartNo" class="gspn-action-btn" style="padding:1px 6px;font-size:10.5px;" title="Copy part number">Copy</button>
+                ${techKeyword ? `<span class="gspn-kw-badge">${escapeHtml(techKeyword)}</span>` : ""}
+                <span class="gspn-meta" style="font-size:10.5px;">${escapeHtml(sourceLabel)}</span>
+            </div>
             <div style="display:flex;gap:6px;align-items:center;">
-                <button type="button" id="btnRefreshKeAlt" class="gspn-sync-btn ${online ? "is-online" : "is-offline"}" data-gspn-worker-indicator style="padding:2px 7px;font-size:10.5px;">${GEAR_SVG}<span>Refresh</span></button>
+                <span class="gspn-row-actions">
+                    <button type="button" id="btnPdAddCalc" class="gspn-part-add-btn" title="Add to calculator">+</button>
+                    ${canRequestParts() ? `<button type="button" id="btnPdAddReq" class="gspn-part-req-btn" title="Add to Request Parts">${REQ_ICON_SVG}</button>` : ""}
+                </span>
                 <button type="button" id="btnCloseKeAlt" class="gspn-modal-close" style="width:22px;height:22px;font-size:12px;">X</button>
             </div>
         </div>
-        <div class="gspn-meta" style="margin-bottom:6px;">
-            <strong>${escapeHtml(info.partNo || pn)}</strong> · ${escapeHtml(info.description || cachedRow.description || "")} · Price: <strong>${escapeHtml(info.unitPrice || cachedRow.unitPrice || "-")}</strong> · Stock: <strong>${escapeHtml(info.stockAvailability || cachedRow.stockAvailability || "-")}</strong>
+
+        ${catEntry.loading ? `<div class="gspn-meta" style="margin-top:4px;">Loading catalog details...</div>` : ""}
+        ${catEntry.error ? `<div class="gspn-parts-status is-warn" style="margin-top:4px;">${escapeHtml(catEntry.error)}</div>` : ""}
+
+        <div class="gspn-pd-desc">${escapeHtml(description || "No description available.")}</div>
+
+        <div class="gspn-pd-grid">
+            <div class="gspn-pd-kv"><span>Price</span><strong>${escapeHtml(unitPrice)}${unitPrice !== "-" ? " EGP" : ""}</strong></div>
+            <div class="gspn-pd-kv"><span>Stock</span><strong>${escapeHtml(stock)}</strong></div>
+            <div class="gspn-pd-kv"><span>Location</span><strong>${escapeHtml(location)}</strong></div>
+            <div class="gspn-pd-kv"><span>Status</span><strong>${escapeHtml(status)}</strong></div>
+            <div class="gspn-pd-kv"><span>Qty</span><strong>${escapeHtml(qty)}</strong></div>
+            <div class="gspn-pd-kv"><span>Valid</span><strong>${escapeHtml(validFrom)} → ${escapeHtml(validTo)}</strong></div>
         </div>
-        <div class="gspn-alt-list">${rowsHtml}</div>
+
+        <div class="gspn-pd-section">
+            <div class="gspn-pd-section-head">
+                <strong>Alternatives (${alts.length})${altSourceNote ? ` <span class="gspn-meta">· ${escapeHtml(altSourceNote)}</span>` : ""}</strong>
+                <button type="button" id="btnRefreshKeAlt" class="gspn-sync-btn ${online ? "is-online" : "is-offline"}" data-gspn-worker-indicator style="padding:2px 8px;font-size:10.5px;">${GEAR_SVG}<span>${alts.length > 0 ? "Refresh" : "Fetch Alternatives"}</span></button>
+            </div>
+            ${altBodyHtml}
+        </div>
+
+        <div class="gspn-pd-section">
+            <div class="gspn-pd-section-head">
+                <strong>Compatible Models (${modelsCount})</strong>
+            </div>
+            ${buildPartDetailsModelsHtml(catRow && catRow.models)}
+        </div>
+
+        <div class="gspn-pd-section">
+            <div class="gspn-pd-section-head">
+                <strong>Price History (${histCount})</strong>
+            </div>
+            ${buildPartDetailsPriceHistoryHtml(catRow && catRow.price_history)}
+        </div>
+
+        ${buildPartOrdersSectionHtml(pn)}
     `;
+
+    el("btnCopyPdPartNo")?.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(pn);
+            toast(`Copied ${pn}`, "success");
+        } catch {
+            toast("Could not copy to clipboard.", "error");
+        }
+    });
+    el("btnPdAddCalc")?.addEventListener("click", () => addPartToCalculator(actionPartRow));
+    el("btnPdAddReq")?.addEventListener("click", () => addPartToRequest(actionPartRow));
+    el("btnRefreshKeAlt")?.addEventListener("click", () => {
+        queueAltJob(pn, partsUIState.modalSo, partsUIState.modalModel).then(renderAltBox);
+    });
+    el("btnLoadPartOrders")?.addEventListener("click", () => loadOrdersUsingPart(pn));
 
     box.querySelectorAll("[data-alt-add]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -1413,9 +1693,8 @@ function renderAltBoxFromCache(pn, cachedRow) {
         });
     });
     box.querySelectorAll("[data-alt-lookup]").forEach((btn) => {
-        btn.addEventListener("click", () => requestAlternatives(btn.dataset.altLookup));
+        btn.addEventListener("click", () => openPartDetails(btn.dataset.altLookup));
     });
-    el("btnRefreshKeAlt")?.addEventListener("click", () => queueAltJob(pn, partsUIState.modalSo, partsUIState.modalModel).then(renderAltBox));
     el("btnCloseKeAlt")?.addEventListener("click", () => {
         partsUIState.altPartNo = "";
         partsUIState.altJobId = null;
@@ -1424,37 +1703,21 @@ function renderAltBoxFromCache(pn, cachedRow) {
     getWorkerUI()?.updateAllIndicators?.();
 }
 
-async function requestAlternatives(partNo) {
+async function openPartDetails(partNo) {
     const cleanPn = String(partNo || "").trim().toUpperCase();
     if (!cleanPn) return;
     partsUIState.altPartNo = cleanPn;
-
-    // If get_part_data already pre-fetched alternatives for this keyword-matched part, show them immediately
-    const preFetchedRow = partsUIState.allRows.find(
-        (r) => String(r.partNo || "").trim().toUpperCase() === cleanPn && r.alternativesChecked
-    );
-    if (preFetchedRow) {
-        partsUIState.altJobId = null;
-        partsUIState.altInfo = preFetchedRow.alternativesPartInfo || null;
-        partsUIState.altRows = Array.isArray(preFetchedRow.alternatives) ? preFetchedRow.alternatives : [];
-        renderAltBoxFromCache(cleanPn, preFetchedRow);
-        return;
-    }
-
-    const existing = getAltJobsForPart(cleanPn);
-    const completed = existing.find((j) => j.status === "completed");
-    if (completed) {
-        partsUIState.altJobId = completed.id;
-        renderAltBox();
-        return;
-    }
-    if (!isWorkerOnline()) {
-        toast("No GSPN worker online to fetch alternatives.", "error");
-        renderAltBox();
-        return;
-    }
-    await queueAltJob(cleanPn, partsUIState.modalSo, partsUIState.modalModel);
+    partsUIState.altJobId = null;
+    // Render immediately with any local BOM row data, then hydrate from inventory_catalog
     renderAltBox();
+    await fetchPartCatalogDetails(cleanPn);
+    if (partsUIState.altPartNo === cleanPn) {
+        renderAltBox();
+    }
+}
+
+async function requestAlternatives(partNo) {
+    return openPartDetails(partNo);
 }
 
 // ============================================================================
@@ -1476,6 +1739,26 @@ const TABLE_COLS = [
     { key: "icPrice", label: "I/C Price" },
 ];
 
+function rowHasPositivePrice(r) {
+    if (!r) return false;
+    if (parseUnitPrice(r.unitPrice) > 0) return true;
+    if (Array.isArray(r.alternatives)) {
+        for (const a of r.alternatives) {
+            if (parseUnitPrice(a && a.unitPrice) > 0) return true;
+        }
+    }
+    return false;
+}
+
+function rowHasPositiveQty(r) {
+    if (!r) return false;
+    const raw = String(r.quantity || "").trim();
+    if (!raw) return false;
+    const m = raw.match(/-?\d+(?:\.\d+)?/);
+    if (!m) return false;
+    return Number(m[0]) > 0;
+}
+
 function getFilteredRows() {
     const keywords = parseKeywords(partsUIState.keywords);
     const activeColFilters = Object.entries(partsUIState.colFilters || {})
@@ -1483,6 +1766,8 @@ function getFilteredRows() {
         .filter(([, v]) => v.length > 0);
 
     const filtered = partsUIState.allRows.filter((r) => {
+        if (!partsUIState.showEmptyPrice && !rowHasPositivePrice(r)) return false;
+        if (!partsUIState.showEmptyQty && !rowHasPositiveQty(r)) return false;
         if (keywords.length > 0) {
             const hay = `${r.partNo || ""} ${r.techKeyword || ""} ${r.description || ""} ${r.location || ""}`.toLowerCase();
             if (!keywords.some((kw) => hay.includes(kw))) return false;
@@ -1512,12 +1797,44 @@ function updateSummaryText() {
     const total = partsUIState.allRows.length;
     const matched = partsUIState.filteredRows.length;
     const hasFilter =
+        !partsUIState.showEmptyPrice ||
+        !partsUIState.showEmptyQty ||
         parseKeywords(partsUIState.keywords).length > 0 ||
         Object.values(partsUIState.colFilters || {}).some((v) => String(v || "").trim() !== "");
     const verTxt = partsUIState.modalVersions.length ? ` · Ver: ${partsUIState.modalVersions.join(", ")}` : "";
-    summaryEl.textContent = hasFilter
+    const countTxt = hasFilter
         ? `${matched} match(es) out of ${total} part(s)${verTxt}`
         : `${total} part(s)${verTxt}`;
+
+    if (partsUIState.fromCatalogCache) {
+        const locked = !partsUIState.cacheHasExactVersion;
+        const checked = locked || partsUIState.cacheShowAllVersions;
+        const tip = locked
+            ? partsUIState.cacheOrderVersion
+                ? `No cached parts matched order version ${partsUIState.cacheOrderVersion} — showing all versions`
+                : "Order has no version — showing all cached versions"
+            : checked
+            ? `Uncheck to show only order version (${partsUIState.cacheOrderVersion || partsUIState.cacheExactVersions.join(", ")})`
+            : `Check to show all cached versions for ${partsUIState.modalModel}`;
+        summaryEl.innerHTML = `${escapeHtml(countTxt)} <label class="gspn-ver-toggle${locked ? " is-disabled" : ""}" title="${escapeHtml(tip)}"><input type="checkbox" id="chkGspnShowAllVersions"${checked ? " checked" : ""}${locked ? " disabled" : ""}><span>All versions</span></label>`;
+        el("chkGspnShowAllVersions")?.addEventListener("change", (e) => {
+            if (!partsUIState.cacheHasExactVersion) return;
+            const showAll = Boolean(e.target.checked);
+            partsUIState.cacheShowAllVersions = showAll;
+            partsUIState.page = 0;
+            if (showAll) {
+                partsUIState.allRows = partsUIState.cacheAllRows.map((r) => ({ ...r }));
+                partsUIState.modalVersions = [...partsUIState.cacheAllVersions];
+            } else {
+                partsUIState.allRows = partsUIState.cacheExactRows.map((r) => ({ ...r }));
+                partsUIState.modalVersions = [...partsUIState.cacheExactVersions];
+            }
+            renderPartsList();
+        });
+        return;
+    }
+
+    summaryEl.textContent = countTxt;
 }
 
 function buildInlineAltsHtml(row, rowIdx) {
@@ -1559,7 +1876,7 @@ function buildTableRowsHtml(rowsToShow) {
             <td style="text-align:center;"><span class="gspn-row-actions"><button type="button" class="gspn-part-add-btn" data-part-add="${idx}" title="Add to calculator">+</button>${showReq ? `<button type="button" class="gspn-part-req-btn" data-part-req="${idx}" title="Add to Request Parts">${REQ_ICON_SVG}</button>` : ""}</span></td>
             <td>${escapeHtml(r.version)}</td>
             <td>${escapeHtml(r.no)}</td>
-            <td><button type="button" class="gspn-part-chip" data-part-alt="${escapeHtml(r.partNo)}" ${!online ? 'title="Worker offline"' : 'title="Get alternatives"'}>${escapeHtml(r.partNo)}</button></td>
+            <td><button type="button" class="gspn-part-chip" data-part-alt="${escapeHtml(r.partNo)}" title="View part details, models, price history & alternatives">${escapeHtml(r.partNo)}</button></td>
             <td class="gspn-td-desc">${r.techKeyword ? `<span class="gspn-kw-badge">${escapeHtml(r.techKeyword)}</span> ` : ""}${escapeHtml(r.description)}${buildInlineAltsHtml(r, idx)}</td>
             <td>${escapeHtml(r.location)}</td>
             <td>${escapeHtml(r.status)}</td>
@@ -1828,6 +2145,9 @@ function openFromJob(job, initialKeywords = "") {
     const modal = el("gspnPartsModal");
     if (!modal) return;
     const res = job.result || {};
+    partsUIState.fromCatalogCache = false;
+    partsUIState.cacheHasExactVersion = false;
+    partsUIState.cacheShowAllVersions = false;
 
     if (job.task_type === "get_part_alternatives") {
         partsUIState.modalSo = res.so || job.payload?.so || "";
@@ -1923,6 +2243,16 @@ function init() {
     });
     el("gspnPartsKeywordFilter")?.addEventListener("input", (e) => {
         partsUIState.keywords = e.target.value;
+        renderPartsList();
+    });
+    el("chkGspnShowEmptyPrice")?.addEventListener("change", (e) => {
+        partsUIState.showEmptyPrice = Boolean(e.target.checked);
+        partsUIState.page = 0;
+        renderPartsList();
+    });
+    el("chkGspnShowEmptyQty")?.addEventListener("change", (e) => {
+        partsUIState.showEmptyQty = Boolean(e.target.checked);
+        partsUIState.page = 0;
         renderPartsList();
     });
 

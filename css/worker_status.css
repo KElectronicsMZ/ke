@@ -191,6 +191,54 @@
     justify-content: space-between;
 }
 
+.gspn-workers-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: normal;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.gspn-refresh-countdown {
+    font-family: monospace;
+    font-size: 11px;
+    font-weight: 700;
+    min-width: 24px;
+    text-align: right;
+    opacity: 0.78;
+}
+
+.gspn-refresh-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-radius: 5px;
+    border: 1px solid var(--border-color, #475569);
+    background: transparent;
+    color: var(--text-color, #f1f5f9);
+    cursor: pointer;
+    opacity: 0.85;
+    transition: background 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.gspn-refresh-btn:hover {
+    background: rgba(148, 163, 184, 0.18);
+    opacity: 1;
+}
+
+.gspn-refresh-btn:disabled {
+    cursor: wait;
+    opacity: 0.6;
+}
+
+.gspn-refresh-btn.is-spinning svg {
+    animation: gspnWorkerSpin 0.8s linear infinite;
+}
+
 .gspn-workers-list,
 .gspn-jobs-list {
     display: flex;
@@ -1159,6 +1207,16 @@
 }
 .gspn-sync-btn.is-review-prices:hover {
     background: #b45309 !important;
+}
+
+.gspn-sync-btn.is-calc-parts {
+    background: #0284c7 !important;
+    border-color: #0369a1 !important;
+    color: #fff !important;
+    font-weight: 600;
+}
+.gspn-sync-btn.is-calc-parts:hover {
+    background: #0369a1 !important;
 }
 
 .gspn-calc-params { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }

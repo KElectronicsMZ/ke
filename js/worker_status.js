@@ -197,6 +197,9 @@
     let activeTab = "all"; // "all" | "mine"
     let realtimeChannel = null;
     let pollTimer = null;
+    let countdownTimer = null;
+    let nextRefreshAt = 0;
+    let isManualRefreshing = false;
     let subscribed = false;
 
     function getDefaultForKey(key, roleLower = "") {
@@ -1456,9 +1459,63 @@
         }, JOBS_DEBOUNCE_MS);
     }
 
+    function updateRefreshCountdown() {
+        const cdEl = document.getElementById("gspnRefreshCountdown");
+        if (!cdEl) return;
+        if (isManualRefreshing || isFetchingWorkers || isFetchingJobs) {
+            cdEl.textContent = "…";
+            return;
+        }
+        if (!nextRefreshAt) {
+            cdEl.textContent = `${Math.round(REFRESH_INTERVAL_MS / 1000)}s`;
+            return;
+        }
+        const remaining = Math.max(0, Math.ceil((nextRefreshAt - Date.now()) / 1000));
+        cdEl.textContent = `${remaining}s`;
+    }
+
+    function resetPollSchedule() {
+        nextRefreshAt = Date.now() + REFRESH_INTERVAL_MS;
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(() => {
+            nextRefreshAt = Date.now() + REFRESH_INTERVAL_MS;
+            fetchWorkerState();
+        }, REFRESH_INTERVAL_MS);
+        updateRefreshCountdown();
+    }
+
+    function ensureCountdownTimer() {
+        if (countdownTimer) return;
+        countdownTimer = setInterval(updateRefreshCountdown, 1000);
+    }
+
     async function fetchWorkerState(opts = {}) {
         const force = Boolean(opts && opts.force);
+        nextRefreshAt = Date.now() + REFRESH_INTERVAL_MS;
+        updateRefreshCountdown();
         await Promise.all([fetchWorkers({ force }), fetchJobs({ force })]);
+        updateRefreshCountdown();
+    }
+
+    async function handleManualRefresh() {
+        const btn = document.getElementById("btnGspnWorkerRefresh");
+        if (isManualRefreshing) return;
+        isManualRefreshing = true;
+        if (btn) {
+            btn.disabled = true;
+            btn.classList.add("is-spinning");
+        }
+        updateRefreshCountdown();
+        try {
+            await fetchWorkerState({ force: true });
+        } finally {
+            isManualRefreshing = false;
+            resetPollSchedule();
+            if (btn) {
+                btn.disabled = false;
+                btn.classList.remove("is-spinning");
+            }
+        }
     }
 
     function ensureRealtime() {
@@ -1551,6 +1608,9 @@
         }
         if (tabAllBtn) tabAllBtn.addEventListener("click", () => { activeTab = "all"; renderModal(); });
         if (tabMineBtn) tabMineBtn.addEventListener("click", () => { activeTab = "mine"; renderModal(); });
+        const refreshBtn = document.getElementById("btnGspnWorkerRefresh");
+        if (refreshBtn) refreshBtn.addEventListener("click", handleManualRefresh);
+        ensureCountdownTimer();
 
         let tries = 0;
         const bootTimer = setInterval(() => {
@@ -1560,8 +1620,7 @@
                 fetchWorkerPermissions();
                 fetchWorkerState();
                 ensureRealtime();
-                if (pollTimer) clearInterval(pollTimer);
-                pollTimer = setInterval(fetchWorkerState, REFRESH_INTERVAL_MS);
+                resetPollSchedule();
             } else if (tries >= 30) {
                 clearInterval(bootTimer);
             }

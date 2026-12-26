@@ -404,8 +404,8 @@ export function calculateTvPartPrice({ itemType, partPrice, sizeInches, qty = 1 
 }
 
 // Exact formula matching Excel cells I39 (TOTAL PRICE) and J39 (BILLING)
-export function calculateTvQuote({ sizeInches, region = "SAMSUNG LIST", parts = [] }) {
-  const reg = String(region || "SAMSUNG LIST").trim().toUpperCase();
+export function calculateTvQuote({ sizeInches, region = "IN HOME", parts = [] }) {
+  const reg = String(region || "IN HOME").trim().toUpperCase();
   const sz = Number(sizeInches) || 0;
 
   const computedParts = (Array.isArray(parts) ? parts : []).map((p) => {
@@ -629,9 +629,9 @@ export function calculateHaPartPrice({ category, itemType, partPrice, qty = 1 })
 /**
  * Exact formula matching Excel cells I14 (TOTAL PRICE) and J14 (BILLING) for HA categories.
  */
-export function calculateHaQuote({ category, region = "SAMSUNG LIST", parts = [] }) {
+export function calculateHaQuote({ category, region = "IN HOME", parts = [] }) {
   const cat = String(category || "").trim().toUpperCase();
-  const reg = String(region || "SAMSUNG LIST").trim().toUpperCase();
+  const reg = String(region || "IN HOME").trim().toUpperCase();
 
   const computedParts = (Array.isArray(parts) ? parts : []).map((p) => {
     const qty = normalizeQty(p.qty);
@@ -770,7 +770,7 @@ export function guessHaItemType(category, description = "", location = "", optio
 // ============================================================================
 // Unified TV + HA Calculator Entry Point (auto-detects from category or model)
 // ============================================================================
-export function calculateQuote({ model = "", category = "", sizeInches = 0, region = "SAMSUNG LIST", parts = [] } = {}) {
+export function calculateQuote({ model = "", category = "", sizeInches = 0, region = "IN HOME", parts = [] } = {}) {
   const decoded = model ? decodeSamsungModel(model) : null;
   const cat = String(category || decoded?.category || "TV").trim().toUpperCase();
   if (HA_CATEGORIES.includes(cat)) {

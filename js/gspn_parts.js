@@ -58,7 +58,7 @@ const partsUIState = {
     altRows: [],
     calcParts: [],
     calcSize: "",
-    calcRegion: "SAMSUNG LIST",
+    calcRegion: "IN HOME",
     breakdownOpen: false,
     lastQuote: null,
     reqParts: [],
@@ -674,7 +674,7 @@ function renderDock() {
 function computeActiveQuote() {
     const decoded = decodeSamsungModel(partsUIState.modalModel || "");
     const activeCat = decoded.category;
-    const region = partsUIState.calcRegion || "SAMSUNG LIST";
+    const region = partsUIState.calcRegion || "IN HOME";
     if (isHaCategory(activeCat)) {
         return calculateHaQuote({
             category: activeCat,
@@ -1151,14 +1151,20 @@ function syncAllRequestPartsToCalculator() {
             continue;
         }
         const bomRow = findBomRowForPart(pn) || entry.source || {};
+        const description = bomRow.description || entry.source?.description || "";
+        const location = bomRow.location || entry.source?.location || "";
         const parsedPrice = parseUnitPrice(bomRow.unitPrice || entry.source?.unitPrice || 0);
         const itemType = useHa
-            ? guessHaItemType(bomRow.description || "", decoded.category)
-            : guessTvItemType(bomRow.description || "");
+            ? guessHaItemType(decoded.category, description, location, {
+                  subType: decoded.subType,
+                  sizeValue: decoded.sizeValue,
+                  partPrice: parsedPrice,
+              })
+            : guessTvItemType(description, pn);
         partsUIState.calcParts.push({
             id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             partNo: pn,
-            description: bomRow.description || entry.source?.description || "",
+            description,
             techKeyword: bomRow.techKeyword || getTechKeywordForRow(bomRow, modelCode),
             partPrice: parsedPrice,
             qty: entry.qty,
@@ -1189,24 +1195,7 @@ async function queueRequestPartsJob() {
     const inWty = isOrderInWarranty();
     const isCustomerConfirm = isCustomerConfirmReason();
 
-    // Two-step price review gate ONLY for HP030 (Waiting for confirmation from customer):
-    // First click loads all existing + requested parts into the calculator and turns the button orange.
-    // Second click on the orange button confirms & queues the job with skipNewRequest: true.
-    if (isCustomerConfirm && !partsUIState.reqPricesReviewed) {
-        const added = syncAllRequestPartsToCalculator();
-        partsUIState.reqPricesReviewed = true;
-        syncRequestAutoText();
-        renderRequestBox();
-        const calcBox = el("gspnPartsCalcBox");
-        if (calcBox) calcBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        toast(
-            added > 0
-                ? `Loaded ${added} part(s) into the calculator — review prices, then click the orange button again to save.`
-                : "Please review all part prices in the calculator above, then click the orange button again to save.",
-            "info"
-        );
-        return;
-    }
+    // HP030 no longer overrides the button look or gates submission; keep payload flag for worker compatibility.
     const partsPayload = partsUIState.reqParts.map((p) => ({
         partNo: p.partNo,
         qty: Math.max(1, Math.floor(Number(p.qty) || 1)),
@@ -1366,11 +1355,13 @@ function renderRequestBox() {
             <textarea id="keReqRepairDesc" class="gspn-req-textarea" rows="2" placeholder="Leave empty to keep existing GSPN description">${escapeHtml(partsUIState.reqRepairDesc)}</textarea>
         </div>
         <div class="gspn-meta">Any field left empty stays unchanged on GSPN.</div>
-        ${isCustomerConfirmReason() ? `<div class="gspn-meta" style="color:#b45309;font-weight:600;">⚠ HP030 selected: all existing &amp; requested parts are loaded in the calculator above. <strong>New Request (#btnNewMR)</strong> will be skipped — review prices, then click the orange button to save.</div>` : ""}
         <div style="display:flex;justify-content:flex-end;gap:8px;align-items:center;flex-wrap:wrap;">
             ${!online ? `<span class="gspn-meta">No worker online — job will stay queued.</span>` : ""}
-            <button type="button" id="btnKeQueueRequestParts" class="gspn-sync-btn ${isCustomerConfirmReason() ? "is-review-prices" : online ? "is-online" : "is-offline"}" data-gspn-worker-indicator>
-                ${GEAR_SVG}<span>${isCustomerConfirmReason() ? "Review Prices — Save Without MR" : "Request Parts"}</span>
+            <button type="button" id="btnKeCalculateParts" class="gspn-sync-btn is-calc-parts" title="Send requested & existing parts to the calculator above and refill Status Comment & Repair Detail DESC">
+                <span>Calculate Parts</span>
+            </button>
+            <button type="button" id="btnKeQueueRequestParts" class="gspn-sync-btn ${online ? "is-online" : "is-offline"}" data-gspn-worker-indicator>
+                ${GEAR_SVG}<span>Request Parts</span>
             </button>
         </div>
     `;
@@ -1400,20 +1391,7 @@ function renderRequestBox() {
     });
     el("keReqReason")?.addEventListener("change", (e) => {
         partsUIState.reqReason = e.target.value;
-        if (isCustomerConfirmReason()) {
-            const added = syncAllRequestPartsToCalculator();
-            partsUIState.reqPricesReviewed = true;
-            toast(
-                added > 0
-                    ? `Added ${added} part(s) to the calculator — please review prices, then click the orange button to save.`
-                    : "Review all part prices in the calculator above, then click the orange button to save (HP030 skips New Request).",
-                "info"
-            );
-            const calcBox = el("gspnPartsCalcBox");
-            if (calcBox) calcBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        } else {
-            partsUIState.reqPricesReviewed = false;
-        }
+        partsUIState.reqPricesReviewed = false;
         renderRequestBox();
     });
     box.querySelectorAll("[data-req-qty]").forEach((inp) => {
@@ -1452,6 +1430,25 @@ function renderRequestBox() {
         partsUIState.reqRepairDesc = buildDefaultRepairDesc();
         const inp = el("keReqRepairDesc");
         if (inp) inp.value = partsUIState.reqRepairDesc;
+    });
+    el("btnKeCalculateParts")?.addEventListener("click", () => {
+        const added = syncAllRequestPartsToCalculator();
+        partsUIState.reqStatusCommentDirty = false;
+        partsUIState.reqRepairDescDirty = false;
+        partsUIState.reqStatusComment = buildDefaultStatusComment();
+        partsUIState.reqRepairDesc = buildDefaultRepairDesc();
+        const commentInp = el("keReqStatusComment");
+        if (commentInp) commentInp.value = partsUIState.reqStatusComment;
+        const descInp = el("keReqRepairDesc");
+        if (descInp) descInp.value = partsUIState.reqRepairDesc;
+        const calcBox = el("gspnPartsCalcBox");
+        if (calcBox) calcBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        toast(
+            added > 0
+                ? `Added ${added} part(s) to calculator and updated Status Comment & Repair Detail DESC.`
+                : "Calculator synced and Status Comment & Repair Detail DESC updated.",
+            "success"
+        );
     });
     el("btnKeQueueRequestParts")?.addEventListener("click", queueRequestPartsJob);
 }

@@ -378,7 +378,8 @@ function renderTableStructure() {
         // ---------------------------------------
     });
 
-    populateTableRows(window.databaseOrders);
+    if (typeof runFilters === 'function') runFilters();
+    else populateTableRows(window.databaseOrders);
     // Fire resizer
     applyResizableColumns('dataTable', 'sys_cols');
 
@@ -1423,7 +1424,7 @@ if (saveColumnsBtn) {
         
         // Save to LocalStorage so it remembers on next login
         localStorage.setItem('sys_order_' + userKey, JSON.stringify(window.activeColumns));
-        localStorage.setItem('window.hiddenColumns_' + userKey, JSON.stringify(window.hiddenColumns));
+        localStorage.setItem('hiddenColumns_' + userKey, JSON.stringify(window.hiddenColumns));
         
         // Redraw table and close modal
         renderTableStructure();
@@ -1443,7 +1444,7 @@ if (resetColumnsBtn) {
         
         // Wipe customized storage
         localStorage.setItem('sys_order_' + userKey, JSON.stringify(window.activeColumns));
-        localStorage.removeItem('window.hiddenColumns_' + userKey);
+        localStorage.removeItem('hiddenColumns_' + userKey);
         localStorage.removeItem('sys_cols_' + userKey); // Clears customized column widths
         
         renderTableStructure();

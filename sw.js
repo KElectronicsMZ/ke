@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.02'; // Default calculator region to IN HOME
+const CACHE_NAME = 'ke-tech-cache-v5.03'; // BUG-19: claim clients, skip non-GET & API calls
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [
@@ -51,7 +51,7 @@ self.addEventListener('install', (event) => {
     );
 });
 
-// 2. Activate Event: Wipes out old, stale caches when you update the CACHE_NAME
+// 2. Activate Event: Wipes out old, stale caches & claims open tabs immediately
 self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys().then((cacheNames) => {
@@ -63,18 +63,34 @@ self.addEventListener('activate', (event) => {
                     }
                 })
             );
-        })
+        }).then(() => self.clients.claim())
     );
 });
 
-// 3. Intercept network requests (Network-First Strategy)
+// 3. Intercept ONLY GET requests for app assets (never intercept Supabase/OpenRouter API mutations)
 self.addEventListener('fetch', (event) => {
-    if (event.request.url.includes('/api/v1/telephony/')) {
+    const req = event.request;
+    if (req.method !== 'GET') return;
+    const url = req.url || '';
+    if (
+        url.includes('/api/v1/telephony/') ||
+        url.includes('supabase.co/rest/') ||
+        url.includes('supabase.co/auth/') ||
+        url.includes('supabase.co/storage/') ||
+        url.includes('openrouter.ai/')
+    ) {
         return;
     }
+    const isSameOrigin = url.startsWith(self.location.origin);
     event.respondWith(
-        fetch(event.request).catch(() => {
-            return caches.match(event.request);
-        })
+        fetch(req)
+            .then((resp) => {
+                if (isSameOrigin && resp && resp.ok && resp.type === 'basic') {
+                    const copy = resp.clone();
+                    caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+                }
+                return resp;
+            })
+            .catch(() => caches.match(req))
     );
 });

@@ -132,7 +132,7 @@ export function decodeSamsungModel(model) {
     if (/^WW|^WF/.test(clean)) subType = "Front Load";
     else if (/^WD/.test(clean)) subType = "Washer-Dryer";
     else if (/^WA/.test(clean)) subType = "Top Load";
-    const kgMatch = clean.match(/^(?:WW|WA|WF|WD|WV|WR)(\d{2})/);
+    const kgMatch = clean.match(/^(?:WW|WA|WF|WD|WV|WR)(\d{2,3})/);
     let kg = null;
     if (kgMatch) {
       const n = parseInt(kgMatch[1], 10);

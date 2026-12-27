@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.06'; // PERF-6..10: render/ZIP/offline/regex perf
+const CACHE_NAME = 'ke-tech-cache-v5.07'; // IDEA-8: add model_version to ALL_COLUMNS
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

@@ -114,59 +114,79 @@ async function fetchAllRecords(tableName, filterColumn = null, filterValues = nu
     const selectCols = options && typeof options.select === 'string' && options.select.trim()
         ? options.select.trim()
         : '*';
+    const orderByCol = options && typeof options.orderBy === 'string' && options.orderBy.trim()
+        ? options.orderBy.trim()
+        : null;
+    const orderAsc = options && typeof options.ascending === 'boolean' ? options.ascending : true;
+    const throwOnError = Boolean(options && options.throwOnError);
     let allData = [];
-    
+    const failedMessages = [];
+
     // SCENARIO 1: We are looking for a specific, massive list of items (e.g., 500+ SOs)
     if (filterColumn && filterValues && filterValues.length > 0) {
         const URL_SAFE_CHUNK_SIZE = 150; // Max items Supabase can comfortably handle in one URL string
-        
+
         for (let i = 0; i < filterValues.length; i += URL_SAFE_CHUNK_SIZE) {
             const chunk = filterValues.slice(i, i + URL_SAFE_CHUNK_SIZE);
             let from = 0;
             const step = 999;
             let keepFetching = true;
-            
+
             while (keepFetching) {
-                const { data, error } = await supabaseClient
+                let query = supabaseClient
                     .from(tableName)
                     .select(selectCols)
-                    .in(filterColumn, chunk)
-                    .range(from, from + step);
-                    
-                if (error) { 
-                    console.error(`Error fetching ${tableName}: ${error.message}`); 
-                    break; 
+                    .in(filterColumn, chunk);
+                if (orderByCol) {
+                    query = query.order(orderByCol, { ascending: orderAsc });
                 }
-                
-                allData = allData.concat(data);
-                if (data.length <= step) keepFetching = false;
+                const { data, error } = await query.range(from, from + step);
+
+                if (error) {
+                    console.error(`Error fetching ${tableName}: ${error.message}`);
+                    failedMessages.push(error.message);
+                    if (throwOnError) throw new Error(`Error fetching ${tableName}: ${error.message}`);
+                    break;
+                }
+
+                if (data && data.length > 0) allData = allData.concat(data);
+                if (!data || data.length <= step) keepFetching = false;
                 else from += step + 1;
             }
         }
-    } 
+    }
     // SCENARIO 2: We are just downloading a whole table normally
     else {
         let from = 0;
-        const step = 999; 
+        const step = 999;
         let keepFetching = true;
 
         while (keepFetching) {
-            const { data, error } = await supabaseClient
+            let query = supabaseClient
                 .from(tableName)
-                .select(selectCols)
-                .range(from, from + step);
-                
-            if (error) { 
-                console.error(`Error fetching ${tableName}: ${error.message}`); 
-                break; 
+                .select(selectCols);
+            if (orderByCol) {
+                query = query.order(orderByCol, { ascending: orderAsc });
             }
-            
-            allData = allData.concat(data);
-            if (data.length <= step) keepFetching = false;
-            else from += step + 1; 
+            const { data, error } = await query.range(from, from + step);
+
+            if (error) {
+                console.error(`Error fetching ${tableName}: ${error.message}`);
+                failedMessages.push(error.message);
+                if (throwOnError) throw new Error(`Error fetching ${tableName}: ${error.message}`);
+                break;
+            }
+
+            if (data && data.length > 0) allData = allData.concat(data);
+            if (!data || data.length <= step) keepFetching = false;
+            else from += step + 1;
         }
     }
-    
+
+    if (failedMessages.length > 0 && typeof showWorkerToast === 'function') {
+        showWorkerToast(`Warning: partial error loading ${tableName}.`, 'error');
+    }
+
     return allData;
 }
 

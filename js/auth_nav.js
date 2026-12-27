@@ -91,6 +91,9 @@ function initializeBackOfficeAlarm(userRole) {
         supabaseClient.removeChannel(backOfficeChannel);
     }
 
+    // Track SOs already alerted in this session so lock/priority updates don't ring falsely (DB-11)
+    const alertedBackOfficeSos = new Set();
+
     backOfficeChannel = supabaseClient
         .channel('back-office-alerts')
         .on(
@@ -104,6 +107,9 @@ function initializeBackOfficeAlarm(userRole) {
             (payload) => {
                 // Defensive Check: Ensure it wasn't ALREADY in the back office pool
                 if (payload.old && payload.old.status === 'back_office') return;
+                const soKey = payload.new && payload.new.so ? String(payload.new.so) : '';
+                if (soKey && alertedBackOfficeSos.has(soKey)) return;
+                if (soKey) alertedBackOfficeSos.add(soKey);
                 
                 // --- PHASE 3.5: INCREMENT BELL BADGE ---
                 unreadAlarmCount++;

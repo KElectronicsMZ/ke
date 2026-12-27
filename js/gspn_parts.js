@@ -22,6 +22,9 @@ import {
 } from "./shared_from_CollectorExtension/pricing_equations.js";
 import { matchPartTechKeywords, refineMainboardKeywords } from "./shared_from_CollectorExtension/part_keywords.js";
 
+// Expose shared Samsung model decoder for classic scripts (DUP-3)
+window.decodeSamsungModel = decodeSamsungModel;
+
 const GEAR_SVG = `
     <span class="gspn-auto-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24">
@@ -84,11 +87,7 @@ const partsUIState = {
 const el = (id) => document.getElementById(id);
 
 function escapeHtml(val) {
-    return String(val == null ? "" : val)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+    return window.escapeHtml(val);
 }
 
 function formatMoney(n) {

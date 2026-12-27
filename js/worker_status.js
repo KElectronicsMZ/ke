@@ -335,11 +335,7 @@
     }
 
     function escapeHtml(val) {
-        return String(val == null ? "" : val)
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;");
+        return window.escapeHtml(val);
     }
 
     function formatTime(iso) {
@@ -621,9 +617,11 @@
 
             updateSavingButtonLabel(jobKey, `Checking ${totalRows} orders...`);
 
-            const protectedFields = ["status", "rout", "assigned_tech", "carried_in_status", "img1", "calls", "location_link", "vid1", "arrived_at", "left_at"];
+            const protectedFields = Array.isArray(window.PROTECTED_ORDER_FIELDS)
+                ? window.PROTECTED_ORDER_FIELDS
+                : ["status", "rout", "assigned_tech", "carried_in_status", "agree_coord", "complete_coord", "complete_tech", "img1", "calls", "location_link", "vid1", "arrived_at", "left_at"];
 
-            // Protect live fields (identical to Upload a .txt) — fetch only SO + the 10 protected columns
+            // Protect live fields (identical to Upload a .txt via shared core helper) — fetch only SO + protected columns
             const incomingSOs = allRows.map((r) => String(r.so));
             let liveDbOrders = [];
             if (incomingSOs.length > 0 && typeof fetchAllRecords === "function") {
@@ -641,14 +639,16 @@
             const mergedRows = allRows.map((rowObj) => {
                 const liveMatch = liveBySo.get(String(rowObj.so));
                 if (liveMatch) {
-                    const merged = { ...rowObj };
-                    protectedFields.forEach((f) => {
-                        if (liveMatch[f] && String(liveMatch[f]).trim() !== "") {
-                            merged[f] = liveMatch[f];
-                        }
-                    });
                     updated++;
-                    return merged;
+                    return typeof window.mergeProtectedOrderFields === "function"
+                        ? window.mergeProtectedOrderFields(rowObj, liveMatch)
+                        : (() => {
+                            const merged = { ...rowObj };
+                            protectedFields.forEach((f) => {
+                                if (liveMatch[f] && String(liveMatch[f]).trim() !== "") merged[f] = liveMatch[f];
+                            });
+                            return merged;
+                        })();
                 }
                 inserted++;
                 return rowObj;

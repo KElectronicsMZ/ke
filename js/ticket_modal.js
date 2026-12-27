@@ -6,7 +6,6 @@
 
 const detailsModal = document.getElementById('detailsModal');
 const collectedInput = document.getElementById('collectedInput');
-const reasonGroup = document.getElementById('reasonGroup');
 const mainReasonSelect = document.getElementById('mainReasonSelect');
 const subReasonSelect = document.getElementById('subReasonSelect');
 const subReasonContainer = document.getElementById('subReasonContainer');
@@ -154,72 +153,25 @@ window.addEventListener('pagehide', () => {
 });
 // -------------------------------------------
 
-async function openDetailsModal(ticket, viewMode = 'technician', options = {}) {
-    if (navigator.onLine && !options.skipRefresh) {
-        const { data, error } = await supabaseClient.from('orders').select('*').eq('so', ticket.so).single();
-        if (error) { alert('Could not refresh order: ' + error.message); return; }
-        ticket = sanitizeKEPhoneCache(data);
-    }
-
-    if (currentModalHasLock && currentModalLockedSo && String(currentModalLockedSo) !== String(ticket.so)) {
-        await releaseTicketLock(currentModalLockedSo);
-    }
-
-    currentlyViewedTicket = ticket;
-    activeTechTicket = ticket;
-    
-    // --- PHASE 4: CHECK LOCK (reuse locked_by/locked_at from the just-fetched row) ---
-    const lockStatus = await checkAndAcquireLock(ticket.so, {
-        locked_by: ticket.locked_by,
-        locked_at: ticket.locked_at
-    });
-
-    // --- UPDATE THE MODAL HEADER WITH THE SO NUMBER ---
-    const modalHeaders = document.querySelectorAll('#modalSoHeader');
-    modalHeaders.forEach(header => {
-        header.textContent = 'Order Details - SO: ' + ticket.so;
-    });
-    // -------------------------------------------------------
-    // --- WIPE PREVIOUS UPLOAD TEXT ---
-    const progressBox = document.getElementById('uploadProgressContainer');
-    if (progressBox) {
-        progressBox.style.display = 'none';
-        progressBox.innerHTML = '';
-    }
-    // ---------------------------------
-    
+// Shared body renderer for both openDetailsModal and openViewOnlyModal (DUP-5)
+function renderTicketModalBody(ticket, lockStatus) {
     // 1. Render Dynamic Media Links (Shared for both roles)
     renderDynamicMediaLinks(ticket.img1, ticket.vid1, ticket.calls);
 
-    // --- Generate Clickable Phone Links for Modal ---
+    // 2. Generate Clickable Phone Links for Modal
     const p1 = renderKEPhoneContact(ticket, 'phone', 'PRIMARY');
     const p2 = renderKEPhoneContact(ticket, 'phone_2', 'SECONDARY');
     const p3 = renderKEPhoneContact(ticket, 'phone_3', 'TERTIARY', '');
-    // -------------------------------------------------
 
-    // 2. Populate Read-Only Details
-
-    // ---DYNAMIC PURPLE PARTS FOR INSIDE THE TICKET ---
-    // We build the parts list exactly like the outside ticket, ignoring empty slots
-    let modalPartsArray = [];
-    for (let i = 1; i <= 5; i++) {
-        let part = (ticket[`part_${i}`] || '').trim();
-        let qty = (ticket[`qty_${i}`] || '').trim();
-        if (part && part.toUpperCase() !== 'EMPTY') {
-            modalPartsArray.push(`${part} (x${qty && qty.toUpperCase() !== 'EMPTY' ? qty : '1'})`);
-        }
-    }
-    
-    // If we have parts, format the text in purple (#8e24aa) with a wrench icon. Otherwise, print N/A.
-    let modalPartsHtml = modalPartsArray.length > 0 
-        ? `<div style="color: #8e24aa; font-size: 14px; font-weight: bold; margin-bottom: 5px;">🛠️ Parts: ${modalPartsArray.join(', ')}</div>` 
+    // 3. Dynamic purple parts summary via shared core helper (DUP-7)
+    const partsFormatted = typeof window.formatOrderParts === 'function' ? window.formatOrderParts(ticket, '') : '';
+    const modalPartsHtml = partsFormatted
+        ? `<div style="color: #8e24aa; font-size: 14px; font-weight: bold; margin-bottom: 5px;">🛠️ Parts: ${partsFormatted}</div>`
         : `<strong>Parts:</strong> N/A<br>`;
-    // -------------------------------------------------------
 
-    // --- PHASE 2: RETURN & REDO MODAL BANNER ---
+    // 4. Return / Redo Warning Banner
     let returnModalBanner = '';
     const returnValStr = ticket.return ? String(ticket.return).toLowerCase() : '';
-
     if (returnValStr.startsWith('return')) {
         returnModalBanner = `
             <div style="background-color: #d32f2f; color: white; padding: 10px; border-radius: 4px; margin-bottom: 15px; text-align: center; font-weight: bold; font-size: 16px; border: 2px solid #b71c1c;">
@@ -235,9 +187,8 @@ async function openDetailsModal(ticket, viewMode = 'technician', options = {}) {
             </div>
         `;
     }
-    // ------------------------------------------
 
-//=========This code for "Add Priority Banner and Checkbox to Details Modal"=========
+    // 5. High Priority Banner & Checkbox
     let priorityModalBanner = '';
     const isPriorityTicket = ticket.priority === true || ticket.priority === 'true' || ticket.priority === 1;
     if (isPriorityTicket) {
@@ -273,14 +224,11 @@ async function openDetailsModal(ticket, viewMode = 'technician', options = {}) {
         <strong>Assigned Tech:</strong> <span style="color: #1976d2; font-weight: bold;">${ticket.assigned_tech || 'N/A'}</span><br>
         <strong>Route:</strong> ${ticket.rout || 'N/A'}<br>
         <strong>I/O:</strong> ${ticket.io || 'N/A'}<br>
-        
-        <!-- NEW: We replaced the old plain text parts with our dynamic purple HTML -->
         ${modalPartsHtml}
-        
         <strong>Call Details:</strong> ${(window.escapeHtml || String)(ticket.call_details || 'N/A')}
     `;
 
-//=========This code for "Bind modalPriorityCheck change listener in Details Modal"=========
+    // 6. Bind priority toggle handler
     const modalPriorityCheck = document.getElementById('modalPriorityCheck');
     if (modalPriorityCheck && canEditPriority) {
         modalPriorityCheck.addEventListener('change', async (e) => {
@@ -299,6 +247,44 @@ async function openDetailsModal(ticket, viewMode = 'technician', options = {}) {
             }
         });
     }
+}
+
+async function openDetailsModal(ticket, viewMode = 'technician', options = {}) {
+    if (navigator.onLine && !options.skipRefresh) {
+        const { data, error } = await supabaseClient.from('orders').select('*').eq('so', ticket.so).single();
+        if (error) { alert('Could not refresh order: ' + error.message); return; }
+        ticket = sanitizeKEPhoneCache(data);
+    }
+
+    if (currentModalHasLock && currentModalLockedSo && String(currentModalLockedSo) !== String(ticket.so)) {
+        await releaseTicketLock(currentModalLockedSo);
+    }
+
+    currentlyViewedTicket = ticket;
+    activeTechTicket = ticket;
+    
+    // --- PHASE 4: CHECK LOCK (reuse locked_by/locked_at from the just-fetched row) ---
+    const lockStatus = await checkAndAcquireLock(ticket.so, {
+        locked_by: ticket.locked_by,
+        locked_at: ticket.locked_at
+    });
+
+    // --- UPDATE THE MODAL HEADER WITH THE SO NUMBER ---
+    const modalHeaders = document.querySelectorAll('#modalSoHeader');
+    modalHeaders.forEach(header => {
+        header.textContent = 'Order Details - SO: ' + ticket.so;
+    });
+    // -------------------------------------------------------
+    // --- WIPE PREVIOUS UPLOAD TEXT ---
+    const progressBox = document.getElementById('uploadProgressContainer');
+    if (progressBox) {
+        progressBox.style.display = 'none';
+        progressBox.innerHTML = '';
+    }
+    // ---------------------------------
+    
+    // 1 & 2. Populate shared modal body (media, phones, banners, parts, details, priority toggle)
+    renderTicketModalBody(ticket, lockStatus);
 
     // 3. ROLE-BASED UI TOGGLE
     
@@ -398,15 +384,8 @@ document.getElementById('modalCopyBtn').addEventListener('click', () => {
     
     const t = currentlyViewedTicket;
     
-    // Extract and format the parts neatly
-    let partsStr = '';
-    for (let i = 1; i <= 5; i++) {
-        let part = (t[`part_${i}`] || '').trim();
-        let qty = (t[`qty_${i}`] || '').trim();
-        if (part && part.toUpperCase() !== 'EMPTY') {
-            partsStr += `${part} (x${qty && qty.toUpperCase() !== 'EMPTY' ? qty : '1'}) `;
-        }
-    }
+    // Extract and format the parts neatly via shared core helper (DUP-7)
+    const partsStr = typeof window.formatOrderParts === 'function' ? window.formatOrderParts(t, '') : '';
 
 //=========This code for "Add priority to modal copy details"=========
     // Build the giant text block
@@ -465,94 +444,8 @@ async function openViewOnlyModal(ticket, options = {}) {
     const progressBox = document.getElementById('uploadProgressContainer');
     if (progressBox) progressBox.style.display = 'none';
 
-    // 3. Render Dynamic Media Links
-    renderDynamicMediaLinks(ticket.img1, ticket.vid1, ticket.calls);
-
-    // 4. Generate Phone Links
-    const p1 = renderKEPhoneContact(ticket, 'phone', 'PRIMARY');
-    const p2 = renderKEPhoneContact(ticket, 'phone_2', 'SECONDARY');
-    const p3 = renderKEPhoneContact(ticket, 'phone_3', 'TERTIARY', '');
-
-    // 5. Populate Read-Only Details
-
-    // --- DYNAMIC PURPLE PARTS FOR THE VIEW-ONLY TICKET ---
-    let viewPartsArray = [];
-    for (let i = 1; i <= 5; i++) {
-        let part = (ticket[`part_${i}`] || '').trim();
-        let qty = (ticket[`qty_${i}`] || '').trim();
-        if (part && part.toUpperCase() !== 'EMPTY') {
-            viewPartsArray.push(`${part} (x${qty && qty.toUpperCase() !== 'EMPTY' ? qty : '1'})`);
-        }
-    }
-    
-    let viewPartsHtml = viewPartsArray.length > 0 
-        ? `<div style="color: #8e24aa; font-size: 14px; font-weight: bold; margin-bottom: 5px;">🛠️ Parts: ${viewPartsArray.join(', ')}</div>` 
-        : `<strong>Parts:</strong> N/A<br>`;
-    // -------------------------------------------------------
-
-    // --- PHASE 2: RETURN & REDO VIEW-ONLY MODAL BANNER ---
-    let returnViewBanner = '';
-    const returnValStr = ticket.return ? String(ticket.return).toLowerCase() : '';
-
-    if (returnValStr.startsWith('return')) {
-        returnViewBanner = `
-            <div style="background-color: #d32f2f; color: white; padding: 10px; border-radius: 4px; margin-bottom: 15px; text-align: center; font-weight: bold; font-size: 16px; border: 2px solid #b71c1c;">
-                ⚠️ WARNING: RETURN ORDER ⚠️<br>
-                <span style="font-size: 14px; font-weight: normal;">${(window.escapeHtml || String)(ticket.return)}</span>
-            </div>
-        `;
-    } else if (returnValStr.startsWith('redo')) {
-        returnViewBanner = `
-            <div style="background-color: #f57c00; color: white; padding: 10px; border-radius: 4px; margin-bottom: 15px; text-align: center; font-weight: bold; font-size: 16px; border: 2px solid #e65100;">
-                ⚠️ WARNING: REDO ORDER ⚠️<br>
-                <span style="font-size: 14px; font-weight: normal;">${(window.escapeHtml || String)(ticket.return)}</span>
-            </div>
-        `;
-    }
-    // ------------------------------------------
-
-//=========This code for "Add Priority Banner and Checkbox to View Only Modal"=========
-    let priorityViewBanner = '';
-    const isPriorityTicket = ticket.priority === true || ticket.priority === 'true' || ticket.priority === 1;
-    if (isPriorityTicket) {
-        priorityViewBanner = `
-            <div id="modalPriorityBanner" style="background: repeating-linear-gradient(45deg, #fbc02d, #fbc02d 12px, #111 12px, #111 24px); padding: 8px; border-radius: 4px; margin-bottom: 15px; text-align: center; border: 2px solid #fbc02d;">
-                <span style="background: #111; color: #fbc02d; padding: 4px 14px; border-radius: 4px; font-weight: 900; font-size: 14px; letter-spacing: 0.5px; display: inline-block; border: 1px solid #fbc02d;">
-                    ⚡ HIGH PRIORITY — MUST BE FINISHED TODAY (أولوية قصوى) ⚡
-                </span>
-            </div>
-        `;
-    }
-
-    const userRoleStr = currentUser && currentUser.role ? currentUser.role.toLowerCase() : '';
-    const canEditPriority = (userRoleStr.includes('admin') || userRoleStr.includes('manager') || userRoleStr.includes('coordinator')) && !lockStatus.isLocked;
-
-    document.getElementById('modalReadOnlyDetails').innerHTML = lockStatus.message + returnViewBanner + priorityViewBanner + getCarriedInBadgeHtml(ticket.carried_in_status, true) + `
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-            <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: bold; cursor: ${canEditPriority ? 'pointer' : 'not-allowed'}; color: ${isPriorityTicket ? '#fbc02d' : 'var(--text-color)'};">
-                <input type="checkbox" id="modalPriorityCheck" ${isPriorityTicket ? 'checked' : ''} ${canEditPriority ? '' : 'disabled'} style="width: 18px; height: 18px; cursor: ${canEditPriority ? 'pointer' : 'not-allowed'};">
-                <span>⚡ High Priority (أولوية قصوى)</span>
-            </label>
-            <span style="color:#ffb300; font-weight: bold; font-size: 15px;">Days: ${ticket.days || 0}</span>
-        </div>
-        <div class="ticket-row"><span><strong>Name:</strong> ${(window.escapeHtml || String)(ticket.name || 'N/A')} <button type="button" onclick="window.openCustomerOrdersModal()" style="background: #1976d2; color: white; border: none; padding: 2px 8px; border-radius: 4px; font-size: 11px; cursor: pointer; margin-left: 6px; font-weight: bold;">🔍 All Orders</button></span> <span>${p1}</span></div>
-        <div class="ticket-row"><span><strong>Date:</strong> ${ticket.date || 'N/A'}</span> <span>${p2}</span></div>
-        ${p3 ? `<div class="ticket-row"><span><strong>Other phone:</strong></span><span>${p3}</span></div>` : ''}
-        <div class="ticket-row" style="margin-top: 5px;"><strong>Address:</strong> ${(window.escapeHtml || String)(ticket.address || 'N/A')}</div>
-        <div class="ticket-row"><span><strong>Model:</strong> ${ticket.model ? `${ticket.model}${ticket.model_version ? ` (${ticket.model_version})` : ''}` : 'N/A'}</span> <span><strong>SN:</strong> ${ticket.serial || 'N/A'}</span></div>
-        <hr style="border-color: var(--border-color); margin: 12px 0;">
-        <strong>Remark:</strong> ${(window.escapeHtml || String)(ticket.remark || 'N/A')}<br>
-        <strong>Status Comment:</strong> ${(window.escapeHtml || String)(ticket.status_comment || 'N/A')}<br>
-        <strong>Status:</strong> ${ticket.status || 'N/A'}<br>
-        <strong>Assigned Tech:</strong> <span style="color: #1976d2; font-weight: bold;">${ticket.assigned_tech || 'N/A'}</span><br>
-        <strong>Route:</strong> ${ticket.rout || 'N/A'}<br>
-        <strong>I/O:</strong> ${ticket.io || 'N/A'}<br>
-        
-        <!-- NEW: Replaced the old parts format -->
-        ${viewPartsHtml}
-        
-        <strong>Call Details:</strong> ${(window.escapeHtml || String)(ticket.call_details || 'N/A')}
-    `;
+    // 3, 4, 5. Populate shared modal body (media, phones, banners, parts, details, priority toggle)
+    renderTicketModalBody(ticket, lockStatus);
 
     // 6. Force View-Only Mode (Hide all action sections by default)
     document.getElementById('techActionSection').style.display = 'none';
@@ -584,25 +477,7 @@ async function openViewOnlyModal(ticket, options = {}) {
         document.getElementById('confirmCoordBtn').style.display = 'none';
     }
     
-//=========This code for "Bind modalPriorityCheck change listener in View Only Modal"=========
-    const modalPriorityCheck = document.getElementById('modalPriorityCheck');
-    if (modalPriorityCheck && canEditPriority) {
-        modalPriorityCheck.addEventListener('change', async (e) => {
-            const nextVal = e.target.checked;
-            ticket.priority = nextVal;
-            if (typeof editedOrders !== 'undefined' && editedOrders[ticket.so]) editedOrders[ticket.so].priority = nextVal;
-            if (typeof databaseOrders !== 'undefined') {
-                const row = databaseOrders.find(o => String(o.so) === String(ticket.so));
-                if (row) row.priority = nextVal;
-            }
-            const { error: pErr } = await supabaseClient.from('orders').update({ priority: nextVal }).eq('so', ticket.so);
-            if (pErr) {
-                alert("Failed to update priority: " + pErr.message);
-                e.target.checked = !nextVal;
-                ticket.priority = !nextVal;
-            }
-        });
-    }
+    // (Priority toggle listener is already bound inside renderTicketModalBody)
 
     // Reset Follow-Up QA accordion & reload for this SO (stops showing previous ticket's QA/audio)
     const followUpContent = document.getElementById('followUpContent');

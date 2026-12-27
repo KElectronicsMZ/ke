@@ -5,98 +5,16 @@
 // Reasons per checked status, Warranty, Device Types incl. unknown, Date Range).
 // ============================================================================
 
+import { BRANCHES as SHARED_BRANCHES, BRANCH_LABELS } from "./shared_from_CollectorExtension/branches.js";
+import { DEFAULT_STATUSES as STATUSES, DEFAULT_REASONS_BY_STATUS as REASONS_BY_STATUS } from "./shared_from_CollectorExtension/gspn_catalog.js";
+
 (function () {
     const BRANCHES = [
-        { code: "0004969685", label: "Elibrahemia (Alexandria)", checked: true },
-        { code: "0004969681", label: "Kafr El Dawar (Behera)", checked: false },
-        { code: "0004969684", label: "Marsa Matrouh", checked: false },
-        { code: "0004960219", label: "Khalafallah (Amreya)", checked: false },
+        { code: SHARED_BRANCHES.ALEX, label: "Elibrahemia (Alexandria)", checked: true },
+        { code: SHARED_BRANCHES.KAFR, label: `${BRANCH_LABELS[SHARED_BRANCHES.KAFR]} (Behera)`, checked: false },
+        { code: SHARED_BRANCHES.MATROUH, label: BRANCH_LABELS[SHARED_BRANCHES.MATROUH], checked: false },
+        { code: SHARED_BRANCHES.AMREYA, label: BRANCH_LABELS[SHARED_BRANCHES.AMREYA], checked: false },
     ];
-
-    const STATUSES = [
-        { value: "ALL", label: "- Pending (NOT include Repair Completed) -" },
-        { value: "ST010", label: "ST010 Assigned to Service Center" },
-        { value: "ST015", label: "ST015 Acknowledged (ASC)" },
-        { value: "ST025", label: "ST025 Engineer Assigned" },
-        { value: "ST030", label: "ST030 Pending" },
-        { value: "ST035", label: "ST035 Repair Completed" },
-    ];
-
-    const REASONS_BY_STATUS = {
-        ALL: [],
-        ST010: [],
-        ST015: [
-            { value: "HA005", label: "Acknowledged (ASC)[HA005]" },
-            { value: "HA006", label: "Request to Shipping company before repair[HA006]" },
-            { value: "HA007", label: "Pending to pick from customer ( Customer Not available,Natural Disaster etc )[HA007]" },
-            { value: "HA008", label: "Picked from customer[HA008]" },
-            { value: "HA010", label: "Waiting for Product Receive[HA010]" },
-            { value: "HA011", label: "Delivered to ASC[HA011]" },
-            { value: "HA015", label: "Not available Eng'r Capa[HA015]" },
-            { value: "HA021", label: "Customer contacted[HA021]" },
-            { value: "HA022", label: "Customer contact not available (Voicemail created)[HA022]" },
-            { value: "HA023", label: "Customer contact not available (No response)[HA023]" },
-            { value: "HA024", label: "Customer contact not available (Wrong telephone number)[HA024]" },
-            { value: "HAZ08", label: "Product received[HAZ08]" },
-        ],
-        ST025: [
-            { value: "HE003", label: "Need to set Appointment Date[HE003]" },
-            { value: "HE004", label: "Appointment Date is set[HE004]" },
-            { value: "HE005", label: "Repair in progress[HE005]" },
-            { value: "HE010", label: "Engineer Departure(PDA)[HE010]" },
-            { value: "HE015", label: "Engineer Arrived(PDA)[HE015]" },
-            { value: "HE017", label: "Parts ordered[HE017]" },
-            { value: "HE020", label: "Assign to Eng'r after parts received[HE020]" },
-            { value: "HE023", label: "Part Shipped[HE023]" },
-            { value: "HE025", label: "Request to change Eng'r from customer[HE025]" },
-            { value: "HE030", label: "Part Order Rejected, ASC to review[HE030]" },
-            { value: "HE041", label: "Preferred date is after 7days from posting[HE041]" },
-            { value: "HE042", label: "Request for Sr.Engineer visit[HE042]" },
-            { value: "HEZ01", label: "Engineer assigned[HEZ01]" },
-        ],
-        ST030: [
-            { value: "HP005", label: "Monitoring/Aging or Not reproduced[HP005]" },
-            { value: "HP010", label: "Request Tech support (Technical problem)[HP010]" },
-            { value: "HP015", label: "Re-scheduling by Eng'r or ASC[HP015]" },
-            { value: "HP020", label: "Re-scheduling by Customer[HP020]" },
-            { value: "HP023", label: "Re-scheduled due to Environment Problem[HP023]" },
-            { value: "HP025", label: "Customer not available[HP025]" },
-            { value: "HP030", label: "Waiting for confirmation from customer[HP030]" },
-            { value: "HP035", label: "Waiting for confirmation from SAMSUNG[HP035]" },
-            { value: "HP040", label: "Parts Back Ordered (Samsung)[HP040]" },
-            { value: "HP041", label: "Parts Allocated (Samsung)[HP041]" },
-            { value: "HP042", label: "Parts In Transit (Samsung)[HP042]" },
-            { value: "HP043", label: "Parts Arrived but no G/R yet(ASC)[HP043]" },
-            { value: "HP045", label: "Parts not available (ASC)[HP045]" },
-            { value: "HP046", label: "Parts DNA/SNA (ASC)[HP046]" },
-            { value: "HP050", label: "Credit Block[HP050]" },
-            { value: "HP055", label: "Natural disaster[HP055]" },
-            { value: "HP065", label: "Repair In Progress After Parts Receive[HP065]" },
-            { value: "HP066", label: "Loaner set provide[HP066]" },
-            { value: "HP080", label: "[OOW] Waiting for repair price confirmation[HP080]" },
-            { value: "HP081", label: "[OOW] Repair price confirmed[HP081]" },
-            { value: "HP082", label: "[OOW] Repair price declined[HP082]" },
-            { value: "HP091", label: "Re-scheduling (due to Part ETA)[HP091]" },
-            { value: "HP092", label: "Re-visit required (Additional Part)[HP092]" },
-            { value: "HP093", label: "Re-visit required (Defective Part)[HP093]" },
-            { value: "HP094", label: "Re-visit required (Wrong information)[HP094]" },
-            { value: "HP095", label: "Waiting for warranty documents (POP/BOS)[HP095]" },
-            { value: "HPZ21", label: "Ready for pickup from customer[HPZ21]" },
-            { value: "HPZ22", label: "Transportation not available[HPZ22]" },
-            { value: "HPZ26", label: "Checking customer info (address, telephone etc.)[HPZ26]" },
-            { value: "HPZ38", label: "Waiting unit replace/refund/trade-in[HPZ38]" },
-        ],
-        ST035: [
-            { value: "HL005", label: "Repair completed (Wait for delivery by ASC)[HL005]" },
-            { value: "HL006", label: "Request to Shipping company after Repair[HL006]" },
-            { value: "HL010", label: "Waiting for the customer to pick-up (Repair completed)[HL010]" },
-            { value: "HL015", label: "Ship out repaired product[HL015]" },
-            { value: "HL030", label: "MIF/Fenrir error[HL030]" },
-            { value: "HL031", label: "m-GSPN error[HL031]" },
-            { value: "HLZ11", label: "Contacted & confirmed[HLZ11]" },
-            { value: "HLZ12", label: "Customer not contacted / unable to contact[HLZ12]" },
-        ],
-    };
 
     // Share single source of truth for Status -> Reason catalog (used by gspn_parts.js Request Parts)
     window.GSPN_CATALOG = { STATUSES, REASONS_BY_STATUS };
@@ -120,11 +38,7 @@
     const excludedReasonsByStatus = {};
 
     function escapeHtml(val) {
-        return String(val == null ? "" : val)
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;");
+        return window.escapeHtml(val);
     }
 
     function renderBranches() {

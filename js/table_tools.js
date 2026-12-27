@@ -138,77 +138,7 @@ document.addEventListener('paste', (e) => {
     }
 });
 
-// ==========================================
-// --- PHASE 2: CLICK-TO-MOVE ARROWS ---
-// ==========================================
-
-function attachClickMoveLogic(headerRowId, colArray, storageKey, renderCallback) {
-    const headerRow = document.getElementById(headerRowId);
-    const headers = Array.from(headerRow.querySelectorAll('th')); 
-    const skipCount = (headerRowId === 'headerRow' || headerRowId === 'assignHeaderRow') ? 2 : 0; // Skip number and checkbox column
-    
-    headers.slice(skipCount).forEach((th, i) => {
-        const index = i; // Map to the exact array index
-        const leftBtn = th.querySelector('.left-arrow');
-        const rightBtn = th.querySelector('.right-arrow');
-        
-        if (!leftBtn || !rightBtn) return;
-
-        th.addEventListener('click', (e) => {
-            // Ignore clicks on inner elements so sorting and resizing still work normally
-            if (e.target.classList.contains('sort-header') || e.target.classList.contains('delete-col-btn') || e.target.classList.contains('move-arrow') || e.target.classList.contains('resizer')) {
-                return; 
-            }
-
-            const isActive = th.classList.contains('move-active');
-
-            // Turn off all other headers
-            document.querySelectorAll('.move-arrow').forEach(btn => btn.style.display = 'none');
-            document.querySelectorAll('th.move-active').forEach(activeTh => activeTh.classList.remove('move-active'));
-
-            // Turn this one on if it wasn't already open
-            if (!isActive) {
-                th.classList.add('move-active');
-                leftBtn.style.display = 'inline-block';
-                rightBtn.style.display = 'inline-block';
-            }
-        });
-
-        leftBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (index > 0) {
-                const temp = colArray[index];
-                colArray[index] = colArray[index - 1];
-                colArray[index - 1] = temp;
-                saveAndRender();
-            }
-        });
-
-        rightBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (index < colArray.length - 1) {
-                const temp = colArray[index];
-                colArray[index] = colArray[index + 1];
-                colArray[index + 1] = temp;
-                saveAndRender();
-            }
-        });
-
-        function saveAndRender() {
-            const userKey = currentUser ? currentUser.username : 'guest';
-            localStorage.setItem(storageKey + '_' + userKey, JSON.stringify(colArray));
-            renderCallback();
-        }
-    });
-}
-
-// Global click to dismiss the arrows if you click outside the headers
-document.addEventListener('click', (e) => {
-    if (!e.target.closest('th')) {
-        document.querySelectorAll('.move-arrow').forEach(btn => btn.style.display = 'none');
-        document.querySelectorAll('th.move-active').forEach(activeTh => activeTh.classList.remove('move-active'));
-    }
-});
+// (Removed dead attachClickMoveLogic & global click listener -- DEAD-2)
 
 // Bind System Export
 document.getElementById('btnDownloadVisibleSystem').addEventListener('click', () => {

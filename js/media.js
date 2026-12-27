@@ -242,9 +242,6 @@ async function uploadMediaToSupabase(fileObject, soNumber, fileTypeLabel, retrie
 
                 // This event fires constantly as data is pushed through the network!
                 xhr.upload.addEventListener("progress", (event) => {
-                    // DEBUG: Print exactly what the browser sees to the F12 Console
-                    console.log("Upload Progress Fired ->", "Loaded:", event.loaded, "Total:", event.total, "Computable:", event.lengthComputable);
-
                     if (progressLine) {
                         // If the browser knows the total file size, do the math
                         if (event.lengthComputable && event.total > 0) {

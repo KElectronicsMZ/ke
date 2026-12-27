@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.03'; // BUG-19: claim clients, skip non-GET & API calls
+const CACHE_NAME = 'ke-tech-cache-v5.04'; // DUP-1..11, DEAD-1..3: dedup & dead code cleanup
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [
@@ -23,7 +23,7 @@ const ASSETS_TO_CACHE = [
     './js/monitor-dashboard.js',
     './js/callcenter.js',
     './js/settings.js',
-    './js/accounting.js',
+    './js/tracking_ai_shared.js',
     './js/tracking.js',
     './js/tracking_image_audit.js',
     './js/parts_catalog_sync.js',
@@ -37,6 +37,8 @@ const ASSETS_TO_CACHE = [
     './js/gspn_parts.js',
     './js/shared_from_CollectorExtension/pricing_equations.js',
     './js/shared_from_CollectorExtension/part_keywords.js',
+    './js/shared_from_CollectorExtension/branches.js',
+    './js/shared_from_CollectorExtension/gspn_catalog.js',
     './manifest.json' 
 ];
 // 1. Install the Service Worker and save the files to the phone's cache

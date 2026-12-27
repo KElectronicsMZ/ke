@@ -430,7 +430,6 @@ async function applyRoleBasedMenuVisibility() {
     const btnCallCenter = document.getElementById('btnCallCenter');
     const btnSettings = document.getElementById('btnSettings');
     const btnWarehouse = document.getElementById('btnWarehouse');
-    const btnAccounting = document.getElementById('btnAccounting');
     const btnTracking = document.getElementById('btnTracking');
     const btnMyTeam = document.getElementById('btnMyTeam');
     const btnFleetManager = document.getElementById('btnFleetManager');
@@ -444,7 +443,6 @@ async function applyRoleBasedMenuVisibility() {
     if (btnCallCenter) btnCallCenter.style.display = 'none';
     if (btnSettings) btnSettings.style.display = 'none';
     if (btnWarehouse) btnWarehouse.style.display = 'none';
-    if (btnAccounting) btnAccounting.style.display = 'none';
     if (btnTracking) btnTracking.style.display = 'none';
     if (btnMyTeam) btnMyTeam.style.display = 'none';
     if (btnFleetManager) btnFleetManager.style.display = 'none';
@@ -479,7 +477,6 @@ async function applyRoleBasedMenuVisibility() {
     if (btnCallCenter && perms.can_view_call_center) btnCallCenter.style.display = 'flex';
     if (btnSettings && perms.can_view_settings) btnSettings.style.display = 'block';
     if (btnWarehouse && perms.can_view_warehouse) btnWarehouse.style.display = 'flex';
-    if (btnAccounting && perms.can_view_accounting) btnAccounting.style.display = 'block';
     if (btnTracking && perms.can_view_tracking) btnTracking.style.display = 'flex';
     
     // --- PHASE 3: DATABASE-DRIVEN VISIBILITY ---

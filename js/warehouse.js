@@ -7,32 +7,7 @@
 (function() {
 
 // --- WAREHOUSE: DATA PARSING UTILITY ---
-    // Extracts a clean array of required parts from a raw database order row
-    window.parseRequiredParts = function(orderData) {
-        let requiredParts = [];
-        
-        for (let i = 1; i <= 5; i++) {
-            let partName = (orderData[`part_${i}`] || '').trim();
-            let qtyRaw = (orderData[`qty_${i}`] || '').trim();
-
-            // Strict filter: Ignore completely blank fields or the word "EMPTY"
-            if (partName && partName.toUpperCase() !== 'EMPTY') {
-                
-                // Convert quantity to a strict number, default to 1 if they left it blank
-                let qty = parseInt(qtyRaw, 10);
-                if (isNaN(qty) || qty <= 0) {
-                    qty = 1; 
-                }
-
-                requiredParts.push({
-                    part_name: partName,
-                    required_qty: qty
-                });
-            }
-        }
-        
-        return requiredParts;
-    };
+    // window.parseRequiredParts is now shared from js/core.js (DUP-7).
 
     // --- WAREHOUSE: SEARCH & RENDER LOGIC ---
     const whSearchInput = document.getElementById('whSearchInput');

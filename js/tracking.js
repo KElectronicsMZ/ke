@@ -176,7 +176,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     let activeModalItemId = null;
     let lastInspectedItemId = null;
     let usageTotals = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, cost: 0 };
-    let orderCache = {};
+    let orderCache = (window.TrackingAIShared && window.TrackingAIShared.sharedOrderCache) || {};
     let knownTechUsernames = [];
 
     // DOM refs
@@ -229,46 +229,10 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     const btnAuditPrev = document.getElementById('btnAuditPrev');
     const btnAuditNext = document.getElementById('btnAuditNext');
 
-    // ---------------- Helpers ----------------
-    function esc(val) {
-        return String(val ?? '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
-    }
-
-    function toHtmlDate(d) {
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return `${y}-${m}-${day}`;
-    }
-
-    function htmlDateToDbDate(htmlDate) {
-        if (!htmlDate) return '';
-        const parts = htmlDate.split('-');
-        if (parts.length !== 3) return '';
-        return `${parts[2]}-${parts[1]}-${parts[0]}`;
-    }
-
-    function buildDbDateRange(fromHtml, toHtml) {
-        const dates = [];
-        const start = new Date(`${fromHtml}T00:00:00`);
-        const end = new Date(`${toHtml}T00:00:00`);
-        if (isNaN(start.getTime()) || isNaN(end.getTime()) || start > end) return dates;
-        const cur = new Date(start);
-        let guard = 0;
-        while (cur <= end && guard < 120) {
-            const dd = String(cur.getDate()).padStart(2, '0');
-            const mm = String(cur.getMonth() + 1).padStart(2, '0');
-            const yyyy = cur.getFullYear();
-            dates.push(`${dd}-${mm}-${yyyy}`);
-            cur.setDate(cur.getDate() + 1);
-            guard++;
-        }
-        return dates;
-    }
+    // ---------------- Helpers (shared via js/tracking_ai_shared.js — DUP-6) ----------------
+    const esc = (val) => window.TrackingAIShared.esc(val);
+    const toHtmlDate = (d) => window.TrackingAIShared.toHtmlDate(d);
+    const buildDbDateRange = (fromHtml, toHtml) => window.TrackingAIShared.buildDbDateRange(fromHtml, toHtml, 120);
 
     function getSelectedModel() {
         if (modelSelect && modelSelect.value === '__custom__') {
@@ -394,36 +358,11 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
 
     function getOrderPartsSummary(order) {
         if (!order) return '';
-        const list = [];
-        for (let i = 1; i <= 5; i++) {
-            const p = String(order[`part_${i}`] || '').trim();
-            const q = String(order[`qty_${i}`] || '').trim();
-            if (p && p.toUpperCase() !== 'EMPTY') {
-                list.push(`${p}${q && q.toUpperCase() !== 'EMPTY' ? ` x${q}` : ''}`);
-            }
-        }
-        return list.join(', ');
+        const parsed = typeof window.parseRequiredParts === 'function' ? window.parseRequiredParts(order) : [];
+        return parsed.map(p => `${p.part_name} x${p.required_qty}`).join(', ');
     }
 
-    function extractJsonObject(text) {
-        if (!text) return null;
-        let cleaned = String(text).trim();
-        cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-        try {
-            return JSON.parse(cleaned);
-        } catch (_) {
-            const start = cleaned.indexOf('{');
-            const end = cleaned.lastIndexOf('}');
-            if (start !== -1 && end > start) {
-                try {
-                    return JSON.parse(cleaned.slice(start, end + 1));
-                } catch (_) {
-                    return null;
-                }
-            }
-            return null;
-        }
-    }
+    const extractJsonObject = (text) => window.TrackingAIShared.extractJsonObject(text);
 
     function updateProgress(current, total, message) {
         if (!progressBox) return;
@@ -473,17 +412,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         return profilesRoleCache;
     }
 
-    async function fetchOrdersMap(soList) {
-        const unique = [...new Set((soList || []).map(s => String(s || '').trim()).filter(Boolean))];
-        const missing = unique.filter(so => !orderCache[so]);
-        if (missing.length > 0) {
-            const rows = await fetchAllRecords('orders', 'so', missing);
-            (rows || []).forEach(o => {
-                if (o && o.so) orderCache[String(o.so).trim()] = o;
-            });
-        }
-        return orderCache;
-    }
+    const fetchOrdersMap = (soList) => window.TrackingAIShared.fetchOrdersMap(soList, orderCache);
 
     async function loadSingleOrderItems(soNumber) {
         const cleanSo = String(soNumber || '').trim();

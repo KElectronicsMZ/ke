@@ -47,7 +47,6 @@
         { col: 'can_view_call_center', label: 'Call Center' },
         { col: 'can_view_settings', label: 'Settings (Admin)' },
         { col: 'can_view_warehouse', label: 'Warehouse' },
-        { col: 'can_view_accounting', label: 'Accounting' },
         { col: 'can_view_tracking', label: 'Tracking' },
         { col: 'can_view_my_team', label: 'My Team' },
         { col: 'can_view_fleet', label: 'Drivers Fleet' }

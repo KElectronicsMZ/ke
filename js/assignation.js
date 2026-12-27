@@ -122,17 +122,9 @@ function sanitizeArabicAddress(text) {
     return clean;
 }
 
-// Helper: Replicates the AHK Model Category Suffix Engine
+// Helper: Delegates to shared decodeSamsungModel classifier in js/core.js (DUP-3)
 function getDeviceType(modelVal) {
-    if (!modelVal) return "";
-    const upperModel = String(modelVal).toUpperCase().trim();
-    const prefix2 = upperModel.substring(0, 2);
-
-    if (["UA", "LH", "HG", "LS", "PS", "QA", "LS", "HT", "QA", "QN","QE","UN", "UE"].includes(prefix2) || upperModel.includes("VDE")) return "TV";
-    if (["RT", "RS", ,"RB","RF", "RZ", "WW", "WF", "WA", "WD"].includes(prefix2) || upperModel.includes("REF") || upperModel.includes("WSM")) return "HA";
-    if (["AR", "AC"].includes(prefix2) || upperModel.includes("ACN")) return "AC";
-    
-    return "";
+    return typeof window.classifyOrderDevice === 'function' ? window.classifyOrderDevice(modelVal) : "";
 }
 
 document.getElementById('btnAutoRoute').addEventListener('click', async () => {
@@ -723,12 +715,6 @@ function renderAssignationTable(dataToRender = assignationOrders) {
             filterTd.appendChild(filterSelect);
             filterRow.appendChild(filterTd);
         });
-
-        attachClickMoveLogic('assignHeaderRow', ASSIGN_COLUMNS, 'assign_order', () => {
-            document.getElementById('assignHeaderRow').innerHTML = ''; // Force header redraw
-            document.getElementById('assignFilterRow').innerHTML = ''; // Force filter redraw
-            renderAssignationTable();
-        });
     }
 
     // --- REFRESH DROPDOWN OPTIONS EVERY TIME DATA IS FETCHED ---
@@ -1228,20 +1214,8 @@ function sortAssignationColumn(colKey) {
         }
 
         if (colKey === 'date' && valA && valB) {
-            const parseKeDate = (str) => {
-                const s = String(str).trim();
-                const isDotMdy = s.includes('.');
-                const parts = s.split(/[\.\/\-]/);
-                if (parts.length !== 3) return 0;
-                const d = parseInt(isDotMdy ? parts[1] : parts[0], 10);
-                const m = parseInt(isDotMdy ? parts[0] : parts[1], 10) - 1;
-                let y = parseInt(parts[2], 10);
-                if (isNaN(d) || isNaN(m) || isNaN(y)) return 0;
-                if (y < 100) y += 2000;
-                return new Date(y, m, d).getTime();
-            };
-            const timeA = parseKeDate(valA);
-            const timeB = parseKeDate(valB);
+            const timeA = typeof window.parseKeDateMs === 'function' ? window.parseKeDateMs(valA, 0) : 0;
+            const timeB = typeof window.parseKeDateMs === 'function' ? window.parseKeDateMs(valB, 0) : 0;
             if (timeA || timeB) {
                 return currentDir === 'asc' ? timeA - timeB : timeB - timeA;
             }
@@ -1300,7 +1274,7 @@ document.getElementById('stageTomorrowBtn').addEventListener('click', async () =
     } else {
         alert("Orders successfully staged for tomorrow!");
         // Clear the screen so it's ready for the next batch
-        localStorage.removeItem('assign_backup_' + (currentUser ? currentUser.username : 'guest'));
+        // (Removed dead assign_backup_ localStorage cleanup — DEAD-2)
         document.getElementById('assignRestoreLocalBtn').style.display = 'none';
         assignationOrders = [];
         editedAssignations = {};
@@ -1414,7 +1388,7 @@ document.getElementById('assignNowInstantBtn').addEventListener('click', async (
         alert("⚡ Success! Orders instantly dispatched to the technicians!" + reassignNote);
         
         // Clear the screen ready for the next batch
-        localStorage.removeItem('assign_backup_' + (currentUser ? currentUser.username : 'guest'));
+        // (Removed dead assign_backup_ localStorage cleanup — DEAD-2)
         document.getElementById('assignRestoreLocalBtn').style.display = 'none';
         assignationOrders = [];
         editedAssignations = {};

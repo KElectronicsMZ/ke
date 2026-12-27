@@ -4,7 +4,6 @@ const monitorPage = document.getElementById('monitorPage');
 
 // NEW TRACKING DATASETS FOR MONITOR SPLIT
 let monitorTrackingRows = []; 
-let editedMonitorRows = {};  
 const MONITOR_TABLE_NAME = 'repair_log'; // Your secondary table name in Supabase
 let currentFilteredMonitorRows = [];
 
@@ -251,13 +250,8 @@ function enableMonitorMetricKeyboard(container) {
     });
 }
 
-// --- FAST DATE BUTTONS ---
-const formatHtmlDate = (dateObj) => {
-    const y = dateObj.getFullYear();
-    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-    const d = String(dateObj.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-};
+// --- FAST DATE BUTTONS (uses shared window.formatInputDate from js/core.js — DUP-4) ---
+const formatHtmlDate = (dateObj) => (typeof window.formatInputDate === 'function' ? window.formatInputDate(dateObj) : '');
 
 document.getElementById('btnMonitorToday').addEventListener('click', () => {
     const now = new Date();
@@ -722,15 +716,8 @@ document.getElementById('btnMonitor').addEventListener('click', () => {
     
 
     
-    const formatInputDate = (dateObj) => {
-        const y = dateObj.getFullYear();
-        const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-        const d = String(dateObj.getDate()).padStart(2, '0');
-        return `${y}-${m}-${d}`;
-    };
-
-    document.getElementById('monitorStartDate').value = formatInputDate(firstDay);
-    document.getElementById('monitorEndDate').value = formatInputDate(now);
+    document.getElementById('monitorStartDate').value = formatHtmlDate(firstDay);
+    document.getElementById('monitorEndDate').value = formatHtmlDate(now);
     // -----------------------------------------------
 
     // Call the engine once. It will automatically read the default "This Month" dates we just set!

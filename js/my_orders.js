@@ -159,26 +159,10 @@ function sortMyOrders(colKey) {
 
         if (colKey === 'days') return currentDir === 'asc' ? Number(valA) - Number(valB) : Number(valB) - Number(valA);
 
-        //=========This code for "Robust Multi-Format Date Sorting Engine (My Orders)"=========
+        //=========This code for "Robust Multi-Format Date Sorting Engine (My Orders — DUP-4)"=========
         if (colKey === 'date') {
-            const parseDateValue = (str) => {
-                if (!str) return 0;
-                if (typeof str !== 'string') return 0;
-                const cleanStr = str.trim();
-                const isDotMdy = cleanStr.includes('.');
-                const parts = cleanStr.split(/[\.\/\-]/);
-                if (parts.length !== 3) return 0;
-                // DD-MM-YYYY (KE standard) vs legacy dotted MM.DD.YYYY (GSPN)
-                const d = parseInt(isDotMdy ? parts[1] : parts[0], 10);
-                const m = parseInt(isDotMdy ? parts[0] : parts[1], 10) - 1;
-                let y = parseInt(parts[2], 10);
-                if (isNaN(m) || isNaN(d) || isNaN(y)) return 0;
-                if (y < 100) y += 2000;
-                const ts = new Date(y, m, d).getTime();
-                return isNaN(ts) ? 0 : ts;
-            };
-            const timeA = parseDateValue(valA);
-            const timeB = parseDateValue(valB);
+            const timeA = typeof window.parseKeDateMs === 'function' ? window.parseKeDateMs(valA, 0) : 0;
+            const timeB = typeof window.parseKeDateMs === 'function' ? window.parseKeDateMs(valB, 0) : 0;
             if (!timeA && !timeB) return 0;
             if (!timeA) return 1;
             if (!timeB) return -1;
@@ -604,17 +588,10 @@ function renderTickets(tickets, viewMode = 'technician') {
             const p2 = renderKEPhoneContact(ticket, 'phone_2', 'SECONDARY', '');
             // -----------------------------------------------------------
 
-            // --- NEW: EXTRACT AND FORMAT PARTS FOR THE OUTSIDE CARD ---
-            let partsArray = [];
-            for (let i = 1; i <= 5; i++) {
-                let part = (ticket[`part_${i}`] || '').trim();
-                let qty = (ticket[`qty_${i}`] || '').trim();
-                if (part && part.toUpperCase() !== 'EMPTY') {
-                    partsArray.push(`${part} (x${qty && qty.toUpperCase() !== 'EMPTY' ? qty : '1'})`);
-                }
-            }
-            let partsHtml = partsArray.length > 0 ? `<div style="color: #8e24aa; font-size: 13px; font-weight: bold; margin-top: 8px; padding-top: 5px; border-top: 1px dashed var(--border-color);">🛠️ Parts: ${partsArray.join(', ')}</div>` : '';
-            // ----------------------------------------------------------
+            // --- EXTRACT AND FORMAT PARTS VIA SHARED CORE HELPER (DUP-7) ---
+            const partsStr = typeof window.formatOrderParts === 'function' ? window.formatOrderParts(ticket, '') : '';
+            let partsHtml = partsStr ? `<div style="color: #8e24aa; font-size: 13px; font-weight: bold; margin-top: 8px; padding-top: 5px; border-top: 1px dashed var(--border-color);">🛠️ Parts: ${partsStr}</div>` : '';
+            // ---------------------------------------------------------------
 
 //=========This code for "Inject priorityBadgeHtml in Driver view card"=========
             // --- PHASE 2: UI RENDERING (DRIVER VS STANDARD) ---

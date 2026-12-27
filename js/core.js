@@ -325,3 +325,137 @@ if (savedTheme) {
 function normalizeDbUsername(name) {
     return name ? String(name).trim().toLowerCase() : '';
 }
+
+// =========================================================================
+// --- SHARED HELPERS (DUP-1, DUP-3, DUP-4, DUP-7) ---
+// =========================================================================
+
+// DUP-1: Single source of truth for live-protected fields when importing orders
+window.PROTECTED_ORDER_FIELDS = [
+    'status', 'rout', 'assigned_tech', 'carried_in_status',
+    'agree_coord', 'complete_coord', 'complete_tech',
+    'img1', 'calls', 'location_link', 'vid1', 'arrived_at', 'left_at'
+];
+
+window.mergeProtectedOrderFields = function(incomingRow, liveMatch) {
+    const merged = { ...incomingRow };
+    if (!liveMatch) return merged;
+    window.PROTECTED_ORDER_FIELDS.forEach((field) => {
+        const liveVal = liveMatch[field];
+        if (liveVal !== undefined && liveVal !== null && String(liveVal).trim() !== '') {
+            merged[field] = liveVal;
+        }
+    });
+    return merged;
+};
+
+// DUP-3: Unified Samsung model -> route suffix classifier (delegates to shared decodeSamsungModel)
+window.classifyOrderDevice = function(modelVal) {
+    if (!modelVal) return '';
+    if (typeof window.decodeSamsungModel === 'function') {
+        const info = window.decodeSamsungModel(modelVal);
+        const cat = info && info.category ? info.category : 'UNKNOWN';
+        if (cat === 'TV' || cat === 'MONITOR' || cat === 'AUDIO') return 'TV';
+        if (cat === 'AC') return 'AC';
+        if (cat === 'FRIDGE' || cat === 'WASHER' || cat === 'DRYER' || cat === 'DISHWASHER' || cat === 'MICROWAVE' || cat === 'VACUUM') return 'HA';
+        return '';
+    }
+    const upperModel = String(modelVal).toUpperCase().trim();
+    const prefix2 = upperModel.substring(0, 2);
+    if (['UA', 'LH', 'HG', 'LS', 'PS', 'QA', 'QN', 'QE', 'UN', 'UE', 'HT'].includes(prefix2) || upperModel.includes('VDE')) return 'TV';
+    if (['RT', 'RS', 'RB', 'RF', 'RZ', 'WW', 'WF', 'WA', 'WD', 'DV', 'DW', 'MW', 'ME', 'MC', 'VS'].includes(prefix2) || upperModel.includes('REF') || upperModel.includes('WSM')) return 'HA';
+    if (['AR', 'AC'].includes(prefix2) || upperModel.includes('ACN')) return 'AC';
+    return '';
+};
+
+// DUP-4: Single set of date parsers & formatters used across KE System
+// Handles: YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD, DD-MM-YYYY, DD/MM/YYYY, DD.MM.YYYY, MM/DD/YYYY (when middle > 12)
+window.parseKeDateMs = function(dateStr, fallback = 0) {
+    if (!dateStr) return fallback;
+    const clean = String(dateStr).trim().split(' ')[0];
+    if (!clean) return fallback;
+    const parts = clean.split(/[-/.]/);
+    if (parts.length !== 3) {
+        const parsed = Date.parse(dateStr);
+        return Number.isNaN(parsed) ? fallback : parsed;
+    }
+    const a = parseInt(parts[0], 10);
+    const b = parseInt(parts[1], 10);
+    const c = parseInt(parts[2], 10);
+    if ([a, b, c].some(Number.isNaN)) return fallback;
+
+    let year, month, day;
+    if (parts[0].length === 4) {
+        year = a; month = b; day = c;
+    } else if (parts[2].length === 4 || parts[2].length === 2) {
+        year = parts[2].length === 2 ? c + 2000 : c;
+        if (b > 12 && a <= 12) {
+            // Unambiguous MM/DD/YYYY
+            month = a; day = b;
+        } else {
+            // Default KE / Egypt format: DD-MM-YYYY / DD.MM.YYYY / DD/MM/YYYY
+            day = a; month = b;
+        }
+    } else {
+        const parsed = Date.parse(dateStr);
+        return Number.isNaN(parsed) ? fallback : parsed;
+    }
+    const d = new Date(year, month - 1, day);
+    return Number.isNaN(d.getTime()) ? fallback : d.getTime();
+};
+
+window.formatInputDate = function(dateObj = new Date()) {
+    const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+    if (Number.isNaN(d.getTime())) return '';
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+};
+
+window.formatKeDate = function(dateObj = new Date()) {
+    const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+    if (Number.isNaN(d.getTime())) return '';
+    const day = String(d.getDate()).padStart(2, '0');
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const y = d.getFullYear();
+    return `${day}-${m}-${y}`;
+};
+
+window.buildKeDateRange = function(fromHtml, toHtml) {
+    if (!fromHtml || !toHtml) return [];
+    const start = new Date(`${fromHtml}T00:00:00`);
+    const end = new Date(`${toHtml}T00:00:00`);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return [];
+    const out = [];
+    const cur = new Date(start);
+    let safety = 0;
+    while (cur <= end && safety < 400) {
+        out.push(window.formatKeDate(cur));
+        cur.setDate(cur.getDate() + 1);
+        safety++;
+    }
+    return out;
+};
+
+// DUP-7: Shared part_1..5 / qty_1..5 parser & formatter
+window.parseRequiredParts = function(orderData) {
+    const parts = [];
+    if (!orderData) return parts;
+    for (let i = 1; i <= 5; i++) {
+        const partName = String(orderData[`part_${i}`] || '').trim();
+        const rawQty = String(orderData[`qty_${i}`] || '').trim();
+        if (partName && partName.toUpperCase() !== 'EMPTY') {
+            const parsedQty = rawQty && rawQty.toUpperCase() !== 'EMPTY' ? parseInt(rawQty, 10) : 1;
+            const qty = !Number.isNaN(parsedQty) && parsedQty > 0 ? parsedQty : 1;
+            parts.push({ part_name: partName, required_qty: qty, qty });
+        }
+    }
+    return parts;
+};
+
+window.formatOrderParts = function(orderData, emptyText = '') {
+    const parts = window.parseRequiredParts(orderData);
+    if (parts.length === 0) return emptyText;
+    return parts.map(p => `${p.part_name} (x${p.required_qty})`).join(', ');
+};

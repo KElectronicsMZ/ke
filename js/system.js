@@ -5,22 +5,7 @@ let systemCurrentPage = 0;
 let lastSystemDisplayData = [];
 
 function parseSystemOrderDateMs(val) {
-    const s = String(val || '').trim();
-    if (!s) return 0;
-    let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
-    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime() || 0;
-    m = s.match(/^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})/);
-    if (m) {
-        const a = Number(m[1]);
-        const b = Number(m[3]);
-        const y = Number(m[4]);
-        const isMonthFirst = (m[2] === '.' || m[2] === '/') && a <= 12 && b > 12;
-        const day = isMonthFirst ? b : a;
-        const month = isMonthFirst ? a : b;
-        return new Date(y, month - 1, day).getTime() || 0;
-    }
-    const fallback = Date.parse(s);
-    return Number.isNaN(fallback) ? 0 : fallback;
+    return typeof window.parseKeDateMs === 'function' ? window.parseKeDateMs(val, 0) : 0;
 }
 
 function sortSystemOrdersNewestFirst(list) {
@@ -382,8 +367,6 @@ function renderTableStructure() {
     else populateTableRows(window.databaseOrders);
     // Fire resizer
     applyResizableColumns('dataTable', 'sys_cols');
-
-    attachClickMoveLogic('headerRow', window.activeColumns, 'sys_order', renderTableStructure);
 }
 
 function renderSystemTablePager(startIdx, endIdx, total, totalPages, page) {
@@ -908,37 +891,11 @@ document.getElementById('txtFileInput').addEventListener('change', (e) => {
                     });
 
                     if (rowObj.so) {
-                        // LIVE STATUS & ROUTE PROTECTION: Consult Supabase, not the screen
-                        const liveMatch = liveDbOrders.find(o => String(o.so) === String(rowObj.so)) || {};
-
-                        if (liveMatch.status && String(liveMatch.status).trim() !== '') {
-                            // Keep the existing live status instead of deleting it
-                            rowObj.status = liveMatch.status; 
+                        // LIVE STATUS & ROUTE PROTECTION: Consult Supabase via shared core helper (DUP-1)
+                        const liveMatch = liveDbOrders.find(o => String(o.so) === String(rowObj.so));
+                        if (liveMatch && typeof window.mergeProtectedOrderFields === 'function') {
+                            rowObj = window.mergeProtectedOrderFields(rowObj, liveMatch);
                         }
-                        if (liveMatch.rout && String(liveMatch.rout).trim() !== '') {
-                            // Keep the existing live route instead of deleting it
-                            rowObj.rout = liveMatch.rout; 
-                        }
-                        if (liveMatch.assigned_tech && String(liveMatch.assigned_tech).trim() !== '') {
-                            // Keep the existing assigned technician instead of deleting it
-                            rowObj.assigned_tech = liveMatch.assigned_tech; 
-                        }
-                        if (liveMatch.carried_in_status && String(liveMatch.carried_in_status).trim() !== '') {
-                            // Keep the existing carried-in status instead of deleting it
-                            rowObj.carried_in_status = liveMatch.carried_in_status;
-                        }
-                        
-                        // Protect coordinator credit & historical media fields from blank TXT cells
-                        const protectedFields = [
-                            'agree_coord', 'complete_coord', 'complete_tech',
-                            'img1', 'calls', 'location_link', 'vid1', 'arrived_at', 'left_at'
-                        ];
-                        protectedFields.forEach(field => {
-                            if ((!rowObj[field] || String(rowObj[field]).trim() === '') && liveMatch[field] && String(liveMatch[field]).trim() !== '') {
-                                rowObj[field] = liveMatch[field];
-                            }
-                        });
-                        // ------------------------------------
 
                         if (!window.editedOrders[rowObj.so]) window.editedOrders[rowObj.so] = {};
                         window.editedOrders[rowObj.so] = { ...window.editedOrders[rowObj.so], ...rowObj };
@@ -1042,21 +999,11 @@ function sortColumn(colKey) {
             return currentDir === 'asc' ? Number(valA) - Number(valB) : Number(valB) - Number(valA);
         }
 
-        // 2. DATA TYPE: DATE (Supports DD-MM-YYYY, DD/MM/YY, and legacy MM.DD.YYYY)
+        // 2. DATA TYPE: DATE (uses shared window.parseKeDateMs — DUP-4)
         if (colKey === 'date' && valA && valB) {
-            const parseKeDate = (str) => {
-                const s = String(str).trim();
-                const isDotMdy = s.includes('.');
-                const parts = s.split(/[\.\/\-]/);
-                if (parts.length !== 3) return 0;
-                const d = parseInt(isDotMdy ? parts[1] : parts[0], 10);
-                const m = parseInt(isDotMdy ? parts[0] : parts[1], 10) - 1;
-                let y = parseInt(parts[2], 10);
-                if (isNaN(d) || isNaN(m) || isNaN(y)) return 0;
-                if (y < 100) y += 2000;
-                return new Date(y, m, d).getTime();
-            };
-            return currentDir === 'asc' ? parseKeDate(valA) - parseKeDate(valB) : parseKeDate(valB) - parseKeDate(valA);
+            return currentDir === 'asc'
+                ? parseSystemOrderDateMs(valA) - parseSystemOrderDateMs(valB)
+                : parseSystemOrderDateMs(valB) - parseSystemOrderDateMs(valA);
         }
 
         // 3. DATA TYPE: DEFAULT TEXT STRINGS
@@ -1201,14 +1148,14 @@ document.getElementById('btnAgreeCoord').addEventListener('click', async () => {
     // ------------------------------------
 
     const { date, time } = getCurrentDateTime();
-    window.currentUsername = window.currentUser ? window.currentUser.username : 'Unknown';
+    const currentUsername = window.currentUser ? window.currentUser.username : 'Unknown';
 
     // 1. Prepare history log payload
     const payload = {
         so: activeSo,
         status: foundOrder.status || 'Unknown',
-        assigned_by: window.currentUsername,
-        agree_coord: window.currentUsername,
+        assigned_by: currentUsername,
+        agree_coord: currentUsername,
         assign_date: date,
         assign_time: time,
         assigned_tech: foundOrder.assigned_tech || '' 
@@ -1224,7 +1171,7 @@ document.getElementById('btnAgreeCoord').addEventListener('click', async () => {
 
     // 3. Execute main orders table update!
     const { error: orderError } = await window.supabaseClient.from('orders')
-        .update({ agree_coord: window.currentUsername })
+        .update({ agree_coord: currentUsername })
         .eq('so', activeSo);
 
     if (orderError) {
@@ -1241,16 +1188,8 @@ document.getElementById('btnAgreeCoord').addEventListener('click', async () => {
 
 // Helper: Formats the specific parts string request
 function formatParts(row) {
-    let partsArray = [];
-    for (let i = 1; i <= 5; i++) {
-        let part = (row[`part_${i}`] || '').trim();
-        let qty = (row[`qty_${i}`] || '').trim();
-        // Ignore "EMPTY" strings or actual empty fields
-        if (part && part.toUpperCase() !== 'EMPTY') {
-            partsArray.push(`${part} ${qty && qty.toUpperCase() !== 'EMPTY' ? qty : ''}`.trim());
-        }
-    }
-    return partsArray.length > 0 ? partsArray.join('| ') + '|' : '';
+    const parsed = typeof window.parseRequiredParts === 'function' ? window.parseRequiredParts(row) : [];
+    return parsed.length > 0 ? parsed.map(p => `${p.part_name} ${p.required_qty}`).join('| ') + '|' : '';
 }
 
 // Reusable text export function for grouped Data
@@ -1719,15 +1658,8 @@ function parseRrReturnFlag(rawVal) {
 }
 
 function formatRrPartsPlain(row) {
-    const parts = [];
-    for (let i = 1; i <= 5; i++) {
-        const part = String(row[`part_${i}`] || '').trim();
-        const qty = String(row[`qty_${i}`] || '').trim();
-        if (part && part.toUpperCase() !== 'EMPTY') {
-            parts.push(`${part}${qty && qty.toUpperCase() !== 'EMPTY' ? ` x${qty}` : ''}`);
-        }
-    }
-    return parts.join(', ');
+    const parsed = typeof window.parseRequiredParts === 'function' ? window.parseRequiredParts(row) : [];
+    return parsed.map(p => `${p.part_name} x${p.required_qty}`).join(', ');
 }
 
 function computeRrDaysBetween(currDateStr, prevDateStr) {

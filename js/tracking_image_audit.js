@@ -127,7 +127,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     let stopRequested = false;
     let activeModalItemId = null;
     let lastInspectedItemId = null;
-    let orderCache = {};
+    let orderCache = (window.TrackingAIShared && window.TrackingAIShared.sharedOrderCache) || {};
     let usageTotals = {
         prompt_tokens: 0,
         completion_tokens: 0,
@@ -187,39 +187,10 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
 
     const btnTracking = document.getElementById('btnTracking');
 
-    // ---------------- Helpers ----------------
-    function esc(val) {
-        return String(val ?? '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
-    }
-
-    function toHtmlDate(d) {
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return `${y}-${m}-${day}`;
-    }
-
-    function buildDbDateRange(fromHtml, toHtml) {
-        const dates = [];
-        const start = new Date(`${fromHtml}T00:00:00`);
-        const end = new Date(`${toHtml}T00:00:00`);
-        if (isNaN(start.getTime()) || isNaN(end.getTime()) || start > end) return dates;
-        const cur = new Date(start);
-        let guard = 0;
-        while (cur <= end && guard < 120) {
-            const dd = String(cur.getDate()).padStart(2, '0');
-            const mm = String(cur.getMonth() + 1).padStart(2, '0');
-            const yyyy = cur.getFullYear();
-            dates.push(`${dd}-${mm}-${yyyy}`);
-            cur.setDate(cur.getDate() + 1);
-            guard++;
-        }
-        return dates;
-    }
+    // ---------------- Helpers (shared via js/tracking_ai_shared.js — DUP-6) ----------------
+    const esc = (val) => window.TrackingAIShared.esc(val);
+    const toHtmlDate = (d) => window.TrackingAIShared.toHtmlDate(d);
+    const buildDbDateRange = (fromHtml, toHtml) => window.TrackingAIShared.buildDbDateRange(fromHtml, toHtml, 120);
 
     function parseSoList(raw) {
         return [...new Set(
@@ -392,25 +363,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         };
     }
 
-    function extractJsonObject(text) {
-        if (!text) return null;
-        let cleaned = String(text).trim();
-        cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-        try {
-            return JSON.parse(cleaned);
-        } catch (_) {
-            const start = cleaned.indexOf('{');
-            const end = cleaned.lastIndexOf('}');
-            if (start !== -1 && end > start) {
-                try {
-                    return JSON.parse(cleaned.slice(start, end + 1));
-                } catch (_) {
-                    return null;
-                }
-            }
-            return null;
-        }
-    }
+    const extractJsonObject = (text) => window.TrackingAIShared.extractJsonObject(text);
 
     function isLikelyImageUrl(url, mediaLabel) {
         const u = String(url || '').toLowerCase();
@@ -488,17 +441,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     }
 
     // ---------------- Read-Only Supabase Loaders ----------------
-    async function fetchOrdersMap(soList) {
-        const unique = [...new Set((soList || []).map(s => String(s || '').trim()).filter(Boolean))];
-        const missing = unique.filter(so => !orderCache[so]);
-        if (missing.length > 0) {
-            const rows = await fetchAllRecords('orders', 'so', missing);
-            (rows || []).forEach(o => {
-                if (o && o.so) orderCache[String(o.so).trim()] = o;
-            });
-        }
-        return orderCache;
-    }
+    const fetchOrdersMap = (soList) => window.TrackingAIShared.fetchOrdersMap(soList, orderCache);
 
     function buildItemsFromOrder(order, onlyLabeled, sourceDateFallback) {
         const so = String(order.so || '').trim();

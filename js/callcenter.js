@@ -18,7 +18,6 @@
     // --- NAVIGATION LOGIC ---
     if (btnCallCenter) {
         btnCallCenter.addEventListener('click', () => {
-            console.log("PING! The Call Center button was clicked!");
             // Hide all active pages
             document.querySelectorAll('.page.active').forEach(page => {
                 page.classList.remove('active');
@@ -163,16 +162,9 @@
             const p1 = order.phone ? `<a class="phone-link" href="tel:${safePhone1}">📞 ${order.phone}</a>` : 'N/A';
             const p2 = order.phone_2 ? `<a class="phone-link" href="tel:${safePhone2}">📞 ${order.phone_2}</a>` : 'N/A';
 
-            // Build Parts Array
-            let partsArray = [];
-            for (let i = 1; i <= 5; i++) {
-                let part = (order[`part_${i}`] || '').trim();
-                let qty = (order[`qty_${i}`] || '').trim();
-                if (part && part.toUpperCase() !== 'EMPTY') {
-                    partsArray.push(`${part} (x${qty && qty.toUpperCase() !== 'EMPTY' ? qty : '1'})`);
-                }
-            }
-            let partsHtml = partsArray.length > 0 ? `<div style="color: #8e24aa; font-size: 13px; font-weight: bold; margin-top: 8px;">🛠️ Parts: ${partsArray.join(', ')}</div>` : '';
+            // Build Parts summary via shared core helper (DUP-7)
+            const partsStr = typeof window.formatOrderParts === 'function' ? window.formatOrderParts(order, '') : '';
+            let partsHtml = partsStr ? `<div style="color: #8e24aa; font-size: 13px; font-weight: bold; margin-top: 8px;">🛠️ Parts: ${partsStr}</div>` : '';
 
             const baseInfoHTML = `
                 <div class="ticket-header" style="background: rgba(255, 179, 0, 0.1); padding: 10px; margin: -15px -15px 15px -15px; border-bottom: 2px solid #ffb300; border-radius: 8px 8px 0 0;">

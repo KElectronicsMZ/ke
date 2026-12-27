@@ -331,7 +331,7 @@ confirmTechBtn.addEventListener('click', async () => {
                 currentSessionUploads = [];
                 activeUploadsCount = 0;
                 detailsModal.style.display = 'none';
-                document.querySelectorAll('.media-grid input[type="file"]').forEach(input => input.value = '');
+                // (Removed dead .media-grid file input reset — DEAD-2)
                 
                 // --- PHASE 4: RELEASE LOCK ---
                 releaseTicketLock(activeTechTicket.so);
@@ -437,7 +437,7 @@ confirmTechBtn.addEventListener('click', async () => {
     activeUploadsCount = 0;
     alert("Ticket Successfully Submitted with Media!");
     detailsModal.style.display = 'none';
-    document.querySelectorAll('.media-grid input[type="file"]').forEach(input => input.value = '');
+    // (Removed dead .media-grid file input reset — DEAD-2)
     
     // --- PHASE 4: RELEASE LOCK ---
     releaseTicketLock(activeTechTicket.so);

@@ -9,7 +9,8 @@
 (function () {
     const WORKER_ONLINE_WINDOW_MS = 45 * 1000;
     const JOB_STALE_WINDOW_MS = 90 * 1000;
-    const REFRESH_INTERVAL_MS = 15 * 1000;
+    const MODAL_REFRESH_INTERVAL_MS = 15 * 1000;
+    const BACKGROUND_REFRESH_INTERVAL_MS = 120 * 1000;
     const NOTIFIED_KEY = "gspnNotifiedCompletedJobs";
 
     // Central extensible registry of every KE System UI area that sends tasks to a GSPN worker.
@@ -198,9 +199,25 @@
     let realtimeChannel = null;
     let pollTimer = null;
     let countdownTimer = null;
+    let sessionWatchTimer = null;
+    let lastObservedUserKey = "";
+    let isMonitoringActive = false;
     let nextRefreshAt = 0;
     let isManualRefreshing = false;
     let subscribed = false;
+
+    function isWorkerModalOpen() {
+        const modal = document.getElementById("gspnWorkerModal");
+        return Boolean(modal && modal.classList.contains("is-open"));
+    }
+
+    function getActiveRefreshIntervalMs() {
+        return isWorkerModalOpen() ? MODAL_REFRESH_INTERVAL_MS : BACKGROUND_REFRESH_INTERVAL_MS;
+    }
+
+    function hasAnyWorkerPermission() {
+        return WORKER_PERMISSION_ITEMS.some((item) => canUseWorkerTask(item.key));
+    }
 
     function getDefaultForKey(key, roleLower = "") {
         if (roleLower.includes("admin")) return true;
@@ -592,16 +609,19 @@
 
             updateSavingButtonLabel(jobKey, `Checking ${totalRows} orders...`);
 
-            // Protect live fields (identical to Upload a .txt)
+            const protectedFields = ["status", "rout", "assigned_tech", "carried_in_status", "img1", "calls", "location_link", "vid1", "arrived_at", "left_at"];
+
+            // Protect live fields (identical to Upload a .txt) — fetch only SO + the 10 protected columns
             const incomingSOs = allRows.map((r) => String(r.so));
             let liveDbOrders = [];
             if (incomingSOs.length > 0 && typeof fetchAllRecords === "function") {
-                liveDbOrders = await fetchAllRecords("orders", "so", incomingSOs);
+                liveDbOrders = await fetchAllRecords("orders", "so", incomingSOs, {
+                    select: ["so", ...protectedFields].join(","),
+                });
             }
 
             const liveBySo = new Map();
             liveDbOrders.forEach((o) => liveBySo.set(String(o.so), o));
-            const protectedFields = ["status", "rout", "assigned_tech", "carried_in_status", "img1", "calls", "location_link", "vid1", "arrived_at", "left_at"];
 
             let inserted = 0;
             let updated = 0;
@@ -665,10 +685,23 @@
 
             savingResumeIndex.delete(jobKey);
 
-            // Mark db_saved inside job.result so user knows it was imported
-            const updatedResult = { ...res, db_saved: true, db_saved_at: new Date().toISOString(), db_saved_by: getCurrentUsername(), db: { inserted, updated } };
-            await client.from("gspn_jobs").update({ result: updatedResult }).eq("id", job.id);
-            job.result = updatedResult;
+            // Mark db_saved inside job.result via lightweight RPC (does not re-upload tsv_text)
+            const savedBy = getCurrentUsername();
+            const savedAtIso = new Date().toISOString();
+            const { data: rpcPatch, error: rpcErr } = await client.rpc("mark_gspn_job_db_saved", {
+                p_job_id: job.id,
+                p_saved_by: savedBy,
+                p_inserted: inserted,
+                p_updated: updated,
+            });
+            if (rpcErr) {
+                console.warn("[GspnWorkerUI] mark_gspn_job_db_saved RPC error:", rpcErr);
+                throw rpcErr;
+            }
+            const patchObj = rpcPatch && typeof rpcPatch === "object"
+                ? rpcPatch
+                : { db_saved: true, db_saved_at: savedAtIso, db_saved_by: savedBy, db: { inserted, updated } };
+            job.result = { ...res, ...patchObj };
 
             showToast(`Added Job #${job.id} to database: +${inserted} new, ${updated} updated (${totalRows} total).`, "success");
         } catch (err) {
@@ -1221,14 +1254,16 @@
                                 ${showDelete ? `<button type="button" class="gspn-action-btn is-danger" ${!showCancel ? 'style="margin-left: auto;"' : ""} data-action="delete-job" data-job-id="${escapeHtml(job.id)}">Delete</button>` : ""}
                             </div>
                         ` : ""}
-                        ${cps.length > 0 ? `
+                        ${(cps.length > 0 || job.status !== "queued") ? `
                             <details class="gspn-checkpoints-details" data-job-id="${escapeHtml(job.id)}" ${openCheckpointJobIds.has(String(job.id)) ? "open" : ""}>
-                                <summary class="gspn-meta" style="cursor: pointer;">Checkpoints (${cps.length})</summary>
+                                <summary class="gspn-meta" style="cursor: pointer;">${cps.length > 0 ? `Checkpoints (${cps.length})` : "Show Checkpoints"}</summary>
                                 <ul class="gspn-checkpoints">
-                                    ${cps.map((cp) => {
-                                        const cpElapsed = cp && typeof cp.elapsed_ms === "number" ? ` · ${formatDuration(cp.elapsed_ms)}` : "";
-                                        return `<li><strong>${escapeHtml(cp.pct ?? "")}%</strong> — ${escapeHtml(cp.message || "")} <span style="opacity:0.65;">(${escapeHtml(formatTime(cp.at))}${escapeHtml(cpElapsed)})</span></li>`;
-                                    }).join("")}
+                                    ${cps.length > 0
+                                        ? cps.map((cp) => {
+                                            const cpElapsed = cp && typeof cp.elapsed_ms === "number" ? ` · ${formatDuration(cp.elapsed_ms)}` : "";
+                                            return `<li><strong>${escapeHtml(cp.pct ?? "")}%</strong> — ${escapeHtml(cp.message || "")} <span style="opacity:0.65;">(${escapeHtml(formatTime(cp.at))}${escapeHtml(cpElapsed)})</span></li>`;
+                                        }).join("")
+                                        : `<li class="gspn-cp-placeholder" style="opacity:0.7;">Click to load checkpoints...</li>`}
                                 </ul>
                             </details>
                         ` : ""}
@@ -1329,11 +1364,32 @@
         });
 
         jobsEl.querySelectorAll("details.gspn-checkpoints-details").forEach((det) => {
-            det.addEventListener("toggle", () => {
+            det.addEventListener("toggle", async () => {
                 const jid = String(det.dataset.jobId || "");
                 if (!jid) return;
-                if (det.open) openCheckpointJobIds.add(jid);
-                else openCheckpointJobIds.delete(jid);
+                if (det.open) {
+                    openCheckpointJobIds.add(jid);
+                    const job = jobsCache.find((j) => String(j.id) === jid);
+                    const alreadyLoaded = job && Array.isArray(job.checkpoints);
+                    if (job && !alreadyLoaded) {
+                        const listEl = det.querySelector("ul.gspn-checkpoints");
+                        const sumEl = det.querySelector("summary");
+                        if (listEl) listEl.innerHTML = `<li style="opacity:0.7;">Loading checkpoints...</li>`;
+                        const fullJob = await ensureFullJob(job);
+                        const loadedCps = fullJob && Array.isArray(fullJob.checkpoints) ? fullJob.checkpoints : [];
+                        if (sumEl) sumEl.textContent = `Checkpoints (${loadedCps.length})`;
+                        if (listEl) {
+                            listEl.innerHTML = loadedCps.length > 0
+                                ? loadedCps.map((cp) => {
+                                    const cpElapsed = cp && typeof cp.elapsed_ms === "number" ? ` · ${formatDuration(cp.elapsed_ms)}` : "";
+                                    return `<li><strong>${escapeHtml(cp.pct ?? "")}%</strong> — ${escapeHtml(cp.message || "")} <span style="opacity:0.65;">(${escapeHtml(formatTime(cp.at))}${escapeHtml(cpElapsed)})</span></li>`;
+                                }).join("")
+                                : `<li style="opacity:0.7;">No checkpoints recorded for this task.</li>`;
+                        }
+                    }
+                } else {
+                    openCheckpointJobIds.delete(jid);
+                }
             });
         });
     }
@@ -1462,12 +1518,13 @@
     function updateRefreshCountdown() {
         const cdEl = document.getElementById("gspnRefreshCountdown");
         if (!cdEl) return;
+        const intervalMs = getActiveRefreshIntervalMs();
         if (isManualRefreshing || isFetchingWorkers || isFetchingJobs) {
             cdEl.textContent = "…";
             return;
         }
         if (!nextRefreshAt) {
-            cdEl.textContent = `${Math.round(REFRESH_INTERVAL_MS / 1000)}s`;
+            cdEl.textContent = `${Math.round(intervalMs / 1000)}s`;
             return;
         }
         const remaining = Math.max(0, Math.ceil((nextRefreshAt - Date.now()) / 1000));
@@ -1475,12 +1532,22 @@
     }
 
     function resetPollSchedule() {
-        nextRefreshAt = Date.now() + REFRESH_INTERVAL_MS;
+        if (!isMonitoringActive) {
+            if (pollTimer) {
+                clearInterval(pollTimer);
+                pollTimer = null;
+            }
+            nextRefreshAt = 0;
+            updateRefreshCountdown();
+            return;
+        }
+        const intervalMs = getActiveRefreshIntervalMs();
+        nextRefreshAt = Date.now() + intervalMs;
         if (pollTimer) clearInterval(pollTimer);
         pollTimer = setInterval(() => {
-            nextRefreshAt = Date.now() + REFRESH_INTERVAL_MS;
+            nextRefreshAt = Date.now() + getActiveRefreshIntervalMs();
             fetchWorkerState();
-        }, REFRESH_INTERVAL_MS);
+        }, intervalMs);
         updateRefreshCountdown();
     }
 
@@ -1489,9 +1556,48 @@
         countdownTimer = setInterval(updateRefreshCountdown, 1000);
     }
 
+    function stopMonitoring() {
+        isMonitoringActive = false;
+        if (pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+        }
+        nextRefreshAt = 0;
+        const client = getClient();
+        if (realtimeChannel && client && typeof client.removeChannel === "function") {
+            try {
+                client.removeChannel(realtimeChannel);
+            } catch {
+                // ignore
+            }
+        }
+        realtimeChannel = null;
+        subscribed = false;
+        updateRefreshCountdown();
+    }
+
+    async function startMonitoring() {
+        const client = getClient();
+        const username = getCurrentUsername();
+        if (!client || !username) {
+            stopMonitoring();
+            return;
+        }
+        await fetchWorkerPermissions();
+        if (!hasAnyWorkerPermission()) {
+            stopMonitoring();
+            return;
+        }
+        isMonitoringActive = true;
+        fetchWorkerState();
+        ensureRealtime();
+        resetPollSchedule();
+    }
+
     async function fetchWorkerState(opts = {}) {
         const force = Boolean(opts && opts.force);
-        nextRefreshAt = Date.now() + REFRESH_INTERVAL_MS;
+        if (!force && (!isMonitoringActive || !getCurrentUsername())) return;
+        nextRefreshAt = Date.now() + getActiveRefreshIntervalMs();
         updateRefreshCountdown();
         await Promise.all([fetchWorkers({ force }), fetchJobs({ force })]);
         updateRefreshCountdown();
@@ -1550,13 +1656,15 @@
         if (!modal) return;
         if (tab === "all" || tab === "mine") activeTab = tab;
         modal.classList.add("is-open");
-        fetchWorkerState();
+        fetchWorkerState({ force: true });
+        resetPollSchedule();
         renderModal();
     }
 
     function closeModal() {
         const modal = document.getElementById("gspnWorkerModal");
         if (modal) modal.classList.remove("is-open");
+        resetPollSchedule();
     }
 
     // Shared API for gspn_sync.js and any future worker-powered buttons
@@ -1612,19 +1720,25 @@
         if (refreshBtn) refreshBtn.addEventListener("click", handleManualRefresh);
         ensureCountdownTimer();
 
-        let tries = 0;
-        const bootTimer = setInterval(() => {
-            tries++;
-            if (getClient()) {
-                clearInterval(bootTimer);
-                fetchWorkerPermissions();
-                fetchWorkerState();
-                ensureRealtime();
-                resetPollSchedule();
-            } else if (tries >= 30) {
-                clearInterval(bootTimer);
+        const checkLoginSessionChange = () => {
+            const client = getClient();
+            if (!client) return;
+            const user = getCurrentUsername();
+            const role = getCurrentRole();
+            const key = user ? `${user.toLowerCase()}|${role.toLowerCase()}` : "";
+            if (key === lastObservedUserKey) return;
+            lastObservedUserKey = key;
+            if (!user) {
+                stopMonitoring();
+            } else {
+                startMonitoring();
             }
-        }, 500);
+        };
+
+        checkLoginSessionChange();
+        if (!sessionWatchTimer) {
+            sessionWatchTimer = setInterval(checkLoginSessionChange, 1500);
+        }
     }
 
     if (document.readyState === "loading") {

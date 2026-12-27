@@ -2393,7 +2393,12 @@ function attachToOrderModal(ticket) {
     }
     partsUIState.dockTicket = ticket;
     renderDock();
-    loadCachedPartsForTicket(ticket);
+    const canViewPartsDock = window.GspnWorkerUI && typeof window.GspnWorkerUI.canUseWorkerTask === "function"
+        ? window.GspnWorkerUI.canUseWorkerTask("order_parts")
+        : false;
+    if (canViewPartsDock) {
+        loadCachedPartsForTicket(ticket);
+    }
 }
 
 function init() {

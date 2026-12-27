@@ -273,7 +273,7 @@
 
         try {
             const dateStrings = buildOrdersDateList(startVal, endVal);
-            const orders = await window.fetchAllRecords('orders', 'date', dateStrings);
+            const orders = await window.fetchAllRecords('orders', 'date', dateStrings, { select: 'so,model' });
             const ordersByModel = new Map();
             for (const o of orders || []) {
                 const rawModel = String(o.model || '').trim().toUpperCase().split(/\s+/)[0];

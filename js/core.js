@@ -110,7 +110,10 @@ dbRequest.onerror = function(event) {
 
 // --- UNIVERSAL PAGINATION ENGINE (UPGRADED) ---
 // Safely downloads tables in chunks and protects against URL-length crashes for large filters
-async function fetchAllRecords(tableName, filterColumn = null, filterValues = null) {
+async function fetchAllRecords(tableName, filterColumn = null, filterValues = null, options = {}) {
+    const selectCols = options && typeof options.select === 'string' && options.select.trim()
+        ? options.select.trim()
+        : '*';
     let allData = [];
     
     // SCENARIO 1: We are looking for a specific, massive list of items (e.g., 500+ SOs)
@@ -126,7 +129,7 @@ async function fetchAllRecords(tableName, filterColumn = null, filterValues = nu
             while (keepFetching) {
                 const { data, error } = await supabaseClient
                     .from(tableName)
-                    .select('*')
+                    .select(selectCols)
                     .in(filterColumn, chunk)
                     .range(from, from + step);
                     
@@ -150,7 +153,7 @@ async function fetchAllRecords(tableName, filterColumn = null, filterValues = nu
         while (keepFetching) {
             const { data, error } = await supabaseClient
                 .from(tableName)
-                .select('*')
+                .select(selectCols)
                 .range(from, from + step);
                 
             if (error) { 

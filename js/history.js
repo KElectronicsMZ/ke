@@ -179,26 +179,27 @@ function renderHistoryCards(logs, container, orderMap = {}) {
         const custAddress = customer.address || 'N/A';
         // ------------------------------------------------------------------
 
+        const esc = window.escapeHtml || ((v) => String(v == null ? '' : v));
         card.innerHTML = `
             <div style="display: flex; justify-content: space-between; align-items: center;">
-                <span class="history-so-link">SO: ${log.so}</span>
-                <span style="font-size: 11px; opacity: 0.7;">${log.assign_date || ''} ${log.assign_time || ''}</span>
+                <span class="history-so-link">SO: ${esc(log.so)}</span>
+                <span style="font-size: 11px; opacity: 0.7;">${esc(log.assign_date || '')} ${esc(log.assign_time || '')}</span>
             </div>
             <div class="history-row" style="color: #1976d2; font-weight: bold; padding-top: 4px;">
-                <span>👤 ${custName}</span>
+                <span>👤 ${esc(custName)}</span>
             </div>
             <div class="history-row" style="opacity: 0.8; font-size: 11px; padding-bottom: 6px; border-bottom: 1px solid var(--border-color); margin-bottom: 6px;">
-                <span>📍 ${custAddress}</span>
+                <span>📍 ${esc(custAddress)}</span>
             </div>
             <div class="history-row">
-                <span><strong>By:</strong> ${log.assigned_by || 'N/A'}</span>
-                <span><strong>To:</strong> ${log.assigned_tech || 'N/A'}</span>
+                <span><strong>By:</strong> ${esc(log.assigned_by || 'N/A')}</span>
+                <span><strong>To:</strong> ${esc(log.assigned_tech || 'N/A')}</span>
             </div>
             <div class="history-row">
-                <span><strong>Status:</strong> ${log.status || 'N/A'}</span>
+                <span><strong>Status:</strong> ${esc(log.status || 'N/A')}</span>
             </div>
             <div class="history-comment-box">
-                <strong>Comment:</strong> ${commentText}
+                <strong>Comment:</strong> ${esc(commentText)}
             </div>
         `;
 
@@ -320,13 +321,14 @@ async function fetchAndRenderFollowUpHistory(soNumber) {
 
         const card = document.createElement('div');
         card.style.cssText = "margin-bottom: 12px; padding: 10px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--card-bg);";
+        const esc = window.escapeHtml || ((v) => String(v == null ? '' : v));
         card.innerHTML = `
             <div style="display: flex; justify-content: space-between; border-bottom: 1px dashed var(--border-color); padding-bottom: 5px; margin-bottom: 5px;">
-                <strong style="color: #ffb300;">${record.call_type.replace('_', ' ').toUpperCase()}</strong>
-                <span style="font-size: 11px; opacity: 0.8;">${niceDate}</span>
+                <strong style="color: #ffb300;">${esc((record.call_type || '').replace('_', ' ').toUpperCase())}</strong>
+                <span style="font-size: 11px; opacity: 0.8;">${esc(niceDate)}</span>
             </div>
-            <div><strong>Operator:</strong> ${record.operator_name || 'Unknown'}</div>
-            <div style="margin-top: 5px;"><strong>Comment:</strong> ${record.comment || 'No comment left.'}</div>
+            <div><strong>Operator:</strong> ${esc(record.operator_name || 'Unknown')}</div>
+            <div style="margin-top: 5px;"><strong>Comment:</strong> ${esc(record.comment || 'No comment left.')}</div>
             ${qaHtml}
             ${audioHtml}
         `;

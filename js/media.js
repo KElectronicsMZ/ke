@@ -80,21 +80,30 @@ function renderDynamicMediaLinks(imgPayload, vidPayload, callPayload) {
                     const el = document.createElement('span');
                     el.style.cssText = "display: inline-flex; align-items: center; background: var(--bg-color); padding: 4px 8px; border-radius: 4px; border: 1px solid var(--border-color);";
                     
+                    const esc = window.escapeHtml || ((v) => String(v == null ? '' : v));
                     if (media.type === 'pbx_call') {
                         if (media.recording_available) {
                             el.innerHTML = `
-                                <a href="#" onclick="viewTelephonyRecordingInline('${media.call_id}', '${media.label}'); return false;" style="color: #1976d2; font-weight: bold; text-decoration: underline; margin-right: 8px;">🔊 ${media.label} <span style="font-size: 10px; color: gray;">(${media.uploader})</span></a>
+                                <a href="#" class="js-open-pbx-rec" style="color: #1976d2; font-weight: bold; text-decoration: underline; margin-right: 8px;">🔊 ${esc(media.label)} <span style="font-size: 10px; color: gray;">(${esc(media.uploader)})</span></a>
                             `;
+                            el.querySelector('.js-open-pbx-rec').addEventListener('click', (ev) => {
+                                ev.preventDefault();
+                                window.viewTelephonyRecordingInline(media.call_id, media.label);
+                            });
                         } else {
                             el.innerHTML = `
-                                <span style="color: gray; margin-right: 8px;">📞 ${media.label} <span style="font-size: 10px;">(${media.recording_status || 'No Rec'})</span></span>
+                                <span style="color: gray; margin-right: 8px;">📞 ${esc(media.label)} <span style="font-size: 10px;">(${esc(media.recording_status || 'No Rec')})</span></span>
                             `;
                         }
                     } else {
                         el.innerHTML = `
-                            <a href="#" onclick="viewMediaInline('${media.url}', '${media.label}'); return false;" style="color: #1976d2; font-weight: bold; text-decoration: underline; margin-right: 8px;">👁️ ${media.label} <span style="font-size: 10px; color: gray;">(${media.uploader})</span></a>
-                            <a href="${media.url}" target="_blank" style="text-decoration: none;" title="Open natively / Download">🔗</a>
+                            <a href="#" class="js-open-media-inline" style="color: #1976d2; font-weight: bold; text-decoration: underline; margin-right: 8px;">👁️ ${esc(media.label)} <span style="font-size: 10px; color: gray;">(${esc(media.uploader)})</span></a>
+                            <a href="${esc(media.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration: none;" title="Open natively / Download">🔗</a>
                         `;
+                        el.querySelector('.js-open-media-inline').addEventListener('click', (ev) => {
+                            ev.preventDefault();
+                            window.viewMediaInline(media.url, media.label);
+                        });
                     }
                     container.appendChild(el);
                 });
@@ -123,7 +132,7 @@ window.viewTelephonyRecordingInline = function(callId, label) {
     viewer.style.display = 'block';
     content.innerHTML = `
         <div style="display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; padding: 10px;">
-            <span style="color: white; font-weight: bold;">🎧 ${label}</span>
+            <span style="color: white; font-weight: bold;">🎧 ${(window.escapeHtml || String)(label)}</span>
             <audio id="telephonyInlineAudio" controls style="width: 100%; max-width: 400px;"></audio>
         </div>
     `;

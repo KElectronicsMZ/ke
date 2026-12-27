@@ -224,14 +224,14 @@ async function openDetailsModal(ticket, viewMode = 'technician', options = {}) {
         returnModalBanner = `
             <div style="background-color: #d32f2f; color: white; padding: 10px; border-radius: 4px; margin-bottom: 15px; text-align: center; font-weight: bold; font-size: 16px; border: 2px solid #b71c1c;">
                 ⚠️ WARNING: RETURN ORDER ⚠️<br>
-                <span style="font-size: 14px; font-weight: normal;">${ticket.return}</span>
+                <span style="font-size: 14px; font-weight: normal;">${(window.escapeHtml || String)(ticket.return)}</span>
             </div>
         `;
     } else if (returnValStr.startsWith('redo')) {
         returnModalBanner = `
             <div style="background-color: #f57c00; color: white; padding: 10px; border-radius: 4px; margin-bottom: 15px; text-align: center; font-weight: bold; font-size: 16px; border: 2px solid #e65100;">
                 ⚠️ WARNING: REDO ORDER ⚠️<br>
-                <span style="font-size: 14px; font-weight: normal;">${ticket.return}</span>
+                <span style="font-size: 14px; font-weight: normal;">${(window.escapeHtml || String)(ticket.return)}</span>
             </div>
         `;
     }
@@ -261,14 +261,14 @@ async function openDetailsModal(ticket, viewMode = 'technician', options = {}) {
             </label>
             <span style="color:#ffb300; font-weight: bold; font-size: 15px;">Days: ${ticket.days || 0}</span>
         </div>
-        <div class="ticket-row"><span><strong>Name:</strong> ${ticket.name || 'N/A'} <button type="button" onclick="window.openCustomerOrdersModal()" style="background: #1976d2; color: white; border: none; padding: 2px 8px; border-radius: 4px; font-size: 11px; cursor: pointer; margin-left: 6px; font-weight: bold;">🔍 All Orders</button></span> <span>${p1}</span></div>
+        <div class="ticket-row"><span><strong>Name:</strong> ${(window.escapeHtml || String)(ticket.name || 'N/A')} <button type="button" onclick="window.openCustomerOrdersModal()" style="background: #1976d2; color: white; border: none; padding: 2px 8px; border-radius: 4px; font-size: 11px; cursor: pointer; margin-left: 6px; font-weight: bold;">🔍 All Orders</button></span> <span>${p1}</span></div>
         <div class="ticket-row"><span><strong>Date:</strong> ${ticket.date || 'N/A'}</span> <span>${p2}</span></div>
         ${p3 ? `<div class="ticket-row"><span><strong>Other phone:</strong></span><span>${p3}</span></div>` : ''}
-        <div class="ticket-row" style="margin-top: 5px;"><strong>Address:</strong> ${ticket.address || 'N/A'}</div>
+        <div class="ticket-row" style="margin-top: 5px;"><strong>Address:</strong> ${(window.escapeHtml || String)(ticket.address || 'N/A')}</div>
         <div class="ticket-row"><span><strong>Model:</strong> ${ticket.model ? `${ticket.model}${ticket.model_version ? ` (${ticket.model_version})` : ''}` : 'N/A'}</span> <span><strong>SN:</strong> ${ticket.serial || 'N/A'}</span></div>
         <hr style="border-color: var(--border-color); margin: 12px 0;">
-        <strong>Remark:</strong> ${ticket.remark || 'N/A'}<br>
-        <strong>Status Comment:</strong> ${ticket.status_comment || 'N/A'}<br>
+        <strong>Remark:</strong> ${(window.escapeHtml || String)(ticket.remark || 'N/A')}<br>
+        <strong>Status Comment:</strong> ${(window.escapeHtml || String)(ticket.status_comment || 'N/A')}<br>
         <strong>Status:</strong> ${ticket.status || 'N/A'}<br>
         <strong>Assigned Tech:</strong> <span style="color: #1976d2; font-weight: bold;">${ticket.assigned_tech || 'N/A'}</span><br>
         <strong>Route:</strong> ${ticket.rout || 'N/A'}<br>
@@ -277,7 +277,7 @@ async function openDetailsModal(ticket, viewMode = 'technician', options = {}) {
         <!-- NEW: We replaced the old plain text parts with our dynamic purple HTML -->
         ${modalPartsHtml}
         
-        <strong>Call Details:</strong> ${ticket.call_details || 'N/A'}
+        <strong>Call Details:</strong> ${(window.escapeHtml || String)(ticket.call_details || 'N/A')}
     `;
 
 //=========This code for "Bind modalPriorityCheck change listener in Details Modal"=========
@@ -498,14 +498,14 @@ async function openViewOnlyModal(ticket, options = {}) {
         returnViewBanner = `
             <div style="background-color: #d32f2f; color: white; padding: 10px; border-radius: 4px; margin-bottom: 15px; text-align: center; font-weight: bold; font-size: 16px; border: 2px solid #b71c1c;">
                 ⚠️ WARNING: RETURN ORDER ⚠️<br>
-                <span style="font-size: 14px; font-weight: normal;">${ticket.return}</span>
+                <span style="font-size: 14px; font-weight: normal;">${(window.escapeHtml || String)(ticket.return)}</span>
             </div>
         `;
     } else if (returnValStr.startsWith('redo')) {
         returnViewBanner = `
             <div style="background-color: #f57c00; color: white; padding: 10px; border-radius: 4px; margin-bottom: 15px; text-align: center; font-weight: bold; font-size: 16px; border: 2px solid #e65100;">
                 ⚠️ WARNING: REDO ORDER ⚠️<br>
-                <span style="font-size: 14px; font-weight: normal;">${ticket.return}</span>
+                <span style="font-size: 14px; font-weight: normal;">${(window.escapeHtml || String)(ticket.return)}</span>
             </div>
         `;
     }
@@ -535,14 +535,14 @@ async function openViewOnlyModal(ticket, options = {}) {
             </label>
             <span style="color:#ffb300; font-weight: bold; font-size: 15px;">Days: ${ticket.days || 0}</span>
         </div>
-        <div class="ticket-row"><span><strong>Name:</strong> ${ticket.name || 'N/A'} <button type="button" onclick="window.openCustomerOrdersModal()" style="background: #1976d2; color: white; border: none; padding: 2px 8px; border-radius: 4px; font-size: 11px; cursor: pointer; margin-left: 6px; font-weight: bold;">🔍 All Orders</button></span> <span>${p1}</span></div>
+        <div class="ticket-row"><span><strong>Name:</strong> ${(window.escapeHtml || String)(ticket.name || 'N/A')} <button type="button" onclick="window.openCustomerOrdersModal()" style="background: #1976d2; color: white; border: none; padding: 2px 8px; border-radius: 4px; font-size: 11px; cursor: pointer; margin-left: 6px; font-weight: bold;">🔍 All Orders</button></span> <span>${p1}</span></div>
         <div class="ticket-row"><span><strong>Date:</strong> ${ticket.date || 'N/A'}</span> <span>${p2}</span></div>
         ${p3 ? `<div class="ticket-row"><span><strong>Other phone:</strong></span><span>${p3}</span></div>` : ''}
-        <div class="ticket-row" style="margin-top: 5px;"><strong>Address:</strong> ${ticket.address || 'N/A'}</div>
+        <div class="ticket-row" style="margin-top: 5px;"><strong>Address:</strong> ${(window.escapeHtml || String)(ticket.address || 'N/A')}</div>
         <div class="ticket-row"><span><strong>Model:</strong> ${ticket.model ? `${ticket.model}${ticket.model_version ? ` (${ticket.model_version})` : ''}` : 'N/A'}</span> <span><strong>SN:</strong> ${ticket.serial || 'N/A'}</span></div>
         <hr style="border-color: var(--border-color); margin: 12px 0;">
-        <strong>Remark:</strong> ${ticket.remark || 'N/A'}<br>
-        <strong>Status Comment:</strong> ${ticket.status_comment || 'N/A'}<br>
+        <strong>Remark:</strong> ${(window.escapeHtml || String)(ticket.remark || 'N/A')}<br>
+        <strong>Status Comment:</strong> ${(window.escapeHtml || String)(ticket.status_comment || 'N/A')}<br>
         <strong>Status:</strong> ${ticket.status || 'N/A'}<br>
         <strong>Assigned Tech:</strong> <span style="color: #1976d2; font-weight: bold;">${ticket.assigned_tech || 'N/A'}</span><br>
         <strong>Route:</strong> ${ticket.rout || 'N/A'}<br>
@@ -551,7 +551,7 @@ async function openViewOnlyModal(ticket, options = {}) {
         <!-- NEW: Replaced the old parts format -->
         ${viewPartsHtml}
         
-        <strong>Call Details:</strong> ${ticket.call_details || 'N/A'}
+        <strong>Call Details:</strong> ${(window.escapeHtml || String)(ticket.call_details || 'N/A')}
     `;
 
     // 6. Force View-Only Mode (Hide all action sections by default)

@@ -2,6 +2,13 @@
 // --- CORE CONFIG, STATE, VAULT & THEME ---
 // ==========================================
 
+// Shared HTML escaper used across modules to prevent quote-breaking & XSS (BUG-15)
+window.escapeHtml = function(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function(ch) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+};
+
 // --- 1. SUPABASE CONNECTION CONFIGURATION ---
 window.pbx_launch_day = false;
 
@@ -49,7 +56,7 @@ function scrubKEPhoneCache() {
 
 function renderKEPhoneContact(ticket, field, slot, fallback = 'N/A') {
     if (!ticket[field] && !ticket.pbx_phone_slots?.includes(field)) return fallback;
-    const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+    const escape = window.escapeHtml;
     const phoneLink = !hideKECustomerPhones() && ticket[field]
         ? `<a class="phone-link" href="tel:${escape(String(ticket[field]).replace(/\s+/g, ''))}">📞 ${escape(ticket[field])}</a> ` : '';
     return phoneLink + `<button type="button" data-pbx-so="${escape(ticket.so)}" onclick="window.triggerSecureCall(this.dataset.pbxSo, '${slot}', this)" style="background: #1976d2; color: white; border: none; padding: 2px 8px; border-radius: 4px; font-size: 11px; cursor: pointer; margin-left: 6px; font-weight: bold;">PBX 📞</button>`;

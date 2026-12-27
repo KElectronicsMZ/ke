@@ -184,6 +184,7 @@
         document.getElementById('myTeamModalSubtitle').textContent = `Records for ${tech}`;
         
         let targetData = [];
+        const htmlChunks = [];
         
         if (type === 'assigned') {
             targetData = globalMyTeamLogs.filter(l => String(l.assigned_tech || '').trim().toLowerCase() === tech.toLowerCase());
@@ -191,11 +192,11 @@
             targetData.forEach(l => {
                 if (!uniqueSOs.has(l.so)) {
                     uniqueSOs.add(l.so);
-                    listContainer.innerHTML += `
+                    htmlChunks.push(`
                         <div style="background: var(--card-bg); padding: 10px; border: 1px solid var(--border-color); border-radius: 4px; cursor: pointer; transition: 0.2s;" onmouseover="this.style.borderColor='#1976d2'" onmouseout="this.style.borderColor='var(--border-color)'" onclick="searchAndOpenOrder('${l.so}')">
                             <strong style="color: #1976d2;">SO: ${l.so}</strong><br>
                             <span style="font-size: 11px;">Assigned on: ${l.assign_date} at ${l.assign_time}</span>
-                        </div>`;
+                        </div>`);
                 }
             });
         } else if (type === 'acted') {
@@ -204,11 +205,11 @@
             targetData.forEach(l => {
                 if (!uniqueSOs.has(l.so)) {
                     uniqueSOs.add(l.so);
-                    listContainer.innerHTML += `
+                    htmlChunks.push(`
                         <div style="background: var(--card-bg); padding: 10px; border: 1px solid var(--border-color); border-radius: 4px; cursor: pointer; transition: 0.2s;" onmouseover="this.style.borderColor='#2e7d32'" onmouseout="this.style.borderColor='var(--border-color)'" onclick="searchAndOpenOrder('${l.so}')">
                             <strong style="color: #2e7d32;">SO: ${l.so}</strong><br>
                             <span style="font-size: 11px;">Action Submitted: ${l.assign_date} at ${l.assign_time} | Status: ${l.status || 'N/A'}</span>
-                        </div>`;
+                        </div>`);
                 }
             });
         } else if (type === 'pending') {
@@ -220,21 +221,21 @@
             assigned.forEach(l => {
                 if (!actedSOs.has(l.so) && !uniquePending.has(l.so)) {
                     uniquePending.add(l.so);
-                    listContainer.innerHTML += `
+                    htmlChunks.push(`
                         <div style="background: var(--card-bg); padding: 10px; border: 1px solid var(--border-color); border-radius: 4px; cursor: pointer; transition: 0.2s;" onmouseover="this.style.borderColor='#d32f2f'" onmouseout="this.style.borderColor='var(--border-color)'" onclick="searchAndOpenOrder('${l.so}')">
                             <strong style="color: #d32f2f;">SO: ${l.so}</strong><br>
                             <span style="font-size: 11px;">Assigned on: ${l.assign_date}. No action submitted yet.</span>
-                        </div>`;
+                        </div>`);
                 }
             });
         } else if (type === 'finished') {
             targetData = globalMyTeamLogs.filter(l => String(l.end_tech || '').trim().toLowerCase() === tech.toLowerCase());
             targetData.forEach(l => {
-                listContainer.innerHTML += `
+                htmlChunks.push(`
                     <div style="background: var(--card-bg); padding: 10px; border: 1px solid var(--border-color); border-radius: 4px; cursor: pointer; transition: 0.2s;" onmouseover="this.style.borderColor='#1976d2'" onmouseout="this.style.borderColor='var(--border-color)'" onclick="searchAndOpenOrder('${l.so}')">
                         <strong style="color: #1976d2;">SO: ${l.so}</strong><br>
                         <span style="font-size: 11px;">Completed/Finished on: ${l.assign_date} at ${l.assign_time}</span>
-                    </div>`;
+                    </div>`);
             });
         }
 
@@ -245,18 +246,18 @@
             targetData.forEach(l => {
                 if (!uniqueSOs.has(l.so)) {
                     uniqueSOs.add(l.so);
-                    listContainer.innerHTML += `
+                    htmlChunks.push(`
                         <div style="background: var(--card-bg); padding: 10px; border: 1px solid var(--border-color); border-radius: 4px; cursor: pointer; transition: 0.2s;" onmouseover="this.style.borderColor='#fbc02d'" onmouseout="this.style.borderColor='var(--border-color)'" onclick="searchAndOpenOrder('${l.so}')">
                             <strong style="color: #fbc02d;">SO: ${l.so}</strong><br>
                             <span style="font-size: 11px;">Collection Date: ${l.assign_date} at ${l.assign_time} | Amount: ${l.collected}</span>
-                        </div>`;
+                        </div>`);
                 }
             });
         }
 
-        if (listContainer.innerHTML === '') {
-            listContainer.innerHTML = '<span style="opacity: 0.7;">No records found.</span>';
-        }
+        listContainer.innerHTML = htmlChunks.length > 0
+            ? htmlChunks.join('')
+            : '<span style="opacity: 0.7;">No records found.</span>';
         myTeamDetailsModal.style.display = 'flex';
     };
 

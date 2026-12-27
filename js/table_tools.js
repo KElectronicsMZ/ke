@@ -229,11 +229,13 @@ document.getElementById('btnBackupCsv').addEventListener('click', () => {
     const blob = new Blob(['\uFEFF' + csv], { type: "text/csv;charset=utf-8;" });
     
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
+    const blobUrl = URL.createObjectURL(blob);
+    link.href = blobUrl;
     link.download = `System_Full_Backup_${new Date().getTime()}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 });
 
 document.getElementById('btnBackupTxt').addEventListener('click', () => {
@@ -249,9 +251,11 @@ document.getElementById('btnBackupTxt').addEventListener('click', () => {
 
     const blob = new Blob([fileContent], { type: "text/plain" });
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
+    const blobUrl = URL.createObjectURL(blob);
+    link.href = blobUrl;
     link.download = `System_Full_Backup_${new Date().getTime()}.txt`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 });

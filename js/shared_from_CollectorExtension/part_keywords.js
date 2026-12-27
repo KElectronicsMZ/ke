@@ -585,6 +585,8 @@ function hasPositivePrice(rawPrice) {
   return m ? parseFloat(m[0]) > 0 : false;
 }
 
+const _wordBoundaryRegexCache = new Map();
+
 function isStatusSA(rawStatus) {
   return String(rawStatus || "").trim().toUpperCase() === "SA";
 }
@@ -593,7 +595,13 @@ function matchesToken(textUpper, token, useWordBoundary) {
   const t = String(token || "").trim().toUpperCase();
   if (!t) return false;
   if (useWordBoundary) {
-    return new RegExp(`(?:^|[^A-Z0-9])${escapeRegExp(t)}(?:$|[^A-Z0-9])`).test(textUpper);
+    // PERF-10: Cache compiled word-boundary regexes once instead of rebuilding per keystroke
+    let rx = _wordBoundaryRegexCache.get(t);
+    if (!rx) {
+      rx = new RegExp(`(?:^|[^A-Z0-9])${escapeRegExp(t)}(?:$|[^A-Z0-9])`);
+      _wordBoundaryRegexCache.set(t, rx);
+    }
+    return rx.test(textUpper);
   }
   return textUpper.includes(t);
 }

@@ -7,7 +7,7 @@
 // ============================================================================
 
 (function () {
-    const WORKER_ONLINE_WINDOW_MS = 45 * 1000;
+    const WORKER_ONLINE_WINDOW_MS = 120 * 1000;
     const JOB_STALE_WINDOW_MS = 90 * 1000;
     const MODAL_REFRESH_INTERVAL_MS = 15 * 1000;
     const BACKGROUND_REFRESH_INTERVAL_MS = 120 * 1000;

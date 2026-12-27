@@ -231,9 +231,21 @@
     function canUseWorkerTask(key) {
         const roleLower = getCurrentRole().toLowerCase().trim();
         if (roleLower.includes("admin")) return true;
-        const rolePerms = workerPermsCache[roleLower];
-        if (rolePerms && typeof rolePerms[key] === "boolean") {
-            return rolePerms[key];
+        const exactPerms = workerPermsCache[roleLower];
+        if (exactPerms && typeof exactPerms[key] === "boolean") {
+            return exactPerms[key];
+        }
+        const parts = roleLower.split(",").map((r) => r.trim()).filter(Boolean);
+        if (parts.length > 1) {
+            let foundExplicit = false;
+            for (const p of parts) {
+                const pPerms = workerPermsCache[p];
+                if (pPerms && typeof pPerms[key] === "boolean") {
+                    foundExplicit = true;
+                    if (pPerms[key] === true) return true;
+                }
+            }
+            if (foundExplicit) return false;
         }
         return getDefaultForKey(key, roleLower);
     }

@@ -129,7 +129,7 @@ function initializeBackOfficeAlarm(userRole) {
 // --- 4.5 SESSION MANAGEMENT (AUTO-LOGIN) ---
 const SESSION_DURATION_MS = 6 * 60 * 60 * 1000; // 6 hours in milliseconds
 
-function checkExistingSession() {
+async function checkExistingSession() {
     const savedSession = localStorage.getItem('ke_user_session');
     
     if (savedSession) {
@@ -138,7 +138,21 @@ function checkExistingSession() {
 
         // Check if the session is younger than 6 hours
         if (now - sessionData.timestamp < SESSION_DURATION_MS) {
-            currentUser = sessionData.user; // Restore the user instantly
+            // Verify real Supabase Auth session when online
+            if (navigator.onLine) {
+                try {
+                    const { data: sessData } = await supabaseClient.auth.getSession();
+                    if (!sessData || !sessData.session) {
+                        localStorage.removeItem('ke_user_session');
+                        return;
+                    }
+                } catch {
+                    // Fail open only if Auth endpoint is temporarily unreachable
+                }
+            }
+            const safeCachedUser = { ...(sessionData.user || {}) };
+            delete safeCachedUser.password;
+            currentUser = safeCachedUser; // Restore the user without keeping plaintext password in localStorage
             scrubKEPhoneCache();
             // Show top banner
             document.getElementById('bannerUsername').textContent = currentUser.username;
@@ -257,7 +271,10 @@ function executeLoginSequence(userData) {
     displaySystemVersion(); // Auto-fetches from sw.js
     document.getElementById('globalUserBanner').style.display = 'block';
     
-    const sessionPayload = { user: currentUser, timestamp: Date.now() };
+    // Strip password before storing session in browser localStorage (DB profiles.password remains untouched for admin lookup)
+    const safeUserForStorage = { ...currentUser };
+    delete safeUserForStorage.password;
+    const sessionPayload = { user: safeUserForStorage, timestamp: Date.now() };
     localStorage.setItem('ke_user_session', JSON.stringify(sessionPayload));
 
 //=========This code for "Auto-reconcile new columns in activeColumns on manual login"=========
@@ -372,10 +389,15 @@ document.getElementById('passwordInput').addEventListener('keydown', (e) => {
 // -------------------------------------- ---
 
 
-document.getElementById('menuCancelBtn').addEventListener('click', () => {
+document.getElementById('menuCancelBtn').addEventListener('click', async () => {
     document.getElementById('globalUserBanner').style.display = 'none'; //hide the banner on logout
-    // --- DESTROY SESSION TICKET ---
+    // --- DESTROY SESSION TICKET & SUPABASE AUTH TOKEN ---
     localStorage.removeItem('ke_user_session');
+    try {
+        await supabaseClient.auth.signOut();
+    } catch (e) {
+        console.warn('Supabase signOut warning:', e);
+    }
 
     // --- PHASE 3: DESTROY WEBSOCKET CONNECTION ---
     if (backOfficeChannel) {
@@ -427,17 +449,26 @@ async function applyRoleBasedMenuVisibility() {
     if (btnMyTeam) btnMyTeam.style.display = 'none';
     if (btnFleetManager) btnFleetManager.style.display = 'none';
 
-    // 3. Fetch this specific role's permissions from the database
-    const { data: perms, error } = await supabaseClient
+    // 3. Support comma-separated composite roles (e.g. "technician, supervisor") by OR-combining permissions
+    const roleParts = userRole.split(',').map(r => r.trim()).filter(Boolean);
+    const { data: permRows, error } = await supabaseClient
         .from('role_permissions')
         .select('*')
-        .eq('role', userRole)
-        .single();
+        .in('role', roleParts);
 
-    if (error || !perms) {
+    if (error || !Array.isArray(permRows) || permRows.length === 0) {
         console.error("Could not load permissions for role:", userRole);
         return; // If they have no permissions mapped, they stay safely hidden
     }
+
+    const perms = {};
+    permRows.forEach(row => {
+        Object.keys(row || {}).forEach(k => {
+            if (typeof row[k] === 'boolean') {
+                perms[k] = Boolean(perms[k] || row[k]);
+            }
+        });
+    });
 
     // 4. Show buttons based EXACTLY on what the database says
     if (btnMyOrders && perms.can_view_my_orders) btnMyOrders.style.display = 'flex';

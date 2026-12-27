@@ -50,6 +50,78 @@ const SUPABASE_URL = "https://nltzapfwhuidmjlnjwgy.supabase.co";
 const SUPABASE_KEY = "sb_publishable_9uEZtAWURjryzdCaVwH2Eg_OaW1MmpC"; 
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
+// BUG-11: Require valid Supabase Auth session & can_view_monitor permission
+let reportAccessVerified = false;
+async function verifyReportAccess() {
+    const btn = document.getElementById('btnRunReport');
+    const deny = (msg) => {
+        reportAccessVerified = false;
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Access Restricted 🔒';
+        }
+        const existing = document.getElementById('reportAuthBanner');
+        if (!existing) {
+            const banner = document.createElement('div');
+            banner.id = 'reportAuthBanner';
+            banner.style.cssText = 'background:#d32f2f;color:#fff;padding:12px 16px;margin:12px auto;max-width:720px;border-radius:6px;font-weight:bold;text-align:center;';
+            banner.textContent = msg;
+            document.body.prepend(banner);
+        } else {
+            existing.textContent = msg;
+        }
+        return false;
+    };
+
+    try {
+        const { data: sessData, error: sessErr } = await supabaseClient.auth.getSession();
+        const session = sessData && sessData.session;
+        if (sessErr || !session) {
+            return deny('🔒 Login required: please sign in to KE System first, then reopen this report.');
+        }
+
+        let roleStr = '';
+        try {
+            const cached = JSON.parse(localStorage.getItem('ke_user_session') || 'null');
+            if (cached && cached.user && cached.user.role) roleStr = String(cached.user.role);
+        } catch {}
+
+        if (!roleStr && session.user && session.user.email) {
+            const uname = session.user.email.split('@')[0];
+            const { data: prof } = await supabaseClient
+                .from('profiles')
+                .select('role')
+                .ilike('username', uname)
+                .maybeSingle();
+            if (prof && prof.role) roleStr = String(prof.role);
+        }
+
+        const roles = roleStr.toLowerCase().split(',').map(r => r.trim()).filter(Boolean);
+        if (roles.length === 0) {
+            return deny('🔒 Could not verify your role permissions. Please sign in to KE System again.');
+        }
+        if (roles.includes('admin')) {
+            reportAccessVerified = true;
+            return true;
+        }
+
+        const { data: permRows, error: permErr } = await supabaseClient
+            .from('role_permissions')
+            .select('role, can_view_monitor')
+            .in('role', roles);
+
+        if (permErr || !Array.isArray(permRows) || !permRows.some(p => Boolean(p.can_view_monitor))) {
+            return deny('🔒 Permission denied: this report requires Monitor access (can_view_monitor).');
+        }
+
+        reportAccessVerified = true;
+        return true;
+    } catch (e) {
+        return deny('🔒 Unable to verify session permissions: ' + (e && e.message ? e.message : e));
+    }
+}
+verifyReportAccess();
+
 // Universal Fetcher to bypass 1000-row limits & chunk large .in() lists
 async function fetchAllRecords(tableName, filterColumn = null, filterValues = null, options = {}) {
     const selectCols = options && typeof options.select === 'string' && options.select.trim()
@@ -104,6 +176,10 @@ function parseLogDate(dateStr, timeStr) {
 // --- 4. DATA FETCHING & CHUNKING ENGINE ---
 // ==========================================
 document.getElementById('btnRunReport').addEventListener('click', async () => {
+    if (!reportAccessVerified) {
+        const ok = await verifyReportAccess();
+        if (!ok) return;
+    }
     const startDateVal = document.getElementById('reportStartDate').value;
     const startTimeVal = document.getElementById('reportStartTime').value;
     const endDateVal = document.getElementById('reportEndDate').value;

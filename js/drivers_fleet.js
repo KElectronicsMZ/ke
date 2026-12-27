@@ -6,6 +6,12 @@ let fleetDrivers = [];
 let fleetTechs = [];
 let currentFleetPerms = {}; // Tracks logged-in user's fleet field-level permissions
 let activeFleetDate = null; // Tracks the currently viewed schedule date
+let lastFleetUser = null;
+
+function hasAnyFleetEditPerm() {
+    const keys = ['date', 'driver_username', 'tech_username', 'rout', 'comments'];
+    return keys.some(k => Boolean(currentFleetPerms && currentFleetPerms[k]));
+}
 
 // Format Date to YYYY-MM-DD for HTML Calendar Inputs
 function getTodayHtmlDate() {
@@ -39,11 +45,22 @@ async function initializeFleetManager() {
         return;
     }
 
-    // Extract field-level permissions for the currently logged-in user
+    // Extract field-level permissions for the currently logged-in user (case-insensitive)
     if (typeof currentUser !== 'undefined' && currentUser) {
-        const myProfile = profiles.find(p => p.username === currentUser.username);
+        const meLower = String(currentUser.username || '').trim().toLowerCase();
+        if (lastFleetUser !== meLower) {
+            activeFleetDate = null;
+            lastFleetUser = meLower;
+        }
+        const myProfile = profiles.find(p => String(p.username || '').trim().toLowerCase() === meLower);
         currentFleetPerms = myProfile?.fleet_permissions || {};
     }
+
+    const canEditFleet = hasAnyFleetEditPerm();
+    const btnAddFleet = document.getElementById('btnAddFleetRow');
+    const btnSaveFleet = document.getElementById('btnSaveFleetSchedule');
+    if (btnAddFleet) btnAddFleet.disabled = !canEditFleet;
+    if (btnSaveFleet) btnSaveFleet.disabled = !canEditFleet;
 
     // 2. Separate into specific role lists (Case-insensitive check)
     fleetDrivers = profiles.filter(p => p.role && p.role.toLowerCase().includes('driver')).map(p => p.username);
@@ -128,11 +145,12 @@ function addFleetRow(rowData = null) {
         <td><input type="text" class="fleet-tech-input" list="fleetTechList" placeholder="Tech..." value="${techVal}" ${t_state} style="${getStyle(t_state)}"></td>
         <td><input type="text" class="fleet-route-input" list="fleetRouteList" placeholder="Route..." value="${routVal}" ${r_state} style="${getStyle(r_state)}"></td>
         <td><input type="text" class="fleet-comment-input" placeholder="Comments..." value="${commentVal}" ${c_state} style="${getStyle(c_state)}"></td>
-        <td style="text-align: center;"><button class="secondary-btn btn-remove-fleet-row" style="background-color: #d32f2f; color: white; border: none; padding: 4px 10px; cursor: pointer; border-radius: 4px; font-weight: bold;">X</button></td>
+        <td style="text-align: center;"><button class="secondary-btn btn-remove-fleet-row" ${hasAnyFleetEditPerm() ? '' : 'disabled'} style="background-color: #d32f2f; color: white; border: none; padding: 4px 10px; cursor: ${hasAnyFleetEditPerm() ? 'pointer' : 'not-allowed'}; opacity: ${hasAnyFleetEditPerm() ? '1' : '0.45'}; border-radius: 4px; font-weight: bold;">X</button></td>
     `;
 
     // Row Removal Event
     tr.querySelector('.btn-remove-fleet-row').addEventListener('click', () => {
+        if (!hasAnyFleetEditPerm()) return;
         tr.remove();
     });
 
@@ -168,13 +186,14 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 
-// Primary Save Execution
+// Primary Save Execution (non-destructive: insert new rows BEFORE deleting old rows)
 async function saveFleetSchedule() {
-    const rows = document.querySelectorAll('#fleetScheduleBody tr');
-    if (rows.length === 0) {
-        alert("No rows to save.");
+    if (!hasAnyFleetEditPerm()) {
+        alert("You have read-only access to the Fleet Schedule.");
         return;
     }
+    const rows = document.querySelectorAll('#fleetScheduleBody tr');
+    const activeDbDate = formatToDbDate(activeFleetDate || getTodayHtmlDate());
 
     const payload = [];
     let hasErrors = false;
@@ -184,18 +203,16 @@ async function saveFleetSchedule() {
         const driver = tr.querySelector('.fleet-driver-input').value.trim();
         const tech = tr.querySelector('.fleet-tech-input').value.trim();
         const rout = tr.querySelector('.fleet-route-input').value.trim();
-        
-        // Safely extract the comment (optional field)
         const commentInput = tr.querySelector('.fleet-comment-input');
         const comments = commentInput ? commentInput.value.trim() : '';
 
         if (!htmlDate) {
             hasErrors = true;
-            tr.style.backgroundColor = 'rgba(211, 47, 47, 0.1)'; // Highlight missing data
+            tr.style.backgroundColor = 'rgba(211, 47, 47, 0.1)';
         } else {
             tr.style.backgroundColor = '';
             payload.push({
-                date: formatToDbDate(htmlDate), // Forces the required 'dd-mm-yyyy' format
+                date: formatToDbDate(htmlDate),
                 driver_username: driver,
                 tech_username: tech,
                 rout: rout,
@@ -209,21 +226,46 @@ async function saveFleetSchedule() {
         return;
     }
 
+    if (payload.length === 0) {
+        if (!confirm(`Remove all fleet schedule rows for ${activeDbDate}?`)) return;
+    }
+
     if (typeof showGlobalLoader === 'function') showGlobalLoader("Saving Fleet Schedule...");
 
     const btnSave = document.getElementById('btnSaveFleetSchedule');
-    btnSave.disabled = true;
+    if (btnSave) btnSave.disabled = true;
 
-    // 1. Extract unique dates to perform a clean sync for the targeted days
-    const uniqueDates = [...new Set(payload.map(p => p.date))];
-    if (uniqueDates.length > 0) {
-        await supabaseClient.from('fleet_pairing').delete().in('date', uniqueDates);
+    const targetDates = [...new Set([activeDbDate, ...payload.map(p => p.date)])];
+    const { data: existingRows, error: fetchErr } = await supabaseClient
+        .from('fleet_pairing')
+        .select('id')
+        .in('date', targetDates);
+
+    if (fetchErr) {
+        if (btnSave) btnSave.disabled = false;
+        if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
+        alert("Failed to read existing schedule (no data changed): " + fetchErr.message);
+        return;
     }
 
-    // 2. Insert the fresh payload reflecting the exact UI state
-    const { error } = await supabaseClient.from('fleet_pairing').insert(payload);
+    const oldIds = (existingRows || []).map(r => r.id).filter(Boolean);
+    let error = null;
 
-    btnSave.disabled = false;
+    // 1. Insert the new payload FIRST so existing schedule is never wiped if insert fails
+    if (payload.length > 0) {
+        const insRes = await supabaseClient.from('fleet_pairing').insert(payload);
+        error = insRes.error;
+    }
+
+    // 2. Only after insert succeeds, remove the old rows for those dates
+    if (!error && oldIds.length > 0) {
+        const delRes = await supabaseClient.from('fleet_pairing').delete().in('id', oldIds);
+        if (delRes.error) {
+            error = delRes.error;
+        }
+    }
+
+    if (btnSave) btnSave.disabled = false;
     if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
 
     if (error) {

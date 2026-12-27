@@ -698,6 +698,15 @@ document.getElementById('systemSubmitBtn').addEventListener('click', async () =>
         return;
     }
 
+    // Check which pending CSV SOs do NOT already exist in Supabase before calling pushToCCQueue
+    let trulyNewCsvSOs = [];
+    if (Array.isArray(window.pendingCsvNewSOs) && window.pendingCsvNewSOs.length > 0 && navigator.onLine) {
+        const candidateSOs = [...window.pendingCsvNewSOs];
+        const existingInDb = await fetchAllRecords('orders', 'so', candidateSOs, { select: 'so' });
+        const existingSet = new Set((existingInDb || []).map(r => String(r.so)));
+        trulyNewCsvSOs = candidateSOs.filter(so => !existingSet.has(String(so)));
+    }
+
     // CHANGED: onConflict uses lowercase 'so'
     const { error } = await window.supabaseClient
         .from('orders')
@@ -706,6 +715,10 @@ document.getElementById('systemSubmitBtn').addEventListener('click', async () =>
     if (error) {
         alert("Failed to submit updates: " + error.message);
     } else {
+        if (trulyNewCsvSOs.length > 0 && typeof window.pushToCCQueue === 'function') {
+            window.pushToCCQueue(trulyNewCsvSOs, 'new_order');
+        }
+        window.pendingCsvNewSOs = [];
         alert("Database successfully synchronized!");
         loadDatabaseData(); 
     }
@@ -769,10 +782,11 @@ function processCSVText(text) {
                 }
             });
 
-            // TRIGGER CALL CENTER if it's a new order and the settings allow it (check settings page)
-            if (newSOsForCC.length > 0 && typeof window.pushToCCQueue === 'function') {
-                window.pushToCCQueue(newSOsForCC, 'new_order');
-            }
+            // Defer Call Center queuing until Submit (avoids phantom calls if user cancels or SOs already exist in DB)
+            if (!Array.isArray(window.pendingCsvNewSOs)) window.pendingCsvNewSOs = [];
+            newSOsForCC.forEach(so => {
+                if (!window.pendingCsvNewSOs.includes(so)) window.pendingCsvNewSOs.push(so);
+            });
 
             alert("CSV uploaded successfully! Click 'Submit' to sync these orders to the database.");
             renderTableStructure();
@@ -913,10 +927,13 @@ document.getElementById('txtFileInput').addEventListener('change', (e) => {
                             rowObj.carried_in_status = liveMatch.carried_in_status;
                         }
                         
-                        // Prevents blank TXT cells from wiping historical links in the Order entity
-                        const mediaFields = ['img1', 'calls', 'location_link', 'vid1', 'arrived_at', 'left_at'];
-                        mediaFields.forEach(field => {
-                            if (liveMatch[field] && String(liveMatch[field]).trim() !== '') {
+                        // Protect coordinator credit & historical media fields from blank TXT cells
+                        const protectedFields = [
+                            'agree_coord', 'complete_coord', 'complete_tech',
+                            'img1', 'calls', 'location_link', 'vid1', 'arrived_at', 'left_at'
+                        ];
+                        protectedFields.forEach(field => {
+                            if ((!rowObj[field] || String(rowObj[field]).trim() === '') && liveMatch[field] && String(liveMatch[field]).trim() !== '') {
                                 rowObj[field] = liveMatch[field];
                             }
                         });
@@ -948,7 +965,7 @@ document.getElementById('txtFileInput').addEventListener('change', (e) => {
 });
 
 // --- NEW FEATURE: NEW BLANK ORDER ---
-document.getElementById('newBlankOrderBtn').addEventListener('click', () => {
+document.getElementById('newBlankOrderBtn').addEventListener('click', async () => {
     // 1. Force the user to declare the primary key upfront
     const newSO = prompt("Enter the unique Service Order (SO) number for this new blank order:");
     
@@ -959,11 +976,26 @@ document.getElementById('newBlankOrderBtn').addEventListener('click', () => {
 
     const cleanSO = newSO.trim();
 
-    // 2. Protect the database by checking if this SO already exists locally
+    // 2. Protect the database by checking locally AND against live Supabase
     const existingOrder = window.databaseOrders.find(o => String(o.so) === cleanSO);
     if (existingOrder || window.editedOrders[cleanSO]) {
         alert(`Error: SO "${cleanSO}" already exists in the system. Primary keys must be unique.`);
         return;
+    }
+    if (navigator.onLine) {
+        const { data: dbMatch, error: checkErr } = await supabaseClient
+            .from('orders')
+            .select('so')
+            .eq('so', cleanSO)
+            .maybeSingle();
+        if (checkErr) {
+            alert("Could not verify SO uniqueness in Supabase: " + checkErr.message);
+            return;
+        }
+        if (dbMatch && dbMatch.so) {
+            alert(`Error: SO "${cleanSO}" already exists in Supabase. Primary keys must be unique.`);
+            return;
+        }
     }
 
 //=========This code for "Default priority to false in new blank order"=========

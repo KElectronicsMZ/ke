@@ -438,6 +438,29 @@ window.buildKeDateRange = function(fromHtml, toHtml) {
     return out;
 };
 
+// PERF-4: Deduplicated on-demand loader for heavy optional CDN libraries
+window._externalScriptPromises = window._externalScriptPromises || {};
+window.loadExternalScript = function(src, isLoadedFn) {
+    if (typeof isLoadedFn === 'function' && isLoadedFn()) {
+        return Promise.resolve();
+    }
+    if (window._externalScriptPromises[src]) {
+        return window._externalScriptPromises[src];
+    }
+    window._externalScriptPromises[src] = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = src;
+        script.async = true;
+        script.onload = () => resolve();
+        script.onerror = () => {
+            delete window._externalScriptPromises[src];
+            reject(new Error(`Failed to load script: ${src}`));
+        };
+        document.head.appendChild(script);
+    });
+    return window._externalScriptPromises[src];
+};
+
 // DUP-7: Shared part_1..5 / qty_1..5 parser & formatter
 window.parseRequiredParts = function(orderData) {
     const parts = [];

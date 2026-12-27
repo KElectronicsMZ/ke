@@ -116,6 +116,15 @@ body {
     min-height: 100vh;
 }
 
+/* PERF-5: Pause continuous background drift on mobile/touch devices to save battery & GPU repaints */
+@media (max-width: 768px), (hover: none) and (pointer: coarse) {
+    body {
+        animation: none;
+        background-attachment: scroll;
+        background-size: 100% 100%;
+    }
+}
+
 /* Screen Management */
 .page {
     display: none;

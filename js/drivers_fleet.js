@@ -285,6 +285,17 @@ async function captureFleetSchedule() {
         return;
     }
 
+    // PERF-4: Lazy-load html2canvas only when generating a snapshot
+    if (typeof html2canvas !== 'function' && typeof window.loadExternalScript === 'function') {
+        try {
+            await window.loadExternalScript(
+                'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',
+                () => typeof html2canvas === 'function'
+            );
+        } catch (loadErr) {
+            console.error('Failed to load html2canvas:', loadErr);
+        }
+    }
     if (typeof html2canvas !== 'function') {
         alert("System error: Rasterization engine (html2canvas) is not loaded.");
         return;

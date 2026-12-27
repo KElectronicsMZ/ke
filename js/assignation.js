@@ -700,7 +700,11 @@ function renderAssignationTable(dataToRender = assignationOrders) {
             textFilter.style.width = '100%';
             textFilter.style.boxSizing = 'border-box';
             textFilter.style.marginBottom = '2px';
-            textFilter.addEventListener('input', runAssignationFilters);
+            textFilter.addEventListener('input', () => {
+                // PERF-3: debounce filter typing so table doesn't rebuild on every keystroke
+                clearTimeout(window._assignFilterTimer);
+                window._assignFilterTimer = setTimeout(runAssignationFilters, 150);
+            });
             filterTd.appendChild(textFilter);
 
             const filterSelect = document.createElement('select');

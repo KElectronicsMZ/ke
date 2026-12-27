@@ -67,15 +67,16 @@ function applyResizableColumns(tableId, storageKey) {
 let isSelecting = false;
 let selectedInputs = new Set();
 
-// Mouse selection tracking
+// Mouse selection tracking (PERF-3: scoped to editable data tables only)
+const _isEditableGridCell = (el) => el && el.tagName === 'INPUT' && el.closest('td') && el.closest('#systemTable, #assignationTable');
 document.addEventListener('mousedown', (e) => {
-    if (e.target.tagName === 'INPUT' && e.target.closest('td')) {
+    if (_isEditableGridCell(e.target)) {
         isSelecting = true;
         selectedInputs.forEach(input => input.classList.remove('selected-cell'));
         selectedInputs.clear();
         e.target.classList.add('selected-cell');
         selectedInputs.add(e.target);
-    } else {
+    } else if (selectedInputs.size > 0) {
         // Clear selection if clicking outside
         selectedInputs.forEach(input => input.classList.remove('selected-cell'));
         selectedInputs.clear();
@@ -83,7 +84,7 @@ document.addEventListener('mousedown', (e) => {
 });
 
 document.addEventListener('mouseover', (e) => {
-    if (isSelecting && e.target.tagName === 'INPUT' && e.target.closest('td')) {
+    if (isSelecting && _isEditableGridCell(e.target)) {
         e.target.classList.add('selected-cell');
         selectedInputs.add(e.target);
     }
@@ -96,7 +97,7 @@ document.addEventListener('mouseup', () => {
 // Paste Interceptor
 document.addEventListener('paste', (e) => {
     const targetInput = e.target;
-    if (targetInput.tagName !== 'INPUT' || !targetInput.closest('td')) return;
+    if (!_isEditableGridCell(targetInput)) return;
 
     const pasteData = (e.clipboardData || window.clipboardData).getData('text');
     

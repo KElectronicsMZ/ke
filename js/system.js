@@ -311,7 +311,7 @@ function renderTableStructure() {
         // --- NEW EXCEL-STYLE DROPDOWN FILTER ---
         const filterTd = document.createElement('th');
         
-        // 1. Create the text input for typing
+        // 1. Create the text input for typing (PERF-3: debounced 150ms)
         const textFilter = document.createElement('input');
         textFilter.type = 'text';
         textFilter.placeholder = 'Search...';
@@ -319,8 +319,23 @@ function renderTableStructure() {
         textFilter.style.width = '100%';
         textFilter.style.boxSizing = 'border-box';
         textFilter.style.marginBottom = '2px';
-        textFilter.addEventListener('input', runFilters);
+        textFilter.addEventListener('input', () => {
+            clearTimeout(window._systemFilterTimer);
+            window._systemFilterTimer = setTimeout(runFilters, 150);
+        });
         filterTd.appendChild(textFilter);
+
+        // PERF-3: Skip building massive dropdown <option> lists for high-cardinality/blob columns
+        const SKIP_DROPDOWN_COLS = new Set([
+            'so', 'address', 'serial', 'phone', 'phone_2', 'phone_3',
+            'img1', 'img2', 'img3', 'img4', 'img5', 'vid1', 'vid2',
+            'calls', 'call_details', 'change_log', 'history', 'comment',
+            'remark', 'notes', 'description', 'fault', 'symptom'
+        ]);
+        if (SKIP_DROPDOWN_COLS.has(colKey)) {
+            filterRow.appendChild(filterTd);
+            return;
+        }
 
         // 2. Create the dropdown select
         const filterSelect = document.createElement('select');
@@ -426,6 +441,7 @@ function populateTableRows(dataToDisplay) {
     const endIdx = startIdx + pageRows.length;
     const tbody = document.getElementById('tableBody');
     tbody.innerHTML = '';
+    const fragment = document.createDocumentFragment();
 
     pageRows.forEach((row, index) => { 
         const tr = document.createElement('tr');
@@ -599,8 +615,9 @@ function populateTableRows(dataToDisplay) {
 
             tr.appendChild(td);
         });
-        tbody.appendChild(tr);
+        fragment.appendChild(tr);
     });
+    tbody.appendChild(fragment);
     renderSystemTablePager(startIdx, endIdx, total, totalPages, systemCurrentPage);
 }
 

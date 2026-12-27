@@ -183,10 +183,16 @@ async function uploadMediaToSupabase(fileObject, soNumber, fileTypeLabel, retrie
     let fileExtension = finalFile.name.split('.').pop().toLowerCase();
     const progressLine = document.getElementById(`step-${fileTypeLabel}`);
 
-    // --- NEW: AUTO HEIC TO JPG CONVERTER ---
+    // --- NEW: AUTO HEIC TO JPG CONVERTER (PERF-4: lazy-loaded only for HEIC/HEIF) ---
     if (fileExtension === 'heic' || fileExtension === 'heif') {
         if (progressLine) progressLine.innerHTML = `⏳ Converting ${fileTypeLabel} from Apple HEIC to JPG...`;
         try {
+            if (typeof heic2any !== 'function' && typeof window.loadExternalScript === 'function') {
+                await window.loadExternalScript(
+                    'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js',
+                    () => typeof heic2any === 'function'
+                );
+            }
             // Process the conversion
             const convertedBlob = await heic2any({ blob: finalFile, toType: "image/jpeg", quality: 0.8 });
             const blobToUse = Array.isArray(convertedBlob) ? convertedBlob[0] : convertedBlob;

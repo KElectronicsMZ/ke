@@ -55,6 +55,37 @@ window.openCustomerOrdersModal = async function() {
 // --- PHASE 4: PESSIMISTIC LOCKING ENGINE ---
 const LOCK_TIMEOUT_MINUTES = 5;
 const LOCK_TIMEOUT_MS = LOCK_TIMEOUT_MINUTES * 60 * 1000;
+let currentModalHasLock = false;
+let currentModalLockedSo = null;
+
+function buildLockBannerHtml(lockedBy, lockedAt) {
+    const lockTime = new Date(lockedAt).getTime();
+    const lockDateObj = new Date(lockedAt);
+    const unlockDateObj = new Date(lockTime + LOCK_TIMEOUT_MS);
+    const formatTime = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return `
+        <div style="background: #d32f2f; color: white; padding: 10px; border-radius: 4px; margin-bottom: 10px; font-weight: bold; border-left: 5px solid #ffb300;">
+            🔒 This ticket is currently locked and being edited by: <span style="color:#ffeb3b;">${lockedBy}</span><br>
+            <span style="font-size: 13px; font-weight: normal;">
+                Locked at: ${formatTime(lockDateObj)}<br>
+                Automatically unlocks at: ${formatTime(unlockDateObj)}
+            </span>
+        </div>
+    `;
+}
+
+function inspectLockReadOnly(lockData) {
+    if (!currentUser || !lockData || !lockData.locked_by || !lockData.locked_at) {
+        return { isLocked: false, message: "" };
+    }
+    const lockTime = new Date(lockData.locked_at).getTime();
+    const timeDiff = Date.now() - lockTime;
+    const me = normalizeDbUsername(currentUser.username);
+    if (lockData.locked_by.toLowerCase() !== me && timeDiff < LOCK_TIMEOUT_MS) {
+        return { isLocked: true, message: buildLockBannerHtml(lockData.locked_by, lockData.locked_at) };
+    }
+    return { isLocked: false, message: "" };
+}
 
 async function checkAndAcquireLock(soNumber, prefetchedLockData = null) {
     if (!navigator.onLine || !currentUser) return { isLocked: false, message: "" };
@@ -71,49 +102,56 @@ async function checkAndAcquireLock(soNumber, prefetchedLockData = null) {
         lockData = data;
     }
 
-    let isLockedByOther = false;
-    let lockMessage = "";
-
-    if (lockData && lockData.locked_by && lockData.locked_at) {
-        const lockTime = new Date(lockData.locked_at).getTime();
-        const nowTime = new Date().getTime();
-        const timeDiff = nowTime - lockTime;
-
-        if (lockData.locked_by.toLowerCase() !== normalizeDbUsername(currentUser.username) && timeDiff < LOCK_TIMEOUT_MS) {
-            isLockedByOther = true;
-            const lockDateObj = new Date(lockData.locked_at);
-            const unlockDateObj = new Date(lockTime + LOCK_TIMEOUT_MS);
-            const formatTime = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            
-            lockMessage = `
-                <div style="background: #d32f2f; color: white; padding: 10px; border-radius: 4px; margin-bottom: 10px; font-weight: bold; border-left: 5px solid #ffb300;">
-                    🔒 This ticket is currently locked and being edited by: <span style="color:#ffeb3b;">${lockData.locked_by}</span><br>
-                    <span style="font-size: 13px; font-weight: normal;">
-                        Locked at: ${formatTime(lockDateObj)}<br>
-                        Automatically unlocks at: ${formatTime(unlockDateObj)}
-                    </span>
-                </div>
-            `;
-        }
+    const existing = inspectLockReadOnly(lockData);
+    if (existing.isLocked) {
+        return existing;
     }
 
-    if (!isLockedByOther) {
-        // Acquire or extend the lock
-        await supabaseClient.from('orders')
-            .update({ locked_by: normalizeDbUsername(currentUser.username), locked_at: new Date().toISOString() })
-            .eq('so', soNumber);
+    // Conditional lock update so two users clicking at the same time cannot overwrite each other
+    const me = normalizeDbUsername(currentUser.username);
+    const nowIso = new Date().toISOString();
+    const expiredIso = new Date(Date.now() - LOCK_TIMEOUT_MS).toISOString();
+    const { data: claimed, error: claimErr } = await supabaseClient
+        .from('orders')
+        .update({ locked_by: me, locked_at: nowIso })
+        .eq('so', soNumber)
+        .or(`locked_by.is.null,locked_by.eq.${me},locked_at.lt.${expiredIso}`)
+        .select('locked_by, locked_at');
+
+    if (!claimErr && Array.isArray(claimed) && claimed.length > 0) {
+        currentModalHasLock = true;
+        currentModalLockedSo = String(soNumber);
+        return { isLocked: false, message: "" };
     }
 
-    return { isLocked: isLockedByOther, message: lockMessage };
+    // Another user may have just grabbed the lock between read and write
+    const { data: fresh } = await supabaseClient
+        .from('orders')
+        .select('locked_by, locked_at')
+        .eq('so', soNumber)
+        .single();
+    const recheck = inspectLockReadOnly(fresh);
+    if (recheck.isLocked) return recheck;
+    return { isLocked: false, message: "" };
 }
 
 async function releaseTicketLock(soNumber) {
     if (!soNumber || !currentUser || !navigator.onLine) return;
+    if (currentModalLockedSo && String(soNumber) === String(currentModalLockedSo)) {
+        currentModalHasLock = false;
+        currentModalLockedSo = null;
+    }
     await supabaseClient.from('orders')
         .update({ locked_by: null, locked_at: null })
         .eq('so', soNumber)
         .eq('locked_by', normalizeDbUsername(currentUser.username)); // Strict safety: only unlock if WE hold the lock
 }
+
+window.addEventListener('pagehide', () => {
+    if (currentModalHasLock && currentModalLockedSo) {
+        releaseTicketLock(currentModalLockedSo);
+    }
+});
 // -------------------------------------------
 
 async function openDetailsModal(ticket, viewMode = 'technician', options = {}) {
@@ -121,6 +159,10 @@ async function openDetailsModal(ticket, viewMode = 'technician', options = {}) {
         const { data, error } = await supabaseClient.from('orders').select('*').eq('so', ticket.so).single();
         if (error) { alert('Could not refresh order: ' + error.message); return; }
         ticket = sanitizeKEPhoneCache(data);
+    }
+
+    if (currentModalHasLock && currentModalLockedSo && String(currentModalLockedSo) !== String(ticket.so)) {
+        await releaseTicketLock(currentModalLockedSo);
     }
 
     currentlyViewedTicket = ticket;
@@ -401,10 +443,14 @@ async function openViewOnlyModal(ticket, options = {}) {
         ticket = sanitizeKEPhoneCache(data);
     }
 
+    if (currentModalHasLock && currentModalLockedSo && String(currentModalLockedSo) !== String(ticket.so)) {
+        await releaseTicketLock(currentModalLockedSo);
+    }
+
     currentlyViewedTicket = ticket;
     
-    // --- PHASE 4: CHECK LOCK (reuse locked_by/locked_at from the just-fetched row) ---
-    const lockStatus = await checkAndAcquireLock(ticket.so, {
+    // View-only mode must NOT acquire a write lock — only inspect existing lock status
+    const lockStatus = inspectLockReadOnly({
         locked_by: ticket.locked_by,
         locked_at: ticket.locked_at
     });
@@ -558,7 +604,13 @@ async function openViewOnlyModal(ticket, options = {}) {
         });
     }
 
+    // Reset Follow-Up QA accordion & reload for this SO (stops showing previous ticket's QA/audio)
+    const followUpContent = document.getElementById('followUpContent');
+    const followUpArrow = document.getElementById('followUpArrow');
+    if (followUpContent) followUpContent.style.display = 'none';
+    if (followUpArrow) followUpArrow.textContent = '▼';
     fetchAndRenderTicketHistory(ticket.so);
+    fetchAndRenderFollowUpHistory(ticket.so);
 
     // 7. Show the Modal
     modal.style.display = 'flex';
@@ -663,11 +715,13 @@ async function initCarriedInAccordion(ticket) {
 
 // Close Triggers (Consolidated with Garbage Collection & Lock Release)
 const executeModalClose = () => {
-    cleanupOrphanedUploads(); // Destroy any unconfirmed file uploads
+    cleanupOrphanedUploads(currentlyViewedTicket ? currentlyViewedTicket.so : null); // Only clean unconfirmed uploads for this SO
     activeUploadsCount = 0;   // Reset the upload lock
     
     detailsModal.style.display = 'none';
-    if (currentlyViewedTicket) releaseTicketLock(currentlyViewedTicket.so);
+    if (currentModalHasLock && currentModalLockedSo) {
+        releaseTicketLock(currentModalLockedSo);
+    }
 };
 
 document.getElementById('closeModalBtn').addEventListener('click', executeModalClose);

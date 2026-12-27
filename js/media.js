@@ -398,18 +398,26 @@ document.getElementById('modalDownloadMediaBtn').addEventListener('click', async
 });
 
 // Helper to delete orphaned files from Supabase if the user cancels the ticket
-async function cleanupOrphanedUploads() {
+async function cleanupOrphanedUploads(targetSo = null) {
     if (currentSessionUploads.length === 0) return;
     
+    const matchSo = targetSo != null ? String(targetSo) : null;
+    const toRemove = matchSo
+        ? currentSessionUploads.filter(file => !file.so || String(file.so) === matchSo)
+        : currentSessionUploads;
+    if (toRemove.length === 0) return;
+    
     // Extract filenames from the Supabase public URLs
-    const fileNames = currentSessionUploads.map(file => getRepairMediaPath(file.url));
+    const fileNames = toRemove.map(file => getRepairMediaPath(file.url));
     
     // Fire and forget deletion
     supabaseClient.storage.from('repair_media').remove(fileNames).then(({error}) => {
         if (error) console.error("Failed to clean up orphaned media:", error);
     });
     
-    currentSessionUploads = []; // Reset the session
+    currentSessionUploads = matchSo
+        ? currentSessionUploads.filter(file => file.so && String(file.so) !== matchSo)
+        : []; // Reset the session
 }
 
 // ==========================================
@@ -486,7 +494,7 @@ function createMediaStagingRow(type) {
                         if (error) console.error("Failed to destroy orphaned mid-upload file:", error);
                     });
                 } else {
-                    currentSessionUploads.push({ url: uploadedUrl, type: type, rowId: rowId });
+                    currentSessionUploads.push({ url: uploadedUrl, type: type, rowId: rowId, so: String(activeTechTicket?.so || '') });
                     lblBtn.style.backgroundColor = '#2e7d32';
                     lblBtn.style.color = 'white';
                     lblBtn.style.opacity = '1';

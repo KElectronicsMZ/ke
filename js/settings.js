@@ -616,7 +616,7 @@
             const mm = String(cur.getMonth() + 1).padStart(2, '0');
             const yyyy = cur.getFullYear();
             ddMmYyyyList.push(`${dd}-${mm}-${yyyy}`);
-            ordersDateList.push(`${dd}-${mm}-${yyyy}`, `${mm}.${dd}.${yyyy}`, `${mm}/${dd}/${yyyy}`, `${dd}.${mm}.${yyyy}`, `${dd}/${mm}.${yyyy}`);
+            ordersDateList.push(`${dd}-${mm}-${yyyy}`, `${mm}.${dd}.${yyyy}`, `${mm}/${dd}/${yyyy}`, `${dd}.${mm}.${yyyy}`, `${dd}/${mm}/${yyyy}`);
             cur.setDate(cur.getDate() + 1);
         }
 
@@ -689,6 +689,9 @@
 
             const matchingFiles = allFiles.filter(f => {
                 if (!f.name || f.name === '.emptyFolderPlaceholder') return false;
+                const baseName = f.name.toLowerCase().split('/').pop();
+                // Protect PWA icon & system assets from accidental deletion
+                if (baseName === 'ke.jpg' || baseName === 'ke.png' || baseName === 'favicon.ico') return false;
                 const fileType = classifyMediaFile(f.name);
                 if (!selectedTypes.has(fileType)) return false;
                 const rawDate = f.created_at || f.updated_at;
@@ -808,8 +811,7 @@
                         const { error } = await supabaseClient
                             .from('follow_up')
                             .delete()
-                            .gte('submitted_at', range.startISO)
-                            .lte('submitted_at', range.endISO);
+                            .or(`and(submitted_at.gte.${range.startISO},submitted_at.lte.${range.endISO}),and(submitted_at.is.null,created_at.gte.${range.startISO},created_at.lte.${range.endISO})`);
                         if (error) throw new Error(`follow_up: ${error.message}`);
                     } else if (tbl === 'inventory_log') {
                         const { error } = await supabaseClient

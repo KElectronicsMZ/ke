@@ -328,12 +328,15 @@ confirmTechBtn.addEventListener('click', async () => {
                 setProgressLine('step-offline', 'Safely stored in Offline Vault!', true);
                 alert("You are offline. Ticket saved to local Vault! Please sync when you regain connection.");
                 
+                currentSessionUploads = [];
+                activeUploadsCount = 0;
                 detailsModal.style.display = 'none';
                 document.querySelectorAll('.media-grid input[type="file"]').forEach(input => input.value = '');
                 
                 // --- PHASE 4: RELEASE LOCK ---
                 releaseTicketLock(activeTechTicket.so);
                 
+                if (typeof window.checkOfflineVault === 'function') window.checkOfflineVault();
                 loadActiveTickets(); // Redraws the UI (the ticket is now gone!)
             };
         }
@@ -429,6 +432,9 @@ confirmTechBtn.addEventListener('click', async () => {
         }
     }
 
+    // Clear session uploads immediately so closing a future modal cannot delete submitted media
+    currentSessionUploads = [];
+    activeUploadsCount = 0;
     alert("Ticket Successfully Submitted with Media!");
     detailsModal.style.display = 'none';
     document.querySelectorAll('.media-grid input[type="file"]').forEach(input => input.value = '');

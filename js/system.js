@@ -1585,14 +1585,31 @@ if (btnSystemDownloadData) {
         showGlobalLoader(`Exporting System Data (${range.startVal} to ${range.endVal})...`);
 
         try {
+            const [
+                ordersRows,
+                repairLogRows,
+                followUpRows,
+                driversLogRows,
+                fleetPairingRows,
+                carriedInRows,
+                inventoryLogRows
+            ] = await Promise.all([
+                fetchAllRecords('orders', 'date', range.ordersDateList),
+                fetchAllRecords('repair_log', 'assign_date', range.ddMmYyyyList),
+                fetchRecordsByTimestampRange('follow_up', 'submitted_at', range.startISO, range.endISO),
+                fetchAllRecords('drivers_log', 'action_date', range.ddMmYyyyList),
+                fetchAllRecords('fleet_pairing', 'date', range.ddMmYyyyList),
+                fetchAllRecords('carried_in_devices', 'carried_in_date', range.ddMmYyyyList),
+                fetchRecordsByTimestampRange('inventory_log', 'created_at', range.startISO, range.endISO)
+            ]);
             const tableResults = [
-                { name: 'orders', rows: await fetchAllRecords('orders', 'date', range.ordersDateList) },
-                { name: 'repair_log', rows: await fetchAllRecords('repair_log', 'assign_date', range.ddMmYyyyList) },
-                { name: 'follow_up', rows: await fetchRecordsByTimestampRange('follow_up', 'submitted_at', range.startISO, range.endISO) },
-                { name: 'drivers_log', rows: await fetchAllRecords('drivers_log', 'action_date', range.ddMmYyyyList) },
-                { name: 'fleet_pairing', rows: await fetchAllRecords('fleet_pairing', 'date', range.ddMmYyyyList) },
-                { name: 'carried_in_devices', rows: await fetchAllRecords('carried_in_devices', 'carried_in_date', range.ddMmYyyyList) },
-                { name: 'inventory_log', rows: await fetchRecordsByTimestampRange('inventory_log', 'created_at', range.startISO, range.endISO) }
+                { name: 'orders', rows: ordersRows },
+                { name: 'repair_log', rows: repairLogRows },
+                { name: 'follow_up', rows: followUpRows },
+                { name: 'drivers_log', rows: driversLogRows },
+                { name: 'fleet_pairing', rows: fleetPairingRows },
+                { name: 'carried_in_devices', rows: carriedInRows },
+                { name: 'inventory_log', rows: inventoryLogRows }
             ];
 
             const zip = new JSZip();

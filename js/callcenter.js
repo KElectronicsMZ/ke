@@ -43,11 +43,24 @@
         if (typeof showGlobalLoader === 'function') showGlobalLoader("Loading Call Center Queue...");
         ccTicketContainer.innerHTML = '';
 
-        // 1. Fetch only pending follow-ups from the table
-        const { data: followUps, error: fuErr } = await supabaseClient
-            .from('follow_up')
-            .select('*')
-            .eq('call_status', 'pending');
+        // 1. Fetch all pending follow-ups (paginated past 1,000-row cap)
+        const followUps = [];
+        let fuErr = null;
+        {
+            let from = 0;
+            const step = 999;
+            while (true) {
+                const { data, error } = await supabaseClient
+                    .from('follow_up')
+                    .select('*')
+                    .eq('call_status', 'pending')
+                    .range(from, from + step);
+                if (error) { fuErr = error; break; }
+                if (data && data.length > 0) followUps.push(...data);
+                if (!data || data.length <= step) break;
+                from += step + 1;
+            }
+        }
 
         if (fuErr) {
             if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
@@ -55,7 +68,7 @@
             return;
         }
 
-        if (!followUps || followUps.length === 0) {
+        if (followUps.length === 0) {
             if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
             ccTicketContainer.innerHTML = "<h3 style='text-align:center;'>No pending calls in the queue! 🎉</h3>";
             
@@ -65,19 +78,14 @@
             return;
         }
 
-        // 2. Fetch the base order details for the SOs in the queue
-        const soList = followUps.map(f => f.so);
-        const { data: ordersData, error: ordErr } = await supabaseClient
-            .from('orders')
-            .select('*')
-            .in('so', soList);
-
-        // --- NEW: Fetch logs once here to prevent server spam during live filtering ---
-        const { data: logsData } = await supabaseClient
-            .from('repair_log')
-            .select('so, comment, assigned_by')
-            .in('so', soList)
-            .neq('comment', '');
+        // 2. Fetch orders & repair logs in parallel using chunked pagination (DB-8 & DB-10)
+        const soList = [...new Set(followUps.map(f => f.so).filter(Boolean))];
+        const [ordersData, rawLogsData] = await Promise.all([
+            fetchAllRecords('orders', 'so', soList),
+            fetchAllRecords('repair_log', 'so', soList, { select: 'so, comment, assigned_by' })
+        ]);
+        const logsData = (rawLogsData || []).filter(l => l && l.comment && String(l.comment).trim() !== '');
+        const ordErr = null;
 
         if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
 

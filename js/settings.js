@@ -56,16 +56,16 @@
     // 2. Fetch everything when Settings page opens
     if (btnSettings) {
         btnSettings.addEventListener('click', async () => {
-            // Fetch Call Center Settings
-            const { data: ccData } = await supabaseClient.from('system_settings').select('*').eq('id', 1).single();
+            // Fetch Call Center Settings & Users in parallel (DB-10)
+            const [{ data: ccData }, { data: usersData }] = await Promise.all([
+                supabaseClient.from('system_settings').select('*').eq('id', 1).single(),
+                supabaseClient.from('profiles').select('username, role').order('username')
+            ]);
             if (ccData) {
                 newOrdersBox.checked = ccData.cc_trigger_new_order === true;
                 qaCompleteBox.checked = ccData.cc_trigger_qa_complete === true;
                 dispatchLiveBox.checked = ccData.cc_trigger_dispatch_live === true;
             }
-
-            // Fetch Users to extract unique roles and populate User Dropdown
-            const { data: usersData } = await supabaseClient.from('profiles').select('username, role').order('username');
             
             if (typeof resetFleetSettingsUI === 'function') resetFleetSettingsUI(); // Enforce strict UI reset on page entry
             
@@ -784,12 +784,21 @@
                         const targetSOs = [];
                         for (let i = 0; i < range.ordersDateList.length; i += 150) {
                             const chunk = range.ordersDateList.slice(i, i + 150);
-                            const { data: ordRows, error: fetchOrdErr } = await supabaseClient
-                                .from('orders')
-                                .select('so')
-                                .in('date', chunk);
-                            if (fetchOrdErr) throw new Error(`orders: ${fetchOrdErr.message}`);
-                            if (ordRows) ordRows.forEach(r => { if (r.so) targetSOs.push(r.so); });
+                            let from = 0;
+                            const step = 999;
+                            while (true) {
+                                const { data: ordRows, error: fetchOrdErr } = await supabaseClient
+                                    .from('orders')
+                                    .select('so')
+                                    .in('date', chunk)
+                                    .range(from, from + step);
+                                if (fetchOrdErr) throw new Error(`orders: ${fetchOrdErr.message}`);
+                                if (ordRows && ordRows.length > 0) {
+                                    ordRows.forEach(r => { if (r.so) targetSOs.push(r.so); });
+                                }
+                                if (!ordRows || ordRows.length <= step) break;
+                                from += step + 1;
+                            }
                         }
                         if (targetSOs.length > 0) {
                             await deleteByInChunks('repair_log', 'so', targetSOs);

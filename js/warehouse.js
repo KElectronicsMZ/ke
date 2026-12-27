@@ -138,8 +138,7 @@
             }
 
             // Fetch the ENTIRE current stock view so we know who has what
-            const { data: allStockData } = await supabaseClient.from('inventory_current_stock_view').select('*');
-            const allStock = allStockData || [];
+            const allStock = await fetchAllRecords('inventory_current_stock_view');
 
             if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
 
@@ -218,8 +217,7 @@
             if (typeof showGlobalLoader === 'function') showGlobalLoader("Scanning for orphaned parts...");
 
             // 1. Fetch all stock and active orders
-            const { data: allStockData } = await supabaseClient.from('inventory_current_stock_view').select('*');
-            const allStock = allStockData || [];
+            const allStock = await fetchAllRecords('inventory_current_stock_view');
             
             const techOrders = await fetchActiveTechnicianOrders();
 

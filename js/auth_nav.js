@@ -35,7 +35,7 @@ function showAlarmToast(soNumber, techName = 'Unknown') {
         
         // 3. Open the Coordinator Modal
         if (data && !error) {
-            if (typeof openDetailsModal === 'function') openDetailsModal(data, 'coordinator');
+            if (typeof openDetailsModal === 'function') openDetailsModal(data, 'coordinator', { skipRefresh: true });
         } else {
             alert("Could not load ticket details. It may have been reassigned.");
         }

@@ -56,18 +56,20 @@ window.openCustomerOrdersModal = async function() {
 const LOCK_TIMEOUT_MINUTES = 5;
 const LOCK_TIMEOUT_MS = LOCK_TIMEOUT_MINUTES * 60 * 1000;
 
-async function checkAndAcquireLock(soNumber) {
+async function checkAndAcquireLock(soNumber, prefetchedLockData = null) {
     if (!navigator.onLine || !currentUser) return { isLocked: false, message: "" };
 
-    if (typeof showGlobalLoader === 'function') showGlobalLoader("Acquiring Ticket Lock...");
-    
-    const { data: lockData } = await supabaseClient
-        .from('orders')
-        .select('locked_by, locked_at')
-        .eq('so', soNumber)
-        .single();
-        
-    if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
+    let lockData = prefetchedLockData;
+    if (!lockData) {
+        if (typeof showGlobalLoader === 'function') showGlobalLoader("Acquiring Ticket Lock...");
+        const { data } = await supabaseClient
+            .from('orders')
+            .select('locked_by, locked_at')
+            .eq('so', soNumber)
+            .single();
+        if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
+        lockData = data;
+    }
 
     let isLockedByOther = false;
     let lockMessage = "";
@@ -114,8 +116,8 @@ async function releaseTicketLock(soNumber) {
 }
 // -------------------------------------------
 
-async function openDetailsModal(ticket, viewMode = 'technician') {
-    if (navigator.onLine) {
+async function openDetailsModal(ticket, viewMode = 'technician', options = {}) {
+    if (navigator.onLine && !options.skipRefresh) {
         const { data, error } = await supabaseClient.from('orders').select('*').eq('so', ticket.so).single();
         if (error) { alert('Could not refresh order: ' + error.message); return; }
         ticket = sanitizeKEPhoneCache(data);
@@ -124,8 +126,11 @@ async function openDetailsModal(ticket, viewMode = 'technician') {
     currentlyViewedTicket = ticket;
     activeTechTicket = ticket;
     
-    // --- PHASE 4: CHECK LOCK ---
-    const lockStatus = await checkAndAcquireLock(ticket.so);
+    // --- PHASE 4: CHECK LOCK (reuse locked_by/locked_at from the just-fetched row) ---
+    const lockStatus = await checkAndAcquireLock(ticket.so, {
+        locked_by: ticket.locked_by,
+        locked_at: ticket.locked_at
+    });
 
     // --- UPDATE THE MODAL HEADER WITH THE SO NUMBER ---
     const modalHeaders = document.querySelectorAll('#modalSoHeader');
@@ -389,8 +394,8 @@ document.getElementById('modalCopyBtn').addEventListener('click', () => {
     });
 });
 
-async function openViewOnlyModal(ticket) {
-    if (navigator.onLine) {
+async function openViewOnlyModal(ticket, options = {}) {
+    if (navigator.onLine && !options.skipRefresh) {
         const { data, error } = await supabaseClient.from('orders').select('*').eq('so', ticket.so).single();
         if (error) { alert('Could not refresh order: ' + error.message); return; }
         ticket = sanitizeKEPhoneCache(data);
@@ -398,8 +403,11 @@ async function openViewOnlyModal(ticket) {
 
     currentlyViewedTicket = ticket;
     
-    // --- PHASE 4: CHECK LOCK ---
-    const lockStatus = await checkAndAcquireLock(ticket.so);
+    // --- PHASE 4: CHECK LOCK (reuse locked_by/locked_at from the just-fetched row) ---
+    const lockStatus = await checkAndAcquireLock(ticket.so, {
+        locked_by: ticket.locked_by,
+        locked_at: ticket.locked_at
+    });
     
     const modal = document.getElementById('detailsModal');
     

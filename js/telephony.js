@@ -2,6 +2,8 @@
 // --- K-E TELEPHONY INTEGRATION MODULE ---
 // ==========================================
 
+// Telephony master switch: set window.PBX_ENABLED = true (and configure PBX_GATEWAY_URL) when PBX is online.
+window.PBX_ENABLED = false;
 window.PBX_GATEWAY_URL = window.PBX_GATEWAY_URL || '';
 
 (function() {
@@ -26,6 +28,7 @@ window.PBX_GATEWAY_URL = window.PBX_GATEWAY_URL || '';
         if (typeof BroadcastChannel !== 'undefined') tabSync = new BroadcastChannel('ke_telephony_sync');
     } catch (err) { console.warn('Telephony tab sync unavailable.'); }
     const gatewayUrl = () => String(window.PBX_GATEWAY_URL || '').replace(/\/+$/, '');
+    const isTelephonyActive = () => Boolean(window.PBX_ENABLED || gatewayUrl());
     const apiUrl = path => `${gatewayUrl()}/api/v1/telephony${path}`;
     const ownsPopup = () => !document.hidden && (!document.hasFocus || document.hasFocus());
     const callData = data => data && (Object.prototype.hasOwnProperty.call(data, 'call')
@@ -88,6 +91,7 @@ window.PBX_GATEWAY_URL = window.PBX_GATEWAY_URL || '';
 
     // Android wake recovery: Check call status when tab resumes focus
     document.addEventListener('visibilitychange', () => {
+        if (!isTelephonyActive()) return;
         if (!document.hidden && telephonyUsername) {
             renderCallState();
             refreshActiveCallStatus();
@@ -96,6 +100,7 @@ window.PBX_GATEWAY_URL = window.PBX_GATEWAY_URL || '';
         }
     });
     window.addEventListener('focus', () => {
+        if (!isTelephonyActive()) return;
         renderCallState();
         if (telephonyUsername) refreshActiveCallStatus();
     });
@@ -222,7 +227,7 @@ window.PBX_GATEWAY_URL = window.PBX_GATEWAY_URL || '';
     };
 
     async function refreshActiveCallStatus() {
-        if (!telephonyUsername || !window.supabaseClient) return;
+        if (!isTelephonyActive() || !telephonyUsername || !window.supabaseClient) return;
         if (refreshPending) return refreshPending;
         const username = telephonyUsername;
         const generation = sessionGeneration;
@@ -262,7 +267,7 @@ window.PBX_GATEWAY_URL = window.PBX_GATEWAY_URL || '';
 
     // Initialize Realtime subscriptions for telephony channels
     window.initTelephonyRealtime = function(username, role) {
-        if (!window.supabaseClient || !username) return;
+        if (!isTelephonyActive() || !window.supabaseClient || !username) return;
 
         const cleanUser = username.trim().toLowerCase();
         const roleStr = (role || '').toLowerCase();

@@ -778,10 +778,12 @@ async function loadMonitorDataEngine() {
     }
 
 //=========This code for "Monitor Driver Roster & Scheduled Days Tracking"=========
-    // 3. SERVER-SIDE FILTER: Only download logs that occurred on these specific dates
-    const trackRows = await fetchAllRecords(MONITOR_TABLE_NAME, 'assign_date', dateStringsToFetch);
-    const driverRows = await fetchAllRecords('drivers_log', 'action_date', dateStringsToFetch);
-    const fleetRows = await fetchAllRecords('fleet_pairing', 'date', dateStringsToFetch);
+    // 3. SERVER-SIDE FILTER: Download all 3 log tables in parallel (DB-10)
+    const [trackRows, driverRows, fleetRows] = await Promise.all([
+        fetchAllRecords(MONITOR_TABLE_NAME, 'assign_date', dateStringsToFetch),
+        fetchAllRecords('drivers_log', 'action_date', dateStringsToFetch),
+        fetchAllRecords('fleet_pairing', 'date', dateStringsToFetch)
+    ]);
 //=========End Monitor Driver Roster & Scheduled Days Tracking=========
     
     // 4. Extract the unique SO numbers from the logs we just downloaded

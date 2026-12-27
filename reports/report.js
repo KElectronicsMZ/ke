@@ -319,7 +319,7 @@ document.getElementById('btnRunReport').addEventListener('click', async () => {
     // We will build the UI rendering in Phase 4. For now, we prove the math works.
     console.log("PHASE 3 COMPLETE. Structured Data:", finalReportData);
     
-    alert(`Data Fetched! Found ${validLogs.length} actions across ${finalReportData.length} daily block(s). Press F12 to view the structured data.`);
+    // Debug F12 alert removed (BUG-22)
     
     btn.textContent = "Run Report";
     btn.disabled = false;

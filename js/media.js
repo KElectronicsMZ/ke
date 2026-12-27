@@ -225,6 +225,13 @@ async function uploadMediaToSupabase(fileObject, soNumber, fileTypeLabel, retrie
                 await new Promise(resolve => setTimeout(resolve, 2000)); // Wait 2 seconds before retry
             }
 
+            // Fetch signed-in user JWT once before opening XHR (fallback to publishable key)
+            let authBearer = SUPABASE_KEY;
+            try {
+                const { data: sd } = await supabaseClient.auth.getSession();
+                if (sd && sd.session && sd.session.access_token) authBearer = sd.session.access_token;
+            } catch {}
+
             // --- THE NEW "SPEEDOMETER" UPLOAD ENGINE ---
             // We use a Promise so it waits to finish before moving to the next video
             await new Promise((resolve, reject) => {
@@ -281,11 +288,11 @@ async function uploadMediaToSupabase(fileObject, soNumber, fileTypeLabel, retrie
                     reject(new Error("Network connection dropped."));
                 });
 
-                // Open the connection and attach your specific Supabase Keys
+                // Open the connection and attach signed-in user JWT when available (fallback to publishable key)
                 xhr.open("POST", url, true);
-                xhr.setRequestHeader("Authorization", `Bearer ${SUPABASE_KEY}`);
+                xhr.setRequestHeader("Authorization", `Bearer ${authBearer}`);
                 xhr.setRequestHeader("apikey", SUPABASE_KEY);
-                xhr.setRequestHeader("Content-Type", fileObject.type);
+                xhr.setRequestHeader("Content-Type", fileObject.type || 'application/octet-stream');
                 //(This follwing line tells Supabase: "If this file already exists from a broken previous attempt, just overwrite it instead of throwing an error.")
                 xhr.setRequestHeader("x-upsert", "true"); 
                 

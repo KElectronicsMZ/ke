@@ -1301,6 +1301,8 @@
     border: 1px solid rgba(217, 119, 6, 0.45);
     color: #b45309;
 }
+.gspn-price-clickable {
+    cursor: pointer;
     color: #16a34a;
     font-weight: 800;
     border-bottom: none;

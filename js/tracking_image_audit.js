@@ -820,7 +820,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
             { key: 'mismatch', title: 'Mismatch ⚠️', count: counts.mismatch, color: '#c62828' },
             { key: 'invoice', title: 'Invoices 🧾', count: counts.invoice, color: '#ef6c00' },
             { key: 'error_screen', title: 'Error Screens ⚡', count: counts.error_screen, color: '#d84315' },
-            { key: 'other', title: 'Other / Non-Label', count: counts.other + counts.device_photo + counts.part_photo, color: '#78909c' },
+            { key: 'other', title: 'Other / Non-Label', count: counts.other, color: '#78909c' },
             { key: 'pending', title: 'Pending', count: counts.pending, color: '#546e7a' },
             { key: 'error', title: 'Errors', count: counts.error, color: '#b71c1c' }
         ];

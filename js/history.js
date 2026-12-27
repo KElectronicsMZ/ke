@@ -98,7 +98,8 @@ async function fetchAndRenderUserHistory() {
 
     historyBody.innerHTML = '<p style="text-align: center; opacity: 0.7;">Loading history...</p>';
 
-    const activeUser = currentUser.username.trim();
+    // Normalize username to lowercase per system-wide convention
+    const activeUser = currentUser.username.trim().toLowerCase();
 
     const HISTORY_COLS = 'so, assign_date, assign_time, assigned_by, assigned_tech, status, comment';
     // Query only the 7 visible columns, newest first, capped at 50 rows
@@ -120,7 +121,12 @@ async function fetchAndRenderUserHistory() {
 
         const combined = [...(resBy.data || []), ...(resTech.data || [])];
         const uniqueMap = new Map();
-        combined.forEach((item, index) => uniqueMap.set(item.so + '_' + (item.assign_date || '') + '_' + index, item));
+        combined.forEach((item) => {
+            const key = item.assignation_id != null
+                ? String(item.assignation_id)
+                : `${item.so}_${item.assign_date || ''}_${item.assign_time || ''}_${item.status || ''}`;
+            uniqueMap.set(key, item);
+        });
         
         const fallbackLogs = Array.from(uniqueMap.values());
         if (fallbackLogs.length > 0) {

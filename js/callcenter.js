@@ -82,7 +82,7 @@
         const soList = [...new Set(followUps.map(f => f.so).filter(Boolean))];
         const [ordersData, rawLogsData] = await Promise.all([
             fetchAllRecords('orders', 'so', soList),
-            fetchAllRecords('repair_log', 'so', soList, { select: 'so, comment, assigned_by' })
+            fetchAllRecords('repair_log', 'so', soList, { select: 'so, comment, assigned_by, assign_date, assign_time' })
         ]);
         const logsData = (rawLogsData || []).filter(l => l && l.comment && String(l.comment).trim() !== '');
         const ordErr = null;
@@ -524,6 +524,8 @@
             return;
         }
 
+        // Remove submitted ticket from cached queue so filtering never resurrects it (BUG-21)
+        ccOriginalFollowUps = (ccOriginalFollowUps || []).filter(f => String(f.id) !== String(fuData.id));
         // Clean up the UI
         alert("Follow Up successfully submitted!");
         cardEl.remove(); 

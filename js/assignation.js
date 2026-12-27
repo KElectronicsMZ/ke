@@ -924,15 +924,13 @@ function renderAssignationTable(dataToRender = assignationOrders) {
                 // 1. VISUAL HIGHLIGHTING
                 // Clear existing highlights from the whole table first
                 const allRows = document.querySelectorAll('#assignTableBody tr');
+                // Use outline highlight instead of wiping inline SLA Return/Redo background colors (BUG-24)
                 allRows.forEach(r => {
-                    r.style.backgroundColor = ''; // Reset row
-                    r.querySelectorAll('input').forEach(i => i.style.backgroundColor = ''); // Reset cells
+                    r.style.outline = '';
+                    r.querySelectorAll('input').forEach(i => i.style.outline = '');
                 });
-
-                // Apply darker background to the active row, and even darker to the active input
-                // Using rgba with black lets it blend nicely over your dark/greenish themes
-                tr.style.backgroundColor = 'rgba(0, 0, 0, 0.05)'; 
-                e.target.style.backgroundColor = 'rgba(0, 0, 0, 0.05)';
+                tr.style.outline = '1px solid rgba(25, 118, 210, 0.35)';
+                e.target.style.outline = '2px solid #1976d2';
 
                 // 2. MASTER EDIT CONTAINER UPDATES
                 const masterSOKey = document.getElementById('assignMasterSOKey');

@@ -294,7 +294,7 @@ async function updateTechTodaySummary(targetTechName) {
                 const groupDiv = document.createElement('div');
                 groupDiv.style.cssText = "background: var(--bg-color); border: 1px solid var(--border-color); border-radius: 4px; padding: 10px;";
                 
-                const soLinks = sos.map(so => `<a href="#" onclick="document.getElementById('metricDetailsModal').style.display='none'; document.getElementById('hubSearchSoInput').value='${so}'; document.getElementById('btnHubSearchOrder').click(); return false;" style="color: #1976d2; font-weight: bold;">${so}</a>`).join(', ');
+                const soLinks = sos.map(so => `<a href="#" onclick="document.getElementById('metricDetailsModal').style.display='none'; const mSel=document.getElementById('hubSearchMode'); if(mSel) mSel.value='so'; document.getElementById('hubSearchSoInput').value='${so}'; document.getElementById('btnHubSearchOrder').click(); return false;" style="color: #1976d2; font-weight: bold;">${so}</a>`).join(', ');
 
                 groupDiv.innerHTML = `
                     <strong style="color: #fbc02d; font-size: 14px; display: block; border-bottom: 1px dashed var(--border-color); padding-bottom: 5px; margin-bottom: 5px;">${reason} (${sos.length})</strong>

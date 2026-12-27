@@ -568,7 +568,29 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         if (dbDates.length === 0) throw new Error('Invalid date range.');
 
         updateProgress(15, 100, `Loading repair_log images for ${dbDates.length} day(s)...`);
-        const logs = await fetchAllRecords('repair_log', 'assign_date', dbDates);
+        const logs = [];
+        const DATE_CHUNK = 150;
+        const step = 999;
+        for (let i = 0; i < dbDates.length; i += DATE_CHUNK) {
+            const chunk = dbDates.slice(i, i + DATE_CHUNK);
+            let from = 0;
+            while (true) {
+                const { data: page, error: pageErr } = await supabaseClient
+                    .from('repair_log')
+                    .select('so, assign_date, assigned_by, img1')
+                    .in('assign_date', chunk)
+                    .not('img1', 'is', null)
+                    .neq('img1', '')
+                    .range(from, from + step);
+                if (pageErr) {
+                    console.error('Error fetching repair_log images:', pageErr.message);
+                    break;
+                }
+                if (page && page.length > 0) logs.push(...page);
+                if (!page || page.length <= step) break;
+                from += step + 1;
+            }
+        }
 
         const seen = new Set();
         const rawEntries = [];

@@ -94,8 +94,22 @@ async function loadBonusesData() {
     const endLimit = new Date(endDateVal);
     endLimit.setHours(23, 59, 59, 999); 
 
-    // BUG FIX 1: Use the pagination engine to safely download unlimited rows!
-    const data = await fetchAllRecords('repair_log'); // Explicitly mapped to sever monitor.js dependency
+    // Build exact DD-MM-YYYY date list for server-side filtering
+    const dateStringsToFetch = [];
+    const cursorDate = new Date(startLimit);
+    while (cursorDate <= endLimit) {
+        const dd = String(cursorDate.getDate()).padStart(2, '0');
+        const mm = String(cursorDate.getMonth() + 1).padStart(2, '0');
+        const yyyy = cursorDate.getFullYear();
+        dateStringsToFetch.push(`${dd}-${mm}-${yyyy}`);
+        cursorDate.setDate(cursorDate.getDate() + 1);
+    }
+
+    if (typeof showGlobalLoader === 'function') showGlobalLoader("Loading bonuses data...");
+    const data = await fetchAllRecords('repair_log', 'assign_date', dateStringsToFetch, {
+        select: 'assign_date, assigned_by, agree_coord, complete_coord, end_tech, hass, smart_things, collected, collected_reason'
+    });
+    if (typeof hideGlobalLoader === 'function') hideGlobalLoader();
     
     if (!data) {
         alert("Error loading bonuses data. Please check your connection.");

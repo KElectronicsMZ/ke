@@ -33,8 +33,11 @@ function parseMediaPayload(payload, label = 'Media') {
     if (text.startsWith('[') || text.startsWith('{')) return parseMediaPayload(JSON.parse(text), label);
     return [{ url: text, label: 'Legacy ' + label, uploader: 'System' }];
 }
-async function listAllRepairMedia() {
-    const files = [], pending = [''];
+async function listAllRepairMedia(targetFolders = null) {
+    const scoped = Array.isArray(targetFolders) && targetFolders.length > 0
+        ? [...new Set(targetFolders.map(f => String(f || '').replace(/^\/+|\/+$/g, '')).filter(Boolean))]
+        : null;
+    const files = [], pending = scoped ? scoped.slice() : [''];
     try {
         while (pending.length) {
             const prefix = pending.pop();

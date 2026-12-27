@@ -120,15 +120,10 @@
             currentDay.setDate(currentDay.getDate() + 1);
         }
 
-        // 2. Fetch Live Workload (Orders) - Live Snapshot for "Pending"
-        let orders = await fetchAllRecords('orders', 'assigned_tech', expandedTeamList);
-        orders = orders.filter(o => {
-            const currentStatus = String(o.status || '').trim().toLowerCase();
-            return (currentStatus === 'technician' || currentStatus === 'tracking' || currentStatus === 'pending'); 
+        // 2. Fetch Time-Bound Ledger (Repair Logs) with narrow columns for "Total Assigned" & "Completed"
+        let repairLogs = await fetchAllRecords('repair_log', 'assign_date', dateStringsToFetch, {
+            select: 'so, assigned_tech, assigned_by, end_tech, assign_date, assign_time, status, collected'
         });
-
-        // 3. Fetch Time-Bound Ledger (Repair Logs) for "Total Assigned" & "Completed"
-        let repairLogs = await fetchAllRecords('repair_log', 'assign_date', dateStringsToFetch);
         repairLogs = repairLogs.filter(log => {
             const aTech = String(log.assigned_tech || '').trim().toLowerCase();
             const eTech = String(log.end_tech || '').trim().toLowerCase();
@@ -139,19 +134,39 @@
             });
         });
 
-        // 4. Fetch Stock (Live view)
+        // 3. Fetch Stock (Live view)
         const stock = await fetchAllRecords('inventory_current_stock_view', 'tech_id', expandedTeamList);
 
-        // 5. Fetch Inventory Logs (Timestamp filtered)
-        let logs = await fetchAllRecords('inventory_log', 'tech_id', expandedTeamList);
-        logs = logs.filter(l => {
-            const logDate = new Date(l.created_at);
-            return logDate >= new Date(`${startStr}T00:00:00`) && logDate <= endLimit;
-        });
+        // 4. Fetch Inventory Logs (Server-side timestamp filter + narrow columns)
+        const startIso = new Date(`${startStr}T00:00:00`).toISOString();
+        const endIso = endLimit.toISOString();
+        let logs = [];
+        const TECH_CHUNK = 150;
+        for (let i = 0; i < expandedTeamList.length; i += TECH_CHUNK) {
+            const techChunk = expandedTeamList.slice(i, i + TECH_CHUNK);
+            let from = 0;
+            const step = 999;
+            while (true) {
+                const { data: logChunk, error: logErr } = await supabaseClient
+                    .from('inventory_log')
+                    .select('created_at, tech_id, so, part_name, qty, direction, comment')
+                    .in('tech_id', techChunk)
+                    .gte('created_at', startIso)
+                    .lte('created_at', endIso)
+                    .range(from, from + step);
+                if (logErr) {
+                    console.error('Error fetching inventory_log:', logErr.message);
+                    break;
+                }
+                if (logChunk && logChunk.length > 0) logs = logs.concat(logChunk);
+                if (!logChunk || logChunk.length <= step) break;
+                from += step + 1;
+            }
+        }
 
         hideGlobalLoader();
 
-        renderWorkload(teamList, orders, repairLogs);
+        renderWorkload(teamList, repairLogs);
         renderStock(stock);
         renderLogs(logs);
     });
@@ -257,12 +272,10 @@
         }
     };
 
-    let globalMyTeamOrders = [];
     let globalMyTeamLogs = [];
 
     // Render Engines
-    function renderWorkload(teamList, orders, repairLogs) {
-        globalMyTeamOrders = orders;
+    function renderWorkload(teamList, repairLogs) {
         globalMyTeamLogs = repairLogs;
         
         const tbody = document.getElementById('myTeamWorkloadBody');

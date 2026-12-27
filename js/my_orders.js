@@ -813,7 +813,7 @@ if (btnOpenRoutePlanner) {
                     <span style="opacity: 0.8;"><strong>Rout:</strong> ${order.rout || 'N/A'} | <strong>Address:</strong> ${order.address || 'N/A'}</span>
                 </div>
                 <div>
-                    <input type="number" class="route-seq-input" data-so="${order.so}" value="${order.visit_sequence || ''}" placeholder="#" style="width: 60px; padding: 8px; text-align: center; border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-color); color: var(--text-color);">
+                    <input type="number" class="route-seq-input" data-so="${order.so}" data-orig-seq="${order.visit_sequence ?? ''}" value="${order.visit_sequence || ''}" placeholder="#" style="width: 60px; padding: 8px; text-align: center; border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-color); color: var(--text-color);">
                 </div>
             `;
             routePlannerListContainer.appendChild(item);
@@ -842,15 +842,23 @@ document.getElementById('saveRoutePlannerBtn')?.addEventListener('click', async 
             usedNumbers.add(val);
         }
         
-        // Push all inputs to ensure we nullify any sequences the tech decided to erase
-        updates.push({
-            so: input.dataset.so,
-            visit_sequence: val ? Number(val) : null
-        });
+        // Only push rows whose sequence value actually changed
+        const origVal = String(input.dataset.origSeq ?? '').trim();
+        if (val !== origVal) {
+            updates.push({
+                so: input.dataset.so,
+                visit_sequence: val ? Number(val) : null
+            });
+        }
     });
 
     if (hasDuplicates) {
         alert("Error: Sequence numbers must be strictly unique. Please fix any duplicate numbers before saving.");
+        return;
+    }
+
+    if (updates.length === 0) {
+        routePlannerModal.style.display = 'none';
         return;
     }
 
@@ -863,10 +871,15 @@ document.getElementById('saveRoutePlannerBtn')?.addEventListener('click', async 
         supabaseClient.from('orders').update({ visit_sequence: update.visit_sequence }).eq('so', update.so)
     );
     
-    await Promise.all(updatePromises);
+    const results = await Promise.all(updatePromises);
+    const failed = results.find(r => r && r.error);
     
     saveBtn.disabled = false;
     saveBtn.textContent = '💾 Save Sequence';
+    if (failed) {
+        alert("Error saving route sequence: " + failed.error.message);
+        return;
+    }
     routePlannerModal.style.display = 'none';
     
     // Globally reload the tickets. The manager override dropdown value is passed to ensure it reloads the correct target.

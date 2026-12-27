@@ -100,19 +100,22 @@ async function fetchAndRenderUserHistory() {
 
     const activeUser = currentUser.username.trim();
 
-    // Query repair_log without ordering by non-existent 'id' column
+    const HISTORY_COLS = 'so, assign_date, assign_time, assigned_by, assigned_tech, status, comment';
+    // Query only the 7 visible columns, newest first, capped at 50 rows
     const { data: logs, error } = await supabaseClient
         .from('repair_log')
-        .select('*')
-        .or(`assigned_by.eq.${activeUser},assigned_tech.eq.${activeUser}`);
+        .select(HISTORY_COLS)
+        .or(`assigned_by.eq.${activeUser},assigned_tech.eq.${activeUser}`)
+        .order('assignation_id', { ascending: false })
+        .limit(50);
 
     if (error) {
         console.error("Error fetching user history:", error);
         
         // Fallback: Query assigned_by and assigned_tech separately if needed
         const [resBy, resTech] = await Promise.all([
-            supabaseClient.from('repair_log').select('*').eq('assigned_by', activeUser),
-            supabaseClient.from('repair_log').select('*').eq('assigned_tech', activeUser)
+            supabaseClient.from('repair_log').select(HISTORY_COLS).eq('assigned_by', activeUser).order('assignation_id', { ascending: false }).limit(50),
+            supabaseClient.from('repair_log').select(HISTORY_COLS).eq('assigned_tech', activeUser).order('assignation_id', { ascending: false }).limit(50)
         ]);
 
         const combined = [...(resBy.data || []), ...(resTech.data || [])];

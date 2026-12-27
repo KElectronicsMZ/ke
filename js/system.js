@@ -1753,9 +1753,29 @@ async function loadReturnCompleteReport(sourceOverride = null) {
                 return;
             }
             showGlobalLoader(`Building Return Report (${range.startVal} to ${range.endVal})...`);
-            const rows = await fetchAllRecords('orders', 'date', range.ordersDateList);
+            const rows = [];
+            const DATE_CHUNK = 150;
+            const step = 999;
+            for (let i = 0; i < range.ordersDateList.length; i += DATE_CHUNK) {
+                const chunk = range.ordersDateList.slice(i, i + DATE_CHUNK);
+                let from = 0;
+                while (true) {
+                    const { data: page, error: pageErr } = await window.supabaseClient
+                        .from('orders')
+                        .select('*')
+                        .ilike('status', 'complete')
+                        .not('return', 'is', null)
+                        .neq('return', '')
+                        .in('date', chunk)
+                        .range(from, from + step);
+                    if (pageErr) throw new Error(pageErr.message);
+                    if (page && page.length > 0) rows.push(...page);
+                    if (!page || page.length <= step) break;
+                    from += step + 1;
+                }
+            }
             hideGlobalLoader();
-            candidates = (rows || []).filter(row => isRrCompleteStatus(row.status) && parseRrReturnFlag(row.return));
+            candidates = rows.filter(row => isRrCompleteStatus(row.status) && parseRrReturnFlag(row.return));
             rrState.sourceLabel = `Date Range: ${range.startVal} to ${range.endVal}`;
         }
 

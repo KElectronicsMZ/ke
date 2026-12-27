@@ -93,16 +93,35 @@
         });
     }
 
+    // Helper: fetch only active Technician orders with narrow columns (paginated)
+    async function fetchActiveTechnicianOrders() {
+        const rows = [];
+        let from = 0;
+        const step = 999;
+        while (true) {
+            const { data, error } = await supabaseClient
+                .from('orders')
+                .select('so, status, assigned_tech, model, rout, part_1, qty_1, part_2, qty_2, part_3, qty_3, part_4, qty_4, part_5, qty_5')
+                .ilike('status', 'technician')
+                .range(from, from + step);
+            if (error) {
+                console.error('Error fetching technician orders:', error.message);
+                break;
+            }
+            if (data && data.length > 0) rows.push(...data);
+            if (!data || data.length <= step) break;
+            from += step + 1;
+        }
+        return rows;
+    }
+
     // 2. View All Pending Parts
     if (btnWhViewAll) {
         btnWhViewAll.addEventListener('click', async () => {
             if (typeof showGlobalLoader === 'function') showGlobalLoader("Fetching all pending parts...");
 
-            // Fetch all orders using your pagination engine
-            const allData = await fetchAllRecords('orders');
-            
-            // Filter strictly to orders currently with a Technician
-            const techOrders = allData.filter(o => o.status && o.status.toLowerCase() === 'technician');
+            // Fetch only orders currently with a Technician (narrow columns)
+            const techOrders = await fetchActiveTechnicianOrders();
 
             // Find only the orders that actually require parts
             const ordersWithParts = [];
@@ -202,8 +221,7 @@
             const { data: allStockData } = await supabaseClient.from('inventory_current_stock_view').select('*');
             const allStock = allStockData || [];
             
-            const allData = await fetchAllRecords('orders');
-            const techOrders = allData.filter(o => o.status && o.status.toLowerCase() === 'technician');
+            const techOrders = await fetchActiveTechnicianOrders();
 
             // 2. Map required parts per tech
             const reqMap = {};
@@ -432,19 +450,30 @@
             
             if (typeof showGlobalLoader === 'function') showGlobalLoader("Fetching Warehouse Ledger...");
 
-            // Fetch logs using the pagination engine
-            const allLogs = await fetchAllRecords('inventory_log');
-            
-            // Filter by date
+            // Filter by date on the server (paginated)
             const startLimit = new Date(startStr);
             startLimit.setHours(0,0,0,0);
             const endLimit = new Date(endStr);
             endLimit.setHours(23,59,59,999);
 
-            warehouseReportData = allLogs.filter(log => {
-                const logDate = new Date(log.created_at);
-                return logDate >= startLimit && logDate <= endLimit;
-            });
+            warehouseReportData = [];
+            let from = 0;
+            const step = 999;
+            while (true) {
+                const { data: logChunk, error: logErr } = await supabaseClient
+                    .from('inventory_log')
+                    .select('*')
+                    .gte('created_at', startLimit.toISOString())
+                    .lte('created_at', endLimit.toISOString())
+                    .range(from, from + step);
+                if (logErr) {
+                    console.error('Error fetching inventory_log:', logErr.message);
+                    break;
+                }
+                if (logChunk && logChunk.length > 0) warehouseReportData.push(...logChunk);
+                if (!logChunk || logChunk.length <= step) break;
+                from += step + 1;
+            }
 
             // Sort newest first
             warehouseReportData.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));

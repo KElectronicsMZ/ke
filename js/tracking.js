@@ -447,8 +447,15 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     }
 
     // ---------------- Read-Only Supabase Queries ----------------
+    let profilesRoleCache = null;
+    let profilesRoleCacheAt = 0;
+    const PROFILES_CACHE_TTL_MS = 5 * 60 * 1000;
+
     async function fetchProfilesRoleMap() {
-        const rows = await fetchAllRecords('profiles');
+        if (profilesRoleCache && (Date.now() - profilesRoleCacheAt) < PROFILES_CACHE_TTL_MS) {
+            return profilesRoleCache;
+        }
+        const rows = await fetchAllRecords('profiles', null, null, { select: 'username,role' });
         const techSet = new Set();
         const roleMap = {};
         (rows || []).forEach(p => {
@@ -461,7 +468,9 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
             }
         });
         knownTechUsernames = Array.from(techSet).sort();
-        return { techSet, roleMap };
+        profilesRoleCache = { techSet, roleMap };
+        profilesRoleCacheAt = Date.now();
+        return profilesRoleCache;
     }
 
     async function fetchOrdersMap(soList) {
@@ -480,9 +489,10 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         const cleanSo = String(soNumber || '').trim();
         if (!cleanSo) return [];
 
+        const REPAIR_LOG_AUDIT_COLS = 'so, assigned_by, assigned_tech, end_tech, assign_date, assign_time, status, collected, collected_reason, comment';
         const [{ data: orderRow, error: orderErr }, { data: logs, error: logErr }] = await Promise.all([
             supabaseClient.from('orders').select('*').eq('so', cleanSo).maybeSingle(),
-            supabaseClient.from('repair_log').select('*').eq('so', cleanSo)
+            supabaseClient.from('repair_log').select(REPAIR_LOG_AUDIT_COLS).eq('so', cleanSo)
         ]);
 
         if (orderErr) throw new Error('Failed to load order: ' + orderErr.message);
@@ -562,9 +572,10 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         if (dbDates.length === 0) throw new Error('Invalid date range.');
 
         updateProgress(10, 100, `Loading profiles & repair_log for ${dbDates.length} day(s)...`);
+        const REPAIR_LOG_AUDIT_COLS = 'so, assigned_by, assigned_tech, end_tech, assign_date, assign_time, status, collected, collected_reason, comment';
         const [{ techSet }, logs] = await Promise.all([
             fetchProfilesRoleMap(),
-            fetchAllRecords('repair_log', 'assign_date', dbDates)
+            fetchAllRecords('repair_log', 'assign_date', dbDates, { select: REPAIR_LOG_AUDIT_COLS })
         ]);
 
         const techFeedbackLogs = [];

@@ -670,7 +670,19 @@
 
             if (typeof showGlobalLoader === 'function') showGlobalLoader("Scanning media bucket...");
 
-            const { data: allFiles, error: scanError } = await listAllRepairMedia();
+            // Build YYYY-MM-DD folder list so Storage only scans requested dates
+            const targetFolders = [];
+            const folderCursor = new Date(`${range.startVal}T00:00:00`);
+            const folderEnd = new Date(`${range.endVal}T00:00:00`);
+            while (folderCursor <= folderEnd) {
+                const y = folderCursor.getFullYear();
+                const m = String(folderCursor.getMonth() + 1).padStart(2, '0');
+                const d = String(folderCursor.getDate()).padStart(2, '0');
+                targetFolders.push(`${y}-${m}-${d}`);
+                folderCursor.setDate(folderCursor.getDate() + 1);
+            }
+
+            const { data: allFiles, error: scanError } = await listAllRepairMedia(targetFolders);
             if (scanError) {
                 hideGlobalLoader(); alert('Could not list media: ' + scanError.message); return;
             }

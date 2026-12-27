@@ -50,23 +50,43 @@ const SUPABASE_URL = "https://nltzapfwhuidmjlnjwgy.supabase.co";
 const SUPABASE_KEY = "sb_publishable_9uEZtAWURjryzdCaVwH2Eg_OaW1MmpC"; 
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-// Universal Fetcher to bypass 1000-row limits
-async function fetchAllRecords(tableName, filterColumn = null, filterValues = null) {
+// Universal Fetcher to bypass 1000-row limits & chunk large .in() lists
+async function fetchAllRecords(tableName, filterColumn = null, filterValues = null, options = {}) {
+    const selectCols = options && typeof options.select === 'string' && options.select.trim()
+        ? options.select.trim()
+        : '*';
     let allData = [];
-    let from = 0;
-    const step = 999; 
-    let keepFetching = true;
+    const step = 999;
 
-    while (keepFetching) {
-        let query = supabaseClient.from(tableName).select('*');
-        if (filterColumn && filterValues && filterValues.length > 0) {
-            query = query.in(filterColumn, filterValues);
+    if (filterColumn && filterValues && filterValues.length > 0) {
+        const URL_SAFE_CHUNK_SIZE = 150;
+        for (let i = 0; i < filterValues.length; i += URL_SAFE_CHUNK_SIZE) {
+            const chunk = filterValues.slice(i, i + URL_SAFE_CHUNK_SIZE);
+            let from = 0;
+            while (true) {
+                const { data, error } = await supabaseClient
+                    .from(tableName)
+                    .select(selectCols)
+                    .in(filterColumn, chunk)
+                    .range(from, from + step);
+                if (error) { console.error("Error fetching: " + error.message); break; }
+                allData = allData.concat(data || []);
+                if (!data || data.length <= step) break;
+                from += step + 1;
+            }
         }
-        const { data, error } = await query.range(from, from + step);
-        if (error) { console.error("Error fetching: " + error.message); break; }
-        allData = allData.concat(data);
-        if (data.length <= step) keepFetching = false;
-        else from += step + 1; 
+    } else {
+        let from = 0;
+        while (true) {
+            const { data, error } = await supabaseClient
+                .from(tableName)
+                .select(selectCols)
+                .range(from, from + step);
+            if (error) { console.error("Error fetching: " + error.message); break; }
+            allData = allData.concat(data || []);
+            if (!data || data.length <= step) break;
+            from += step + 1;
+        }
     }
     return allData;
 }
@@ -107,8 +127,20 @@ document.getElementById('btnRunReport').addEventListener('click', async () => {
     btn.textContent = "Fetching Data... ⏳";
     btn.disabled = true;
 
-    // 1. Fetch ALL logs
-    const allLogs = await fetchAllRecords('repair_log');
+    // 1. Build DD-MM-YYYY date list covering startLimit..endLimit and fetch only those days
+    const dateStringsToFetch = [];
+    const cursorDay = new Date(startLimit);
+    cursorDay.setHours(0, 0, 0, 0);
+    const endDay = new Date(endLimit);
+    endDay.setHours(23, 59, 59, 999);
+    while (cursorDay <= endDay) {
+        const dd = String(cursorDay.getDate()).padStart(2, '0');
+        const mm = String(cursorDay.getMonth() + 1).padStart(2, '0');
+        const yyyy = cursorDay.getFullYear();
+        dateStringsToFetch.push(`${dd}-${mm}-${yyyy}`);
+        cursorDay.setDate(cursorDay.getDate() + 1);
+    }
+    const allLogs = await fetchAllRecords('repair_log', 'assign_date', dateStringsToFetch);
     
     // 2. Filter logs strictly within our absolute time window
     const validLogs = allLogs.filter(log => {

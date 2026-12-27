@@ -1338,37 +1338,43 @@ document.getElementById('assignNowInstantBtn').addEventListener('click', async (
     const targetDate = `${dd}-${mm}-${yyyy}`;
     const targetTime = `${hh}:${min}`;
 
-    // 1. Safely update the main 'orders' table directly
+    // 1. Safely update the main 'orders' table in controlled batches (no new backend RPC needed)
     const assignSnapshot = await window.prepareAssignmentRepairLogs(recordsToProcess, targetDate);
-    const updatePromises = recordsToProcess.map(record => {
-        let orderUpdate = {
-            assigned_tech: record.assigned_tech || '',
-            rout: record.rout || '',
-            remark: record.remark || '',
-            status_comment: record.status_comment || '',
-            part_1: record.part_1 || '',
-            qty_1: record.qty_1 || '',
-            part_2: record.part_2 || '',
-            qty_2: record.qty_2 || '',
-            part_3: record.part_3 || '',
-            qty_3: record.qty_3 || '',
+    const updateResults = [];
+    const ASSIGN_BATCH_SIZE = 10;
+    for (let i = 0; i < recordsToProcess.length; i += ASSIGN_BATCH_SIZE) {
+        const batch = recordsToProcess.slice(i, i + ASSIGN_BATCH_SIZE);
+        const batchRes = await Promise.all(batch.map(record => {
+            let orderUpdate = {
+                assigned_tech: record.assigned_tech || '',
+                rout: record.rout || '',
+                remark: record.remark || '',
+                status_comment: record.status_comment || '',
+                part_1: record.part_1 || '',
+                qty_1: record.qty_1 || '',
+                part_2: record.part_2 || '',
+                qty_2: record.qty_2 || '',
+                part_3: record.part_3 || '',
+                qty_3: record.qty_3 || '',
 //=========This code for "Include priority in assignNowInstantBtn orders payload"=========
-            part_4: record.part_4 || '',
-            qty_4: record.qty_4 || '',
-            part_5: record.part_5 || '',
-            qty_5: record.qty_5 || '',
-            priority: record.priority === true || record.priority === 'true' || record.priority === 1
-        };
-        
-        // Force the ticket to hit their active queue
-        if (record.assigned_tech && record.assigned_tech.trim() !== '') {
-            orderUpdate.status = 'Technician';
-        }
-        
-        return supabaseClient.from('orders').update(orderUpdate).eq('so', record.so);
-    });
-
-    const updateResults = await Promise.all(updatePromises);
+                part_4: record.part_4 || '',
+                qty_4: record.qty_4 || '',
+                part_5: record.part_5 || '',
+                qty_5: record.qty_5 || '',
+                priority: record.priority === true || record.priority === 'true' || record.priority === 1
+            };
+            
+            // Force the ticket to hit their active queue
+            if (record.assigned_tech && record.assigned_tech.trim() !== '') {
+                orderUpdate.status = 'Technician';
+            }
+            
+            return supabaseClient.from('orders').update(orderUpdate).eq('so', record.so);
+        }));
+        updateResults.push(...batchRes);
+        const batchFail = batchRes.find(res => res.error);
+        if (batchFail) break;
+    }
     const failedUpdate = updateResults.find(res => res.error);
     
     if (failedUpdate) {
@@ -1513,35 +1519,41 @@ document.getElementById('pushLiveBtn').addEventListener('click', async () => {
     // NOTICE: We changed stagedOrders to allowedToPush here!
     const pushSnapshot = await window.prepareAssignmentRepairLogs(allowedToPush, targetDate);
 
-    const updatePromises = allowedToPush.map(record => {
-        let orderUpdate = {
-            assigned_tech: record.assigned_tech || '',
-            rout: record.rout || '',
-            remark: record.remark || '',
-            status_comment: record.status_comment || '',
-            part_1: record.part_1 || '',
-            qty_1: record.qty_1 || '',
-            part_2: record.part_2 || '',
-            qty_2: record.qty_2 || '',
-            part_3: record.part_3 || '',
-            qty_3: record.qty_3 || '',
+    const updateResults = [];
+    const PUSH_BATCH_SIZE = 10;
+    for (let i = 0; i < allowedToPush.length; i += PUSH_BATCH_SIZE) {
+        const batch = allowedToPush.slice(i, i + PUSH_BATCH_SIZE);
+        const batchRes = await Promise.all(batch.map(record => {
+            let orderUpdate = {
+                assigned_tech: record.assigned_tech || '',
+                rout: record.rout || '',
+                remark: record.remark || '',
+                status_comment: record.status_comment || '',
+                part_1: record.part_1 || '',
+                qty_1: record.qty_1 || '',
+                part_2: record.part_2 || '',
+                qty_2: record.qty_2 || '',
+                part_3: record.part_3 || '',
+                qty_3: record.qty_3 || '',
 //=========This code for "Include priority in pushLiveBtn orders payload"=========
-            part_4: record.part_4 || '',
-            qty_4: record.qty_4 || '',
-            part_5: record.part_5 || '',
-            qty_5: record.qty_5 || '',
-            priority: record.priority === true || record.priority === 'true' || record.priority === 1
-        };
-        
-        // Auto-update status so it hits the technicians' screens
-        if (record.assigned_tech && record.assigned_tech.trim() !== '') {
-            orderUpdate.status = 'Technician';
-        }
-        
-        return supabaseClient.from('orders').update(orderUpdate).eq('so', record.so);
-    });
-
-    const updateResults = await Promise.all(updatePromises);
+                part_4: record.part_4 || '',
+                qty_4: record.qty_4 || '',
+                part_5: record.part_5 || '',
+                qty_5: record.qty_5 || '',
+                priority: record.priority === true || record.priority === 'true' || record.priority === 1
+            };
+            
+            // Auto-update status so it hits the technicians' screens
+            if (record.assigned_tech && record.assigned_tech.trim() !== '') {
+                orderUpdate.status = 'Technician';
+            }
+            
+            return supabaseClient.from('orders').update(orderUpdate).eq('so', record.so);
+        }));
+        updateResults.push(...batchRes);
+        const batchFail = batchRes.find(res => res.error);
+        if (batchFail) break;
+    }
     const failedUpdate = updateResults.find(res => res.error);
     
     if (failedUpdate) {
@@ -1789,16 +1801,20 @@ window.writeAssignmentRepairLogs = async function (payloads, snapshot) {
     });
 
     if (toUpdate.length > 0) {
-        const results = await Promise.all(
-            toUpdate.map(u =>
-                supabaseClient
-                    .from('repair_log')
-                    .update(u.data)
-                    .eq('assignation_id', u.assignation_id)
-            )
-        );
-        const fail = results.find(r => r.error);
-        if (fail) return { error: fail.error, reassignedList: [] };
+        const LOG_BATCH_SIZE = 10;
+        for (let i = 0; i < toUpdate.length; i += LOG_BATCH_SIZE) {
+            const batch = toUpdate.slice(i, i + LOG_BATCH_SIZE);
+            const results = await Promise.all(
+                batch.map(u =>
+                    supabaseClient
+                        .from('repair_log')
+                        .update(u.data)
+                        .eq('assignation_id', u.assignation_id)
+                )
+            );
+            const fail = results.find(r => r.error);
+            if (fail) return { error: fail.error, reassignedList: [] };
+        }
     }
 
     if (toInsert.length > 0) {

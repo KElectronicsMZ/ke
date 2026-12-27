@@ -194,8 +194,7 @@ async function queuePartsJob(payload, title) {
         return null;
     }
     if (!isWorkerOnline()) {
-        toast("No GSPN worker is online right now. Turn on Worker Mode in the extension first.", "error");
-        return null;
+        toast("No GSPN worker is online right now — job will stay queued and start automatically when a worker comes online.", "info");
     }
 
     const row = {
@@ -228,8 +227,7 @@ async function queueAltJob(partNo, so, model) {
         return null;
     }
     if (!isWorkerOnline()) {
-        toast("No GSPN worker is online right now.", "error");
-        return null;
+        toast("No GSPN worker is online right now — alternatives job will stay queued and start automatically when a worker comes online.", "info");
     }
 
     const cleanPn = String(partNo || "").trim().toUpperCase();
@@ -1518,7 +1516,7 @@ async function loadOrdersUsingPart(cleanPn) {
     renderAltBox();
 
     try {
-        const pattern = `%${cleanPn}%`;
+        const pattern = `${cleanPn}%`;
         const { data, error } = await client
             .from("orders")
             .select("so,date,status,model,assigned_tech,rout,part_1,qty_1,part_2,qty_2,part_3,qty_3,part_4,qty_4,part_5,qty_5")

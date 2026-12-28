@@ -164,11 +164,40 @@
             }
         }
 
+        // 5. Fetch Team Wallet Data (Read-Only, strictly scoped to team_members)
+        const lowerTeamList = [...new Set(teamList.map(t => String(t || '').trim().toLowerCase()).filter(Boolean))];
+        let teamUnsettled = [];
+        let teamMoneyLogs = [];
+        try {
+            const [uRes, mRes] = await Promise.all([
+                supabaseClient
+                    .from('wallet_unsettled_collections_view')
+                    .select('id, tx_date, person_username, so, amount, remaining_amount, payment_method, verification_status, comment, is_test')
+                    .in('person_username', lowerTeamList)
+                    .gt('remaining_amount', 0)
+                    .order('tx_date', { ascending: true }),
+                supabaseClient
+                    .from('wallet_transactions')
+                    .select('id, tx_date, direction, entry_type, payment_method, person_username, counterparty_username, recipient_name, amount, so, comment, is_test')
+                    .in('person_username', lowerTeamList)
+                    .eq('commit_status', 'committed')
+                    .gte('tx_date', startStr)
+                    .lte('tx_date', endStr)
+                    .order('id', { ascending: false })
+            ]);
+            teamUnsettled = uRes.data || [];
+            teamMoneyLogs = mRes.data || [];
+        } catch (err) {
+            console.warn('Could not load team wallet data:', err);
+        }
+
         hideGlobalLoader();
 
         renderWorkload(teamList, repairLogs);
         renderStock(stock);
         renderLogs(logs);
+        renderTeamWallets(lowerTeamList, teamUnsettled, teamMoneyLogs);
+        renderTeamMoneyLogs(teamMoneyLogs);
     });
 
     // --- ISOLATED MODAL LOGIC ---
@@ -253,6 +282,24 @@
                         </div>`);
                 }
             });
+        } else if (type === 'wallet_cash') {
+            const rows = globalTeamUnsettled.filter(u => u.person_username === tech.toLowerCase() && u.payment_method === 'cash');
+            rows.forEach(o => {
+                htmlChunks.push(`
+                    <div style="background: var(--card-bg); padding: 10px; border: 1px solid #f59e0b; border-left: 4px solid #f59e0b; border-radius: 4px; cursor: pointer;" onclick="searchAndOpenOrder('${window.escapeHtml(o.so)}')">
+                        <strong style="color: #f59e0b;">SO: ${window.escapeHtml(o.so)}</strong> — <strong>${Number(o.remaining_amount).toLocaleString()} EGP</strong><br>
+                        <span style="font-size: 11px;">Date: ${window.escapeHtml(o.tx_date)} · ${window.escapeHtml(o.comment || '')}</span>
+                    </div>`);
+            });
+        } else if (type === 'wallet_visa') {
+            const rows = globalTeamUnsettled.filter(u => u.person_username === tech.toLowerCase() && u.payment_method !== 'cash');
+            rows.forEach(o => {
+                htmlChunks.push(`
+                    <div style="background: var(--card-bg); padding: 10px; border: 1px solid #0284c7; border-left: 4px solid #0284c7; border-radius: 4px; cursor: pointer;" onclick="searchAndOpenOrder('${window.escapeHtml(o.so)}')">
+                        <strong style="color: #0284c7;">SO: ${window.escapeHtml(o.so)}</strong> — <strong>${Number(o.remaining_amount).toLocaleString()} EGP</strong><br>
+                        <span style="font-size: 11px;">${window.escapeHtml(o.tx_date)} · ${window.escapeHtml(o.verification_status)} · ${window.escapeHtml(o.comment || '')}</span>
+                    </div>`);
+            });
         }
 
         listContainer.innerHTML = htmlChunks.length > 0
@@ -274,6 +321,79 @@
     };
 
     let globalMyTeamLogs = [];
+    let globalTeamUnsettled = [];
+
+    function calcTeamAgeDays(isoDate) {
+        if (!isoDate) return 0;
+        const m = String(isoDate).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return 0;
+        const rowMs = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+        const now = new Date();
+        return Math.max(0, Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - rowMs) / 86400000));
+    }
+
+    function renderTeamWallets(teamList, unsettled, moneyLogs) {
+        globalTeamUnsettled = unsettled || [];
+        const tbody = document.getElementById('myTeamWalletBody');
+        if (!tbody) return;
+        tbody.innerHTML = '';
+
+        teamList.sort().forEach(member => {
+            const safe = member.toLowerCase();
+            const cashRows = globalTeamUnsettled.filter(u => u.person_username === safe && u.payment_method === 'cash');
+            const visaRows = globalTeamUnsettled.filter(u => u.person_username === safe && u.payment_method !== 'cash');
+            const cashTotal = cashRows.reduce((s, r) => s + Number(r.remaining_amount || 0), 0);
+            const visaTotal = visaRows.reduce((s, r) => s + Number(r.remaining_amount || 0), 0);
+            const maxAge = cashRows.reduce((mx, r) => Math.max(mx, calcTeamAgeDays(r.tx_date)), 0);
+            const delivered = (moneyLogs || [])
+                .filter(l => l.person_username === safe && l.entry_type === 'handover')
+                .reduce((s, l) => s + Number(l.amount || 0), 0);
+            const ageColor = maxAge > 7 ? '#e11d48' : maxAge > 3 ? '#f59e0b' : '#10b981';
+
+            tbody.innerHTML += `
+                <tr style="border-bottom: 1px solid var(--border-color);">
+                    <td style="font-weight: bold; padding: 8px;">${window.escapeHtml(member)}</td>
+                    <td style="padding: 8px; text-align: center;">
+                        <span class="metric-clickable" style="color: #f59e0b; font-weight: bold; cursor: pointer;" onclick="openMyTeamMetric('${window.escapeHtml(member)}', 'wallet_cash')">${cashTotal.toLocaleString()} EGP</span>
+                    </td>
+                    <td style="padding: 8px; text-align: center;">${cashRows.length}</td>
+                    <td style="padding: 8px; text-align: center;">
+                        <span class="metric-clickable" style="color: #0284c7; font-weight: bold; cursor: pointer;" onclick="openMyTeamMetric('${window.escapeHtml(member)}', 'wallet_visa')">${visaTotal.toLocaleString()} EGP</span>
+                    </td>
+                    <td style="padding: 8px; text-align: center; color: ${cashRows.length ? ageColor : 'inherit'}; font-weight: bold;">${cashRows.length ? maxAge + 'd' : '—'}</td>
+                    <td style="padding: 8px; text-align: center; color: #10b981; font-weight: bold;">${delivered.toLocaleString()} EGP</td>
+                </tr>
+            `;
+        });
+    }
+
+    function renderTeamMoneyLogs(moneyLogs) {
+        const tbody = document.getElementById('myTeamMoneyLogBody');
+        if (!tbody) return;
+        tbody.innerHTML = '';
+        if (!moneyLogs || moneyLogs.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; opacity: 0.7; padding: 10px;">No committed money records found for the selected dates.</td></tr>';
+            return;
+        }
+        moneyLogs.forEach(l => {
+            const isOut = l.entry_type === 'handover' || l.direction === 'out';
+            const color = isOut ? '#e11d48' : '#10b981';
+            const ref = l.entry_type === 'handover'
+                ? `To: ${l.counterparty_username || 'Coordinator'}`
+                : (l.so || l.recipient_name || l.entry_type);
+            tbody.innerHTML += `
+                <tr style="border-bottom: 1px solid var(--border-color); background: ${isOut ? 'rgba(225,29,72,0.06)' : 'rgba(16,185,129,0.06)'};">
+                    <td style="padding: 8px; font-weight: bold; color: ${color};">${isOut ? '▼ OUT' : '▲ IN'}</td>
+                    <td style="font-size: 11px; padding: 8px; white-space: nowrap;">${window.escapeHtml(l.tx_date || '')}</td>
+                    <td style="font-weight: bold; padding: 8px;">${window.escapeHtml(l.person_username || '')}</td>
+                    <td style="font-size: 11px; padding: 8px;">${window.escapeHtml(l.payment_method || 'cash')}</td>
+                    <td style="font-size: 11px; padding: 8px;">${window.escapeHtml(ref)}</td>
+                    <td style="font-weight: bold; color: ${color}; padding: 8px; white-space: nowrap;">${isOut ? '-' : '+'}${Number(l.amount || 0).toLocaleString()} EGP</td>
+                    <td style="font-size: 11px; padding: 8px;">${window.escapeHtml(l.comment || '')}</td>
+                </tr>
+            `;
+        });
+    }
 
     // Render Engines
     function renderWorkload(teamList, repairLogs) {

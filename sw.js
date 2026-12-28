@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.10'; // Preserve resume_state on Retry when checkpoint exists
+const CACHE_NAME = 'ke-tech-cache-v5.11'; // Accounting & Wallet module + My Team wallets
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [
@@ -33,6 +33,7 @@ const ASSETS_TO_CACHE = [
     './js/bonuses.js',
     './js/telephony.js',
     './js/worker_status.js',
+    './js/wallet_modal.js',
     './js/gspn_sync.js',
     './js/gspn_parts.js',
     './js/shared_from_CollectorExtension/pricing_equations.js',

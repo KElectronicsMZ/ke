@@ -169,6 +169,21 @@ if (offlineSyncBanner) {
                         }
                     }
 
+                    // Non-blocking Wallet collection log (idempotent via client_tx_id)
+                    const offMoney = Number(bundle.textData.collected) || 0;
+                    if (offMoney > 0 && typeof window.recordWalletCollectionFromTicket === 'function') {
+                        const adParts = String(bundle.textData.assign_date || '').split('-');
+                        const offIsoDate = adParts.length === 3 ? `${adParts[2]}-${adParts[1]}-${adParts[0]}` : undefined;
+                        await window.recordWalletCollectionFromTicket({
+                            so: bundle.so,
+                            person: normalizeDbUsername(bundle.textData.assigned_by),
+                            amount: offMoney,
+                            tx_date: offIsoDate,
+                            comment: bundle.textData.comment || '',
+                            client_tx_id: `offline_${bundle.so}_${bundle.timestamp}`
+                        });
+                    }
+
                     await deleteOfflineBundle(bundle.so);
                     succeededCount++;
                 } catch (err) {

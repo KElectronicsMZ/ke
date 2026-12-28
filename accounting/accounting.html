@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KE Accounting Portal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <link rel="stylesheet" href="accounting.css">
+</head>
+<body data-mode="dark">
+    <div id="authGate" class="modal-backdrop open" style="z-index:3000;">
+        <div class="modal-card" style="max-width:420px; text-align:center;">
+            <div class="modal-body" style="padding:28px 24px;">
+                <div style="font-size:34px;">🔐</div>
+                <h3 id="authGateTitle" style="margin:6px 0;">Checking access...</h3>
+                <p id="authGateMsg" style="margin:0; font-size:13px; color:var(--text-muted);">Verifying your KE System session and Accounting permissions.</p>
+                <div id="authGateActions" style="margin-top:12px; display:none;">
+                    <button type="button" class="btn btn-in" onclick="window.location.href='../index.html'">← Go to KE System Login</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="app-shell" id="appShell" style="display:none;">
+        <!-- TOP BAR -->
+        <header class="top-bar">
+            <div class="brand-group">
+                <div class="brand-logo" aria-hidden="true">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                        <path d="M4 7.5C4 6.12 5.12 5 6.5 5H17.5C18.88 5 20 6.12 20 7.5V16.5C20 17.88 18.88 19 17.5 19H6.5C5.12 19 4 17.88 4 16.5V7.5Z" stroke="#10b981" stroke-width="1.8"/>
+                        <path d="M15 12C15 10.9 15.9 10 17 10H20V14H17C15.9 14 15 13.1 15 12Z" fill="#06b6d4" fill-opacity="0.3" stroke="#06b6d4" stroke-width="1.5"/>
+                        <circle cx="9.5" cy="12" r="2.2" stroke="#10b981" stroke-width="1.6"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="brand-title">
+                        KE Accounting Portal
+                        <span class="test-pill" id="goLiveBadge">Go-Live: 2027-01-01</span>
+                    </h1>
+                    <p class="brand-sub" id="acctUserLabel">Connected to Supabase</p>
+                </div>
+            </div>
+
+            <div class="top-actions">
+                <label class="btn" style="cursor:pointer; font-size:12px;">
+                    <input type="checkbox" id="chkIncludeTest" checked>
+                    <span>Show Test Rows</span>
+                </label>
+                <button type="button" class="btn" id="btnRefreshAll">↻ Refresh</button>
+                <button type="button" class="btn" id="btnExportExcel">⬇ Excel</button>
+                <button type="button" class="btn" id="btnToggleTheme">☀️ Light Mode</button>
+                <button type="button" class="btn" onclick="window.close()">✕ Close</button>
+            </div>
+        </header>
+
+        <!-- TWO-STRIP SUMMARY BAR (ALL 8 CARDS CLICKABLE) -->
+        <section class="summary-panel">
+            <div class="summary-strip">
+                <div class="strip-head">
+                    <div class="strip-label">
+                        <span>Cash Flow</span>
+                        <span style="opacity:0.6;">·</span>
+                        <span id="flowScopeLabel" style="color:var(--text);">Today</span>
+                    </div>
+                    <div class="date-pills" id="datePills">
+                        <button type="button" class="date-pill active" data-range="today">Today</button>
+                        <button type="button" class="date-pill" data-range="yesterday">Yesterday</button>
+                        <button type="button" class="date-pill" data-range="week">This Week</button>
+                        <button type="button" class="date-pill" data-range="month">This Month</button>
+                    </div>
+                </div>
+                <div class="kpi-grid">
+                    <div class="kpi-card is-in is-clickable" id="cardFlowIn" role="button" tabindex="0">
+                        <div class="kpi-title"><span>Total Cash IN</span><span>▲</span></div>
+                        <div class="kpi-value" id="kpiTotalIn">+0 EGP</div>
+                        <div class="kpi-foot"><span id="kpiCountIn">0 records</span><span class="kpi-drill-hint">Details →</span></div>
+                    </div>
+                    <div class="kpi-card is-out is-clickable" id="cardFlowOut" role="button" tabindex="0">
+                        <div class="kpi-title"><span>Total Cash OUT</span><span>▼</span></div>
+                        <div class="kpi-value" id="kpiTotalOut">-0 EGP</div>
+                        <div class="kpi-foot"><span id="kpiCountOut">0 records</span><span class="kpi-drill-hint">Details →</span></div>
+                    </div>
+                    <div class="kpi-card is-info is-clickable" id="cardFlowNet" role="button" tabindex="0">
+                        <div class="kpi-title"><span>Net Cash Flow</span><span>⇄</span></div>
+                        <div class="kpi-value" id="kpiNetFlow">0 EGP</div>
+                        <div class="kpi-foot"><span>IN minus OUT</span><span class="kpi-drill-hint">Details →</span></div>
+                    </div>
+                    <div class="kpi-card is-info is-clickable" id="cardFlowVerified" role="button" tabindex="0">
+                        <div class="kpi-title"><span>Verified Visa / Transfer</span><span>💳</span></div>
+                        <div class="kpi-value" id="kpiVerifiedTransfers">0 EGP</div>
+                        <div class="kpi-foot"><span id="kpiVerifiedCount">0 verified</span><span class="kpi-drill-hint">Details →</span></div>
+                    </div>
+                    <div class="kpi-card is-warn is-clickable" id="cardFlowPending" role="button" tabindex="0">
+                        <div class="kpi-title"><span>Pending Transfers</span><span>⏳</span></div>
+                        <div class="kpi-value" id="kpiPendingTransfers">0 EGP</div>
+                        <div class="kpi-foot"><span id="kpiPendingCount">0 awaiting</span><span class="kpi-drill-hint">Details →</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="summary-strip">
+                <div class="strip-head" style="margin-bottom:10px;">
+                    <div class="strip-label">
+                        <span class="live-dot"></span>
+                        <span>Live Balances (All-Time Cumulative — Never Resets at Midnight)</span>
+                    </div>
+                    <span id="draftBannerBadge" class="status-chip draft">0 Draft Rows Open</span>
+                </div>
+                <div class="kpi-grid balances">
+                    <div class="kpi-card is-clickable" id="cardBalTechs" role="button" tabindex="0">
+                        <div class="kpi-title"><span>Held by Technicians</span><span>🛠️</span></div>
+                        <div class="kpi-value" id="balTechs">0 EGP</div>
+                        <div class="kpi-foot"><span id="balTechsFoot">Unsettled customer cash</span><span class="kpi-drill-hint">Details →</span></div>
+                    </div>
+                    <div class="kpi-card is-clickable" id="cardBalCoords" role="button" tabindex="0">
+                        <div class="kpi-title"><span>Held by Coordinators</span><span>🧑‍💼</span></div>
+                        <div class="kpi-value" id="balCoords">0 EGP</div>
+                        <div class="kpi-foot"><span>Received from techs, not yet in Safe</span><span class="kpi-drill-hint">Details →</span></div>
+                    </div>
+                    <div class="kpi-card border-beam is-clickable" id="cardBalSafe" role="button" tabindex="0">
+                        <div class="kpi-title"><span>Company Safe (Treasury)</span><span>🏦</span></div>
+                        <div class="kpi-value" style="color:var(--in);" id="balSafe">0 EGP</div>
+                        <div class="kpi-foot"><span>Committed vault balance</span><span class="kpi-drill-hint">Details →</span></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- NAVIGATION TABS -->
+        <nav class="tab-bar" id="mainTabs" role="tablist">
+            <button type="button" class="tab-btn active" data-view="gallery">✨ Gallery Hub</button>
+            <button type="button" class="tab-btn" data-view="ledger" data-acl-tab="gallery_cash_collection">
+                💸 Money Collection &amp; Flow
+                <span class="tab-count" id="tabDraftCount">0</span>
+            </button>
+            <button type="button" class="tab-btn" data-view="wallets" data-acl-tab="can_view_all_wallets">👥 Staff Wallets</button>
+            <button type="button" class="tab-btn" data-view="transfers" data-acl-tab="can_verify_transfers">
+                💳 Visa / Transfers
+                <span class="tab-count" id="tabTransferCount">0</span>
+            </button>
+        </nav>
+
+        <!-- VIEW 1: GALLERY HUB -->
+        <section id="view-gallery" class="view-section active">
+            <div class="gallery-grid" id="galleryGrid">
+                <article class="spotlight-card" data-acl-card="gallery_cash_collection" data-open-view="ledger">
+                    <div>
+                        <div class="gallery-card-top">
+                            <div class="gallery-icon">💸</div>
+                            <span class="status-chip live">Active Module</span>
+                        </div>
+                        <h3>Money Collection &amp; Cash Flow</h3>
+                        <p>Receive full or partial cash handovers from technicians (FIFO + SO checkboxes), record company payouts, edit today's draft flow, verify Visa/transfers, and permanently lock to Supabase.</p>
+                    </div>
+                    <div class="gallery-meta">
+                        <span class="acl-tag">gallery_cash_collection</span>
+                        <strong style="color:var(--in);">Open Module →</strong>
+                    </div>
+                </article>
+
+                <article class="spotlight-card is-draft-module" data-acl-card="gallery_payroll_advances">
+                    <div>
+                        <div class="gallery-card-top">
+                            <div class="gallery-icon purple">🧾</div>
+                            <span class="status-chip soon">Draft · Future Module</span>
+                        </div>
+                        <h3>Payroll, Advances &amp; Commissions</h3>
+                        <p>Monthly salary sheets, staff advances, bonus payouts linked to performance reports, and automated balance deductions. Controlled individually from Settings.</p>
+                    </div>
+                    <div class="gallery-meta">
+                        <span class="acl-tag">gallery_payroll_advances</span>
+                        <span>Coming Soon</span>
+                    </div>
+                </article>
+
+                <article class="spotlight-card is-draft-module" data-acl-card="gallery_bank_closing">
+                    <div>
+                        <div class="gallery-card-top">
+                            <div class="gallery-icon cyan">🏦</div>
+                            <span class="status-chip soon">Draft · Future Module</span>
+                        </div>
+                        <h3>Bank Reconciliation &amp; Closing</h3>
+                        <p>Compare verified POS/Visa batches and bank statements against committed ledger entries, generate monthly closing packs, and archive locked periods.</p>
+                    </div>
+                    <div class="gallery-meta">
+                        <span class="acl-tag">gallery_bank_closing</span>
+                        <span>Coming Soon</span>
+                    </div>
+                </article>
+            </div>
+            <div id="galleryEmptyMsg" class="panel empty-state" style="display:none; margin-top:14px;">
+                No accounting gallery modules are enabled for your account. Ask an Admin to update your permissions in Settings.
+            </div>
+        </section>
+
+        <!-- VIEW 2: LEDGER -->
+        <section id="view-ledger" class="view-section">
+            <div class="panel">
+                <div class="panel-head">
+                    <div>
+                        <h2>Money Flow &amp; Ledger</h2>
+                        <span style="font-size:12px; color:var(--text-muted);">Green rows = <strong>IN</strong> · Red rows = <strong>OUT</strong> · Drafts remain editable until sent to DB</span>
+                    </div>
+                    <div class="toolbar">
+                        <button type="button" class="btn btn-in" id="btnAddIn">▲ Record IN (Receive)</button>
+                        <button type="button" class="btn btn-out" id="btnAddOut">▼ Record OUT (Pay/Spend)</button>
+                        <button type="button" class="btn" id="btnSafeTransfer">⇄ Safe Transfer</button>
+                        <button type="button" class="btn btn-shimmer" id="btnCommitDrafts">🔒 Send to Database</button>
+                    </div>
+                </div>
+                <div class="toolbar" style="margin-bottom:14px;">
+                    <select id="filterDirection" style="padding:7px 10px; border-radius:8px; border:1px solid var(--border-strong); background:var(--surface-2); color:var(--text); font-size:12px;">
+                        <option value="all">All Directions (IN + OUT)</option>
+                        <option value="in">▲ IN Only</option>
+                        <option value="out">▼ OUT Only</option>
+                    </select>
+                    <select id="filterCommit" style="padding:7px 10px; border-radius:8px; border:1px solid var(--border-strong); background:var(--surface-2); color:var(--text); font-size:12px;">
+                        <option value="all">Draft + Locked</option>
+                        <option value="draft">📝 Draft Only</option>
+                        <option value="committed">🔒 Locked Only</option>
+                    </select>
+                    <input type="text" id="filterSearch" placeholder="Search person, SO, recipient, comment..." style="flex:1; min-width:210px; padding:7px 11px; border-radius:8px; border:1px solid var(--border-strong); background:var(--surface-2); color:var(--text); font-size:12px;">
+                </div>
+                <div class="table-wrap">
+                    <table class="ledger">
+                        <thead>
+                            <tr>
+                                <th>Flow</th><th>Date</th><th>Amount</th><th>Method</th><th>Person / Recipient</th><th>SO / Category</th><th>Comment / Purpose</th><th>Status</th><th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="ledgerBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- VIEW 3: STAFF WALLETS -->
+        <section id="view-wallets" class="view-section">
+            <div class="panel">
+                <div class="panel-head">
+                    <div>
+                        <h2>Staff Wallets &amp; Unsettled Orders</h2>
+                        <span style="font-size:12px; color:var(--text-muted);">Aging: <strong style="color:var(--warn);">&gt; 3d Amber</strong> · <strong style="color:var(--out);">&gt; 7d Red</strong></span>
+                    </div>
+                </div>
+                <div class="wallet-cards-grid" id="staffWalletsGrid"></div>
+            </div>
+        </section>
+
+        <!-- VIEW 4: VISA / TRANSFERS -->
+        <section id="view-transfers" class="view-section">
+            <div class="panel">
+                <div class="panel-head">
+                    <div>
+                        <h2>Pending Visa &amp; Bank Transfers</h2>
+                        <span style="font-size:12px; color:var(--text-muted);">Non-cash payments with uploaded receipt proofs</span>
+                    </div>
+                </div>
+                <div class="transfer-grid" id="transfersGrid"></div>
+            </div>
+        </section>
+    </div>
+
+    <!-- ENTRY MODAL -->
+    <div class="modal-backdrop" id="entryModal">
+        <div class="modal-card">
+            <div class="modal-head">
+                <h3 id="entryModalTitle">Record Money Flow</h3>
+                <button type="button" class="btn" id="btnCloseEntryModal" style="padding:4px 9px;">✕</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="entryId">
+                <input type="hidden" id="entryType">
+                <input type="hidden" id="entryDirection">
+                <div class="field-row">
+                    <div class="field">
+                        <label>Amount (EGP)</label>
+                        <input type="number" id="entryAmount" min="0.01" step="0.01" placeholder="e.g. 1200">
+                    </div>
+                    <div class="field">
+                        <label>Payment Method</label>
+                        <select id="entryMethod">
+                            <option value="cash">💵 Cash</option>
+                            <option value="visa">💳 Visa</option>
+                            <option value="bank_transfer">🏦 Bank Transfer</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="field" id="wrapTechSelect">
+                    <label>From Technician / Staff</label>
+                    <select id="entryPerson"></select>
+                </div>
+                <div class="field" id="wrapAllocations">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <label>Allocate to Unsettled SOs (FIFO Default)</label>
+                        <button type="button" class="btn" id="btnAutoFifo" style="padding:3px 9px; font-size:11px;">Auto FIFO</button>
+                    </div>
+                    <div class="alloc-list" id="allocList"></div>
+                </div>
+                <div class="field-row" id="wrapOutFields" style="display:none;">
+                    <div class="field">
+                        <label>Recipient (Person / Source)</label>
+                        <input type="text" id="entryRecipient" placeholder="e.g. Driver, Office Boy, Parts Shop">
+                    </div>
+                    <div class="field">
+                        <label>Category</label>
+                        <select id="entryCategory">
+                            <option value="driver">Driver / Transport</option>
+                            <option value="office_boy">Office Boy / Supplies</option>
+                            <option value="spare_part">Spare Parts</option>
+                            <option value="tools_materials">Tools / Materials</option>
+                            <option value="repair_fix">Fix / Replacement</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="field">
+                    <label>Comment / Reason</label>
+                    <textarea id="entryComment" rows="2" placeholder="Describe the purpose or handover details..."></textarea>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn" id="btnCancelEntry">Cancel</button>
+                <button type="button" class="btn btn-in" id="btnSaveEntry">Save as Draft</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- COMMIT MODAL -->
+    <div class="modal-backdrop" id="commitModal">
+        <div class="modal-card" style="max-width:460px;">
+            <div class="modal-head">
+                <h3>🔒 Send Today's Draft to Database</h3>
+                <button type="button" class="btn" id="btnCloseCommitModal" style="padding:4px 9px;">✕</button>
+            </div>
+            <div class="modal-body" id="commitSummaryBody"></div>
+            <div class="modal-foot">
+                <button type="button" class="btn" id="btnCancelCommit">Cancel</button>
+                <button type="button" class="btn btn-shimmer" id="btnConfirmCommit">Confirm &amp; Lock Permanently</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- RECEIPT MODAL -->
+    <div class="modal-backdrop" id="receiptModal">
+        <div class="modal-card" style="max-width:520px;">
+            <div class="modal-head">
+                <h3 id="receiptModalTitle">Receipt Preview</h3>
+                <button type="button" class="btn" id="btnCloseReceiptModal" style="padding:4px 9px;">✕</button>
+            </div>
+            <div class="modal-body" id="receiptModalBody"></div>
+            <div class="modal-foot">
+                <button type="button" class="btn" id="btnDoneReceiptModal">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- BALANCE BREAKDOWN MODAL -->
+    <div class="modal-backdrop" id="balanceModal">
+        <div class="modal-card" style="max-width:880px;">
+            <div class="modal-head">
+                <div>
+                    <h3 id="balanceModalTitle">Balance Details</h3>
+                    <div id="balanceModalSub" style="font-size:12px; color:var(--text-muted); margin-top:2px;"></div>
+                </div>
+                <button type="button" class="btn" id="btnCloseBalanceModal" style="padding:4px 9px;">✕</button>
+            </div>
+            <div class="modal-body" id="balanceModalBody"></div>
+            <div class="modal-foot">
+                <button type="button" class="btn" id="btnDoneBalanceModal">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+    <script src="accounting.js"></script>
+</body>
+</html>

@@ -432,6 +432,18 @@ confirmTechBtn.addEventListener('click', async () => {
         }
     }
 
+    // Non-blocking Wallet collection log (never blocks ticket submission)
+    if (validatedMoney > 0 && typeof window.recordWalletCollectionFromTicket === 'function') {
+        await window.recordWalletCollectionFromTicket({
+            so: activeTechTicket.so,
+            person: normalizeDbUsername(currentUser.username),
+            amount: validatedMoney,
+            tx_date: `${yyyy}-${mm}-${dd}`,
+            comment: finalComment,
+            client_tx_id: `ticket_${activeTechTicket.so}_${normalizeDbUsername(currentUser.username)}_${yyyy}-${mm}-${dd}_${validatedMoney}`
+        });
+    }
+
     // Clear session uploads immediately so closing a future modal cannot delete submitted media
     currentSessionUploads = [];
     activeUploadsCount = 0;

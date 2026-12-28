@@ -433,6 +433,7 @@ async function applyRoleBasedMenuVisibility() {
     const btnTracking = document.getElementById('btnTracking');
     const btnMyTeam = document.getElementById('btnMyTeam');
     const btnFleetManager = document.getElementById('btnFleetManager');
+    const btnAccounting = document.getElementById('btnAccounting');
 
     // 2. Hide EVERYTHING by default to be safe
     if (btnMyOrders) btnMyOrders.style.display = 'none';
@@ -446,6 +447,28 @@ async function applyRoleBasedMenuVisibility() {
     if (btnTracking) btnTracking.style.display = 'none';
     if (btnMyTeam) btnMyTeam.style.display = 'none';
     if (btnFleetManager) btnFleetManager.style.display = 'none';
+    if (btnAccounting) btnAccounting.style.display = 'none';
+
+    // Show Accounting strictly from per-person wallet_permissions (or admin)
+    const isAdminUser = userRole.includes('admin');
+    let canOpenAccounting = isAdminUser || Boolean(currentUser?.wallet_permissions?.can_open_accounting);
+    if (!canOpenAccounting && currentUser?.username) {
+        try {
+            const { data: wpRow } = await supabaseClient
+                .from('profiles')
+                .select('wallet_permissions')
+                .eq('username', currentUser.username)
+                .maybeSingle();
+            if (wpRow && wpRow.wallet_permissions) {
+                currentUser.wallet_permissions = wpRow.wallet_permissions;
+                canOpenAccounting = Boolean(wpRow.wallet_permissions.can_open_accounting);
+            }
+        } catch {
+            // Keep default-deny on lookup error
+        }
+    }
+    if (btnAccounting && canOpenAccounting) btnAccounting.style.display = 'flex';
+    if (typeof window.refreshMyWalletBadge === 'function') window.refreshMyWalletBadge();
 
     // 3. Support comma-separated composite roles (e.g. "technician, supervisor") by OR-combining permissions
     const roleParts = userRole.split(',').map(r => r.trim()).filter(Boolean);

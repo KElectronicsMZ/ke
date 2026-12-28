@@ -573,6 +573,141 @@
     }
 
     // ==========================================
+    // --- SECTION 5C: ACCOUNTING & WALLET ACL ---
+    // ==========================================
+    const WALLET_PERM_ITEMS = [
+        { key: 'can_open_accounting', label: 'Open Accounting Portal (#btnAccounting)' },
+        { key: 'gallery_cash_collection', label: 'Gallery: Money Collection & Cash Flow' },
+        { key: 'gallery_payroll_advances', label: 'Gallery: Payroll & Advances (Draft)' },
+        { key: 'gallery_bank_closing', label: 'Gallery: Bank Reconciliation & Closing (Draft)' },
+        { key: 'can_view_all_wallets', label: 'View All Staff Wallets' },
+        { key: 'can_record_in', label: 'Record Cash IN (Receive Handovers)' },
+        { key: 'can_record_out', label: 'Record Cash OUT (Pay / Spend)' },
+        { key: 'can_verify_transfers', label: 'Verify Visa / Bank Transfers' },
+        { key: 'can_transfer_safe', label: 'Transfer Coordinator ↔ Company Safe' },
+        { key: 'can_commit_ledger', label: 'Send to Database (Commit & Lock)' },
+        { key: 'can_export_reports', label: 'Export Excel Cashbox Reports' }
+    ];
+
+    const walletUserSelect = document.getElementById('walletUserSelectDropdown');
+    const walletPermsContainer = document.getElementById('walletPermsContainer');
+    const saveWalletPermsBtn = document.getElementById('save-wallet-perms-btn');
+    const walletPermsSavedMsg = document.getElementById('walletPermsSavedMsg');
+    const walletGoLiveInput = document.getElementById('walletGoLiveInput');
+    const btnSaveWalletGoLive = document.getElementById('btnSaveWalletGoLive');
+    const walletGoLiveSavedMsg = document.getElementById('walletGoLiveSavedMsg');
+
+    async function loadWalletSettingsData() {
+        if (walletGoLiveInput) {
+            const { data } = await supabaseClient
+                .from('system_settings')
+                .select('wallet_go_live_date')
+                .eq('id', 1)
+                .maybeSingle();
+            if (data && data.wallet_go_live_date) {
+                walletGoLiveInput.value = data.wallet_go_live_date;
+            }
+        }
+        if (walletUserSelect) {
+            const { data: users } = await supabaseClient
+                .from('profiles')
+                .select('username, role')
+                .order('username');
+            if (users) {
+                walletUserSelect.innerHTML = '<option value="">-- Choose User --</option>';
+                users.forEach(u => {
+                    const opt = document.createElement('option');
+                    opt.value = u.username;
+                    opt.textContent = `${u.username} (${u.role || 'user'})`;
+                    walletUserSelect.appendChild(opt);
+                });
+            }
+        }
+    }
+
+    if (btnSettings) {
+        btnSettings.addEventListener('click', loadWalletSettingsData);
+    }
+
+    if (btnSaveWalletGoLive && walletGoLiveInput) {
+        btnSaveWalletGoLive.addEventListener('click', async () => {
+            const newDate = walletGoLiveInput.value;
+            if (!newDate) return alert('Please pick a valid Go-Live date.');
+            btnSaveWalletGoLive.disabled = true;
+            const { error } = await supabaseClient
+                .from('system_settings')
+                .update({ wallet_go_live_date: newDate })
+                .eq('id', 1);
+            btnSaveWalletGoLive.disabled = false;
+            if (error) {
+                alert('Error saving Go-Live date: ' + error.message);
+            } else {
+                if (typeof window.clearWalletGoLiveCache === 'function') window.clearWalletGoLiveCache();
+                if (walletGoLiveSavedMsg) {
+                    walletGoLiveSavedMsg.style.display = 'inline';
+                    setTimeout(() => walletGoLiveSavedMsg.style.display = 'none', 2500);
+                }
+            }
+        });
+    }
+
+    if (walletUserSelect && walletPermsContainer && saveWalletPermsBtn) {
+        walletUserSelect.addEventListener('change', async () => {
+            const selectedUser = walletUserSelect.value;
+            if (!selectedUser) {
+                walletPermsContainer.style.display = 'none';
+                saveWalletPermsBtn.style.display = 'none';
+                return;
+            }
+            walletPermsContainer.innerHTML = '<span style="opacity:0.7;">Loading...</span>';
+            walletPermsContainer.style.display = 'flex';
+            saveWalletPermsBtn.style.display = 'block';
+
+            const { data: userProfile } = await supabaseClient
+                .from('profiles')
+                .select('wallet_permissions')
+                .eq('username', selectedUser)
+                .maybeSingle();
+
+            const perms = (userProfile && userProfile.wallet_permissions) || {};
+            walletPermsContainer.innerHTML = WALLET_PERM_ITEMS.map(item => `
+                <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:13px;">
+                    <input type="checkbox" data-wperm="${item.key}" ${perms[item.key] === true ? 'checked' : ''} style="width:17px; height:17px;">
+                    <span>${item.label}</span>
+                </label>
+            `).join('');
+        });
+
+        saveWalletPermsBtn.addEventListener('click', async () => {
+            const selectedUser = walletUserSelect.value;
+            if (!selectedUser) return;
+            saveWalletPermsBtn.disabled = true;
+            saveWalletPermsBtn.textContent = 'Saving...';
+            const newPerms = {};
+            walletPermsContainer.querySelectorAll('input[data-wperm]').forEach(cb => {
+                newPerms[cb.dataset.wperm] = cb.checked;
+            });
+            const { error } = await supabaseClient
+                .from('profiles')
+                .update({ wallet_permissions: newPerms })
+                .eq('username', selectedUser);
+            saveWalletPermsBtn.disabled = false;
+            saveWalletPermsBtn.textContent = '💾 Save Accounting Permissions';
+            if (error) {
+                alert('Error saving accounting permissions: ' + error.message);
+            } else {
+                if (window.currentUser && window.currentUser.username === selectedUser) {
+                    window.currentUser.wallet_permissions = newPerms;
+                }
+                if (walletPermsSavedMsg) {
+                    walletPermsSavedMsg.style.display = 'block';
+                    setTimeout(() => walletPermsSavedMsg.style.display = 'none', 2500);
+                }
+            }
+        });
+    }
+
+    // ==========================================
     // --- SECTION 6: ADMIN CLEAN-UP ENGINE ---
     // ==========================================
     const cleanupStartDate = document.getElementById('cleanupStartDate');

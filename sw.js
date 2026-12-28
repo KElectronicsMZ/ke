@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.11'; // Accounting & Wallet module + My Team wallets
+const CACHE_NAME = 'ke-tech-cache-v5.12'; // Expandable Call Details box in order modal
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

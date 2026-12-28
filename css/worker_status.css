@@ -509,6 +509,16 @@
     background: #166534;
 }
 
+.gspn-action-btn.is-cached {
+    background: #ea580c;
+    border-color: #c2410c;
+    color: #fff;
+}
+
+.gspn-action-btn.is-cached:hover:not(:disabled) {
+    background: #c2410c;
+}
+
 .gspn-action-btn.is-danger {
     background: rgba(185, 28, 28, 0.14);
     border-color: rgba(185, 28, 28, 0.65);
@@ -816,7 +826,16 @@
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
+    align-items: stretch;
+}
+
+.gspn-parts-dock-actions .gspn-sync-btn,
+.gspn-parts-dock-actions .gspn-action-btn {
+    box-sizing: border-box;
+    display: inline-flex;
     align-items: center;
+    justify-content: center;
+    padding: 6px 11px;
 }
 
 .gspn-parts-status {

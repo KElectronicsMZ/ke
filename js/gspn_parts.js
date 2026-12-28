@@ -591,7 +591,7 @@ function renderDock() {
                         ${GEAR_SVG}
                         <span>${activeJob ? "In Progress..." : latestCompleted ? "Refresh Parts" : "Get Parts"}</span>
                     </button>
-                    ${hasCachedParts ? `<button type="button" id="btnGspnDockViewCached" class="gspn-action-btn is-primary" style="background:#2e7d32;" title="${dockCacheState.lastSyncedAt ? `Last synced ${escapeHtml(formatCacheAge(dockCacheState.lastSyncedAt))}` : "Loaded from inventory_catalog"}">⚡ View Cached (${dockCacheState.rows.length}${cachedBtnVerLabel})</button>` : ""}
+                    ${hasCachedParts ? `<button type="button" id="btnGspnDockViewCached" class="gspn-action-btn is-cached" title="${dockCacheState.lastSyncedAt ? `Last synced ${escapeHtml(formatCacheAge(dockCacheState.lastSyncedAt))}` : "Loaded from inventory_catalog"}">⚡ View Cached (${dockCacheState.rows.length}${cachedBtnVerLabel})</button>` : ""}
                     ${canViewCompleted ? `<button type="button" id="btnGspnDockView" class="gspn-action-btn is-primary">${latestCompleted.result.status === "multiple_versions" ? "Pick Version" : "View Parts"}</button>` : ""}
                 </div>
             </div>
@@ -2401,9 +2401,6 @@ function attachToOrderModal(ticket) {
 function init() {
     const modal = el("gspnPartsModal");
     el("btnCloseGspnPartsModal")?.addEventListener("click", closePartsModal);
-    modal?.addEventListener("click", (e) => {
-        if (e.target === modal) closePartsModal();
-    });
     el("btnGspnViewCards")?.addEventListener("click", () => {
         partsUIState.viewMode = "cards";
         updateViewModeBtns();

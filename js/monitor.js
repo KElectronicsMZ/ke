@@ -766,8 +766,13 @@ async function loadMonitorDataEngine() {
 
 //=========This code for "Monitor Driver Roster & Scheduled Days Tracking"=========
     // 3. SERVER-SIDE FILTER: Download all 3 log tables in parallel (DB-10)
+    // Always order repair_log by its unique PK so LIMIT/OFFSET pagination never skips or duplicates rows
     const [trackRows, driverRows, fleetRows] = await Promise.all([
-        fetchAllRecords(MONITOR_TABLE_NAME, 'assign_date', dateStringsToFetch),
+        fetchAllRecords(MONITOR_TABLE_NAME, 'assign_date', dateStringsToFetch, {
+            orderBy: 'assignation_id',
+            ascending: true,
+            throwOnError: true
+        }),
         fetchAllRecords('drivers_log', 'action_date', dateStringsToFetch),
         fetchAllRecords('fleet_pairing', 'date', dateStringsToFetch)
     ]);
@@ -779,7 +784,10 @@ async function loadMonitorDataEngine() {
     // 5. SERVER-SIDE FILTER: Only download the specific orders tied to those SO numbers
     let mainOrders = [];
     if (uniqueSOs.length > 0) {
-        mainOrders = await fetchAllRecords('orders', 'so', uniqueSOs);
+        mainOrders = await fetchAllRecords('orders', 'so', uniqueSOs, {
+            orderBy: 'so',
+            ascending: true
+        });
     }
     
     // (Inside loadMonitorDataEngine)

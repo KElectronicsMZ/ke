@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.07'; // IDEA-8: add model_version to ALL_COLUMNS
+const CACHE_NAME = 'ke-tech-cache-v5.08'; // Fix Monitor repair_log pagination ordering
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [
@@ -93,6 +93,6 @@ self.addEventListener('fetch', (event) => {
                 }
                 return resp;
             })
-            .catch(() => caches.match(req))
+            .catch(() => caches.match(req).then((cached) => cached || Response.error()))
     );
 });

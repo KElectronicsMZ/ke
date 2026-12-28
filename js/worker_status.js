@@ -860,26 +860,48 @@
             btnEl.textContent = "Retrying...";
         }
         try {
+            // Check lightweightly whether this job actually has a saved resume_state (never select("*"))
+            const { data: metaRow } = await client
+                .from("gspn_jobs")
+                .select("id, progress_percent, has_resume:resume_state->branches")
+                .eq("id", job.id)
+                .maybeSingle();
+            const canResume = Boolean(
+                metaRow &&
+                metaRow.has_resume !== null &&
+                metaRow.has_resume !== undefined
+            );
             const nextRetryCount = (Number(job.retry_count) || 0) + 1;
+            const updatePayload = {
+                status: "queued",
+                claimed_by: null,
+                control_action: null,
+                error: "",
+                retry_count: nextRetryCount,
+                next_retry_at: null,
+                current_checkpoint: canResume
+                    ? `Manual retry #${nextRetryCount} by ${getCurrentUsername() || "user"} — resuming from ${metaRow.progress_percent || 0}% checkpoint...`
+                    : `Manual retry #${nextRetryCount} by ${getCurrentUsername() || "user"} — no checkpoint, starting over...`,
+                last_heartbeat_at: new Date().toISOString(),
+                finished_at: null,
+            };
+            // Preserve resume_state & progress_percent when a checkpoint exists; only reset if starting over
+            if (!canResume) {
+                updatePayload.resume_state = null;
+                updatePayload.result = {};
+                updatePayload.progress_percent = 0;
+            }
             const { error } = await client
                 .from("gspn_jobs")
-                .update({
-                    status: "queued",
-                    claimed_by: null,
-                    control_action: null,
-                    resume_state: null,
-                    result: {},
-                    error: "",
-                    progress_percent: 0,
-                    retry_count: nextRetryCount,
-                    next_retry_at: null,
-                    current_checkpoint: `Manual retry #${nextRetryCount} by ${getCurrentUsername() || "user"} — waiting in queue...`,
-                    last_heartbeat_at: new Date().toISOString(),
-                    finished_at: null,
-                })
+                .update(updatePayload)
                 .eq("id", job.id);
             if (error) throw error;
-            showToast(`Task #${job.id} sent back to queue for retry #${nextRetryCount}.`, "success");
+            showToast(
+                canResume
+                    ? `Task #${job.id} queued to resume from ${metaRow.progress_percent || 0}% (retry #${nextRetryCount}).`
+                    : `Task #${job.id} has no saved checkpoint — queued to restart from 0% (retry #${nextRetryCount}).`,
+                "success"
+            );
             await fetchWorkerState();
         } catch (err) {
             showToast(`Retry failed: ${(err && err.message) || err}`, "error");

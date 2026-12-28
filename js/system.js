@@ -691,6 +691,10 @@ document.getElementById('systemSubmitBtn').addEventListener('click', async () =>
         // Sanitize integer columns to prevent PostgreSQL 400 Bad Request on inline edits
         if (cleanRecord.visit_sequence === "") cleanRecord.visit_sequence = null;
         if (cleanRecord.priority === "") cleanRecord.priority = false;
+        // Trim whitespace from status before saving (keep casing consistent with DB)
+        if (typeof cleanRecord.status === 'string') {
+            cleanRecord.status = cleanRecord.status.trim();
+        }
         return cleanRecord;
     });
 
@@ -1232,10 +1236,10 @@ function downloadGroupedVisibleText(tableBodyId, memoryMap, allColsArray, filena
         const rowData = memoryMap[so] || window.databaseOrders.find(o => String(o.so) === String(so)) || {};
         
         let tech = (rowData.assigned_tech || '').trim();
-        let currentStatus = (rowData.status || '').trim();
+        let currentStatus = (rowData.status || '').trim().toLowerCase();
         
-        // Group under the tech's name ONLY if the status is exactly "Technician"
-        if (tech === '' || tech.toUpperCase() === 'EMPTY' || currentStatus !== 'Technician') {
+        // Group under the tech's name ONLY if the status is exactly "technician"
+        if (tech === '' || tech.toUpperCase() === 'EMPTY' || currentStatus !== 'technician') {
             tech = 'Unassigned';
         }
 

@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.08'; // Fix Monitor repair_log pagination ordering
+const CACHE_NAME = 'ke-tech-cache-v5.10'; // Preserve resume_state on Retry when checkpoint exists
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

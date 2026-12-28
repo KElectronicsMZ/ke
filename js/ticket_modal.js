@@ -225,8 +225,49 @@ function renderTicketModalBody(ticket, lockStatus) {
         <strong>Route:</strong> ${ticket.rout || 'N/A'}<br>
         <strong>I/O:</strong> ${ticket.io || 'N/A'}<br>
         ${modalPartsHtml}
-        <strong>Call Details:</strong> ${(window.escapeHtml || String)(ticket.call_details || 'N/A')}
+        ${(() => {
+            const esc = window.escapeHtml || String;
+            const rawCalls = String(ticket.call_details || '').trim();
+            if (!rawCalls || rawCalls.toUpperCase() === 'N/A') {
+                return `<div style="margin-top: 8px;"><strong>Call Details:</strong> N/A</div>`;
+            }
+            const callEntries = rawCalls.split(/\s*\|\s*/).map(s => s.trim()).filter(Boolean);
+            const itemsHtml = callEntries
+                .map(entry => `<div style="padding: 6px 0; border-bottom: 1px dashed var(--border-color); word-break: break-word;">${esc(entry)}</div>`)
+                .join('');
+            return `
+                <div style="margin-top: 10px; border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden; background: var(--bg-color, rgba(0,0,0,0.03));">
+                    <div id="callDetailsToggle" role="button" tabindex="0" aria-expanded="false" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; cursor: pointer; user-select: none; font-weight: bold;">
+                        <span>📞 Call Details <span style="font-weight: normal; opacity: 0.75; font-size: 12px;">(${callEntries.length})</span></span>
+                        <span id="callDetailsArrow" style="font-size: 12px; opacity: 0.8;">▼</span>
+                    </div>
+                    <div id="callDetailsBody" style="display: none; padding: 0 10px 8px 10px; max-height: 240px; overflow-y: auto; border-top: 1px solid var(--border-color); font-size: 12.5px; line-height: 1.45;">
+                        ${itemsHtml}
+                    </div>
+                </div>
+            `;
+        })()}
     `;
+
+    // 5b. Bind Call Details expandable box toggle
+    const callDetailsToggle = document.getElementById('callDetailsToggle');
+    const callDetailsBody = document.getElementById('callDetailsBody');
+    const callDetailsArrow = document.getElementById('callDetailsArrow');
+    if (callDetailsToggle && callDetailsBody) {
+        const toggleCalls = () => {
+            const isOpen = callDetailsBody.style.display === 'block';
+            callDetailsBody.style.display = isOpen ? 'none' : 'block';
+            callDetailsToggle.setAttribute('aria-expanded', String(!isOpen));
+            if (callDetailsArrow) callDetailsArrow.textContent = isOpen ? '▼' : '▲';
+        };
+        callDetailsToggle.addEventListener('click', toggleCalls);
+        callDetailsToggle.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggleCalls();
+            }
+        });
+    }
 
     // 6. Bind priority toggle handler
     const modalPriorityCheck = document.getElementById('modalPriorityCheck');

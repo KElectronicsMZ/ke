@@ -671,6 +671,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (modal) modal.classList.remove('is-open');
     }
 
+    function getOpenTicket() {
+        if (typeof currentlyViewedTicket !== 'undefined' && currentlyViewedTicket) return currentlyViewedTicket;
+        if (window.currentlyViewedTicket) return window.currentlyViewedTicket;
+        if (typeof activeTechTicket !== 'undefined' && activeTechTicket) return activeTechTicket;
+        return null;
+    }
+
     async function refreshOpenTicketModal(so) {
         try {
             const { data: fresh, error } = await window.supabaseClient
@@ -679,8 +686,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 .eq('so', so)
                 .single();
             if (error || !fresh) return;
+            if (typeof currentlyViewedTicket !== 'undefined') currentlyViewedTicket = fresh;
             window.currentlyViewedTicket = fresh;
-            if (typeof window.activeTechTicket !== 'undefined') window.activeTechTicket = fresh;
+            if (typeof activeTechTicket !== 'undefined') activeTechTicket = fresh;
             if (typeof window.databaseOrders !== 'undefined' && Array.isArray(window.databaseOrders)) {
                 const idx = window.databaseOrders.findIndex((o) => String(o.so) === String(so));
                 if (idx >= 0) window.databaseOrders[idx] = fresh;
@@ -697,7 +705,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function saveModelSerial(alsoUpdateGspn) {
-        const ticket = window.currentlyViewedTicket;
+        const ticket = getOpenTicket();
         if (!ticket || !ticket.so) {
             showStatus('No order is currently open.', 'error');
             return;
@@ -855,7 +863,7 @@ document.addEventListener('DOMContentLoaded', () => {
         hideStatus();
         resetView();
 
-        const ticket = window.currentlyViewedTicket;
+        const ticket = getOpenTicket();
         if (els.soBadge) {
             els.soBadge.textContent = ticket && ticket.so ? `SO: ${ticket.so}${label ? ` · ${label}` : ''}` : (label || '');
         }

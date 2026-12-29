@@ -764,6 +764,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         so,
                         model,
                         serial,
+                        preferredBranch: (typeof window.resolveGspnBranchCode === 'function' ? window.resolveGspnBranchCode(ticket.branch) : '') || '',
                     },
                     status: 'queued',
                     priority: 5,

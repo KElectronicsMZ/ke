@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.18'; // Add quick GSPN reload button next to High Priority in ticket modal
+const CACHE_NAME = 'ke-tech-cache-v5.19'; // Send orders.branch to GSPN for single-order sync tasks
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

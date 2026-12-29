@@ -245,14 +245,34 @@ import { DEFAULT_STATUSES as STATUSES, DEFAULT_REASONS_BY_STATUS as REASONS_BY_S
                 sendBtn.textContent = "Queueing...";
             }
             try {
+                // Look up saved branches for specific SOs so the extension searches each order's exact branch first
+                const branchBySo = {};
+                if (typeof window.resolveGspnBranchCode === "function") {
+                    for (let i = 0; i < customOrders.length; i += 100) {
+                        const chunk = customOrders.slice(i, i + 100);
+                        const { data: branchRows } = await client
+                            .from("orders")
+                            .select("so, branch")
+                            .in("so", chunk);
+                        (branchRows || []).forEach((r) => {
+                            const code = window.resolveGspnBranchCode(r.branch);
+                            if (code) branchBySo[String(r.so)] = code;
+                        });
+                    }
+                }
+                const orderPayloadItems = customOrders.map((so) =>
+                    branchBySo[so] ? { so, preferredBranch: branchBySo[so] } : so
+                );
+                const firstKnownBranch = customOrders.map((so) => branchBySo[so]).find(Boolean) || branches[0];
+
                 const { data, error } = await client
                     .from("gspn_jobs")
                     .insert({
                         task_type: "collect_orders",
                         title: `Collect List (${customOrders.length} ${customOrders.length === 1 ? "order" : "orders"})`,
                         payload: {
-                            orders: customOrders,
-                            preferredBranch: branches[0],
+                            orders: orderPayloadItems,
+                            preferredBranch: firstKnownBranch,
                             sweepBranches: BRANCHES.map((b) => b.code),
                             autoSweep: true,
                             syncToSupabase: true,

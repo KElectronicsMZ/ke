@@ -325,7 +325,7 @@ function renderTicketModalBody(ticket, lockStatus) {
                         title: `Quick Sync: ${so}`,
                         payload: {
                             orders: [so],
-                            preferredBranch: '0004969685',
+                            preferredBranch: (typeof window.resolveGspnBranchCode === 'function' ? window.resolveGspnBranchCode(ticket.branch) : '') || '0004969685',
                             sweepBranches: ['0004969685', '0004969681', '0004969684', '0004960219'],
                             autoSweep: true,
                             syncToSupabase: true

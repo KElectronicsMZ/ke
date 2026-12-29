@@ -9,6 +9,17 @@ window.escapeHtml = function(value) {
     });
 };
 
+// Maps orders.branch text to GSPN #asc_code so single-order tasks search the exact branch first.
+window.resolveGspnBranchCode = function(branchText) {
+    const s = String(branchText || '').trim().toLowerCase();
+    if (!s) return '';
+    if (s.includes('kafr') || s.includes('behera') || s.includes('dawar')) return '0004969681';
+    if (s.includes('matrouh') || s.includes('matruh')) return '0004969684';
+    if (s.includes('amreya') || s.includes('amrya') || s.includes('khalafallah')) return '0004960219';
+    if (s.includes('elibrahemia') || s.includes('ibrahimia') || s.includes('alexandria')) return '0004969685';
+    return '';
+};
+
 // --- 1. SUPABASE CONNECTION CONFIGURATION ---
 window.pbx_launch_day = false;
 

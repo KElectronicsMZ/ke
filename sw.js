@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.17'; // Clear inline media viewer when opening another order modal
+const CACHE_NAME = 'ke-tech-cache-v5.18'; // Add quick GSPN reload button next to High Priority in ticket modal
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

@@ -203,13 +203,17 @@ function renderTicketModalBody(ticket, lockStatus) {
 
     const userRoleStr = currentUser && currentUser.role ? currentUser.role.toLowerCase() : '';
     const canEditPriority = (userRoleStr.includes('admin') || userRoleStr.includes('manager') || userRoleStr.includes('coordinator')) && !lockStatus.isLocked;
+    const canReloadFromGspn = userRoleStr.includes('admin') || userRoleStr.includes('manager') || userRoleStr.includes('coordinator');
 
     document.getElementById('modalReadOnlyDetails').innerHTML = lockStatus.message + returnModalBanner + priorityModalBanner + getCarriedInBadgeHtml(ticket.carried_in_status, true) + `
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-            <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: bold; cursor: ${canEditPriority ? 'pointer' : 'not-allowed'}; color: ${isPriorityTicket ? '#fbc02d' : 'var(--text-color)'};">
-                <input type="checkbox" id="modalPriorityCheck" ${isPriorityTicket ? 'checked' : ''} ${canEditPriority ? '' : 'disabled'} style="width: 18px; height: 18px; cursor: ${canEditPriority ? 'pointer' : 'not-allowed'};">
-                <span>⚡ High Priority (أولوية قصوى)</span>
-            </label>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
+            <div style="display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: bold; cursor: ${canEditPriority ? 'pointer' : 'not-allowed'}; color: ${isPriorityTicket ? '#fbc02d' : 'var(--text-color)'};">
+                    <input type="checkbox" id="modalPriorityCheck" ${isPriorityTicket ? 'checked' : ''} ${canEditPriority ? '' : 'disabled'} style="width: 18px; height: 18px; cursor: ${canEditPriority ? 'pointer' : 'not-allowed'};">
+                    <span>⚡ High Priority (أولوية قصوى)</span>
+                </label>
+                ${canReloadFromGspn ? `<button type="button" id="btnReloadOrderFromGspn" data-gspn-worker-indicator title="Collect &amp; sync this order from GSPN now" style="display: inline-flex; align-items: center; justify-content: center; gap: 4px; background: rgba(25, 118, 210, 0.14); color: var(--text-color); border: 1px solid var(--border-color); border-radius: 6px; padding: 3px 8px; font-size: 13px; cursor: pointer; font-weight: bold;"><span class="js-reload-icon">🔄</span></button><span id="reloadOrderGspnStatus" style="font-size: 11px; opacity: 0.85; display: none;"></span>` : ''}
+            </div>
             <span style="color:#ffb300; font-weight: bold; font-size: 15px;">Days: ${ticket.days || 0}</span>
         </div>
         <div class="ticket-row"><span><strong>Name:</strong> ${(window.escapeHtml || String)(ticket.name || 'N/A')} <button type="button" onclick="window.openCustomerOrdersModal()" style="background: #1976d2; color: white; border: none; padding: 2px 8px; border-radius: 4px; font-size: 11px; cursor: pointer; margin-left: 6px; font-weight: bold;">🔍 All Orders</button></span> <span>${p1}</span></div>
@@ -286,6 +290,123 @@ function renderTicketModalBody(ticket, lockStatus) {
                 alert("Failed to update priority: " + pErr.message);
                 e.target.checked = !nextVal;
                 ticket.priority = !nextVal;
+            }
+        });
+    }
+
+    // 7. Bind quick GSPN single-order reload/sync button (next to High Priority)
+    const reloadGspnBtn = document.getElementById('btnReloadOrderFromGspn');
+    const reloadGspnStatus = document.getElementById('reloadOrderGspnStatus');
+    if (reloadGspnBtn && canReloadFromGspn) {
+        if (window.GspnWorkerUI && typeof window.GspnWorkerUI.updateAllIndicators === 'function') {
+            window.GspnWorkerUI.updateAllIndicators();
+        }
+        reloadGspnBtn.addEventListener('click', async () => {
+            const so = String(ticket.so || '').trim();
+            if (!so || reloadGspnBtn.disabled) return;
+
+            const setStatusText = (txt, color = '') => {
+                if (!reloadGspnStatus) return;
+                reloadGspnStatus.textContent = txt;
+                reloadGspnStatus.style.color = color || '';
+                reloadGspnStatus.style.display = txt ? 'inline' : 'none';
+            };
+
+            reloadGspnBtn.disabled = true;
+            reloadGspnBtn.style.opacity = '0.6';
+            setStatusText('Queueing…');
+
+            try {
+                const api = window.GspnWorkerUI;
+                const { data: job, error: jobErr } = await supabaseClient
+                    .from('gspn_jobs')
+                    .insert({
+                        task_type: 'collect_orders',
+                        title: `Quick Sync: ${so}`,
+                        payload: {
+                            orders: [so],
+                            preferredBranch: '0004969685',
+                            sweepBranches: ['0004969685', '0004969681', '0004969684', '0004960219'],
+                            autoSweep: true,
+                            syncToSupabase: true
+                        },
+                        status: 'queued',
+                        priority: 5,
+                        requested_by: api && typeof api.getCurrentUsername === 'function' ? api.getCurrentUsername() || 'unknown' : 'unknown',
+                        requested_by_role: api && typeof api.getCurrentRole === 'function' ? api.getCurrentRole() || '' : '',
+                        current_checkpoint: 'Waiting in queue...'
+                    })
+                    .select('id')
+                    .single();
+                if (jobErr) throw jobErr;
+
+                if (api && typeof api.refresh === 'function') api.refresh();
+                setStatusText(`Job #${job.id} queued…`);
+
+                if (window.__activeOrderReloadTimer) {
+                    clearInterval(window.__activeOrderReloadTimer);
+                }
+                window.__activeOrderReloadTimer = setInterval(async () => {
+                    try {
+                        const { data: j, error: pErr } = await supabaseClient
+                            .from('gspn_jobs')
+                            .select('id, status, progress_percent, current_checkpoint, error')
+                            .eq('id', job.id)
+                            .single();
+                        if (pErr || !j) return;
+                        if (j.status === 'queued' || j.status === 'running') {
+                            setStatusText(`#${j.id} (${j.progress_percent || 0}%)…`);
+                            return;
+                        }
+                        clearInterval(window.__activeOrderReloadTimer);
+                        window.__activeOrderReloadTimer = null;
+
+                        if (j.status === 'completed') {
+                            const { data: fresh, error: fErr } = await supabaseClient
+                                .from('orders')
+                                .select('*')
+                                .eq('so', so)
+                                .single();
+                            if (!fErr && fresh) {
+                                if (typeof currentlyViewedTicket !== 'undefined') currentlyViewedTicket = fresh;
+                                window.currentlyViewedTicket = fresh;
+                                if (typeof activeTechTicket !== 'undefined') activeTechTicket = fresh;
+                                if (typeof databaseOrders !== 'undefined' && Array.isArray(databaseOrders)) {
+                                    const idx = databaseOrders.findIndex(o => String(o.so) === so);
+                                    if (idx >= 0) databaseOrders[idx] = fresh;
+                                }
+                                renderTicketModalBody(fresh, lockStatus);
+                                if (window.GspnPartsUI && typeof window.GspnPartsUI.attachToOrderModal === 'function') {
+                                    window.GspnPartsUI.attachToOrderModal(fresh);
+                                }
+                                const stEl = document.getElementById('reloadOrderGspnStatus');
+                                if (stEl) {
+                                    stEl.textContent = '✅ Synced';
+                                    stEl.style.color = '#2e7d32';
+                                    stEl.style.display = 'inline';
+                                    setTimeout(() => { stEl.style.display = 'none'; }, 3500);
+                                }
+                            }
+                            if (api && typeof api.showToast === 'function') {
+                                api.showToast(`Order ${so} synced from GSPN!`, 'success');
+                            }
+                        } else {
+                            setStatusText(`❌ ${j.status}`, '#d32f2f');
+                            reloadGspnBtn.disabled = false;
+                            reloadGspnBtn.style.opacity = '1';
+                            if (api && typeof api.showToast === 'function') {
+                                api.showToast(`Sync failed for ${so}: ${j.error || j.current_checkpoint || j.status}`, 'error');
+                            }
+                        }
+                    } catch {
+                        // keep polling
+                    }
+                }, 2000);
+            } catch (err) {
+                setStatusText(`❌ Error`, '#d32f2f');
+                reloadGspnBtn.disabled = false;
+                reloadGspnBtn.style.opacity = '1';
+                alert('Could not queue GSPN sync: ' + ((err && err.message) || err));
             }
         });
     }

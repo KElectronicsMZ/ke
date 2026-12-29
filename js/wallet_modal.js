@@ -377,7 +377,7 @@
         const since30 = daysAgoIso(30);
         const minHistoryDate = modalShowOlder ? '2000-01-01' : (since30 > goLive ? since30 : since30);
 
-        const [unsettledRes, histRes] = await Promise.all([
+        const [unsettledRes, histRes, credRes] = await Promise.all([
             supabaseClient
                 .from('wallet_unsettled_collections_view')
                 .select('id, tx_date, so, amount, remaining_amount, payment_method, attachment_url, verification_status, comment, is_test')
@@ -386,12 +386,16 @@
                 .order('tx_date', { ascending: true }),
             supabaseClient
                 .from('wallet_transactions')
-                .select('id, tx_date, direction, entry_type, payment_method, counterparty_username, recipient_name, amount, so, comment, verification_status, commit_status, is_test')
+                .select('id, tx_date, direction, entry_type, payment_method, counterparty_username, recipient_name, amount, credit_applied, so, comment, verification_status, commit_status, is_test')
                 .eq('person_username', user)
                 .eq('commit_status', 'committed')
                 .gte('tx_date', minHistoryDate)
                 .order('id', { ascending: false })
-                .limit(modalPageLimit + 1)
+                .limit(modalPageLimit + 1),
+            supabaseClient
+                .from('wallet_tech_credits_view')
+                .select('credit_balance, is_test')
+                .eq('person_username', user)
         ]);
 
         const esc = window.escapeHtml;
@@ -399,6 +403,7 @@
         const rawHist = (histRes.data || []);
         const hasMore = rawHist.length > modalPageLimit;
         const history = rawHist.slice(0, modalPageLimit);
+        const creditBalance = (credRes.data || []).reduce((s, c) => s + Number(c.credit_balance || 0), 0);
 
         const cashOnHand = unsettled
             .filter(u => u.payment_method === 'cash')
@@ -408,7 +413,7 @@
             .reduce((s, u) => s + Number(u.remaining_amount || 0), 0);
 
         body.innerHTML = `
-            <div class="ke-wm-hero">
+            <div class="ke-wm-hero" ${creditBalance > 0 ? 'style="grid-template-columns:1fr 1fr 1fr;"' : ''}>
                 <div class="ke-wm-kpi warn">
                     <div class="ke-wm-kpi-label">Cash on Hand</div>
                     <div class="ke-wm-kpi-val">${fmtMoney(cashOnHand)} EGP</div>
@@ -417,6 +422,11 @@
                     <div class="ke-wm-kpi-label">Pending Visa / Transfer</div>
                     <div class="ke-wm-kpi-val">${fmtMoney(pendingTransfers)} EGP</div>
                 </div>
+                ${creditBalance > 0 ? `
+                <div class="ke-wm-kpi" style="border-left:4px solid #10b981; background:rgba(16,185,129,0.12);">
+                    <div class="ke-wm-kpi-label">Credit Owed to You</div>
+                    <div class="ke-wm-kpi-val" style="color:#10b981;">+${fmtMoney(creditBalance)} EGP</div>
+                </div>` : ''}
             </div>
             <div style="font-size:11px; opacity:0.7; margin-bottom:10px;">Go-live date: <strong>${esc(goLive)}</strong> (test entries before this date are marked TEST).</div>
 
@@ -442,7 +452,7 @@
                             <div style="font-size:11px; opacity:0.8; margin-top:4px;">${esc(o.tx_date)} · ${esc(o.comment || 'Customer collection')}</div>
                             <div class="ke-wm-visa-row">
                                 <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:600;">
-                                    <input type="checkbox" data-wm-visa="${o.id}" ${isNonCash ? 'checked' : ''} ${o.verification_status === 'verified' ? 'disabled' : ''}>
+                                    <input type="checkbox" data-wm-visa="${o.id}" data-wm-is-cash="${isNonCash ? '0' : '1'}" data-wm-rem="${o.remaining_amount}" ${isNonCash ? 'checked' : ''} ${o.verification_status === 'verified' ? 'disabled' : ''}>
                                     <span>Visa / Bank Transfer?</span>
                                 </label>
                                 ${isNonCash
@@ -453,6 +463,32 @@
                                             : '<span class="ke-wm-badge warn">Upload Proof Needed</span>'))
                                     : '<span style="font-size:11px; opacity:0.75;">Cash</span>'}
                             </div>
+                            ${!isNonCash ? `
+                                <div id="wmSplitBox_${o.id}" style="display:none; margin-top:8px; padding:10px; border-radius:10px; background:rgba(2,132,199,0.08); border:1px dashed rgba(2,132,199,0.45); font-size:12px;">
+                                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+                                        <div>
+                                            <div style="font-size:10px; opacity:0.78; margin-bottom:3px;">Method</div>
+                                            <select id="wmSplitMethod_${o.id}" style="width:100%; padding:5px 7px; border-radius:7px; border:1px solid rgba(148,163,184,0.4); background:var(--card-bg,#0f1724); color:var(--text-color,#f1f5f9); font-size:12px;">
+                                                <option value="bank_transfer">Bank Transfer</option>
+                                                <option value="visa">Visa</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <div style="font-size:10px; opacity:0.78; margin-bottom:3px;">Transfer Amount (EGP)</div>
+                                            <input type="number" id="wmSplitAmt_${o.id}" data-wm-split-amt="${o.id}" data-wm-rem="${o.remaining_amount}" min="0.01" max="${o.remaining_amount}" step="0.01" value="${o.remaining_amount}" style="width:100%; padding:5px 7px; border-radius:7px; border:1px solid rgba(148,163,184,0.4); background:var(--card-bg,#0f1724); color:var(--text-color,#f1f5f9); font-size:12px;">
+                                        </div>
+                                    </div>
+                                    <div id="wmSplitHint_${o.id}" style="font-size:11px; margin-bottom:8px; opacity:0.9;">
+                                        Full amount (${fmtMoney(o.remaining_amount)} EGP) moves to transfer verification.
+                                    </div>
+                                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                        <input type="file" accept="image/*" id="wmSplitFile_${o.id}" style="font-size:11px; max-width:190px;">
+                                        <button type="button" class="ke-wm-btn primary" data-wm-save-split="${o.id}" data-wm-so="${esc(o.so)}" data-wm-rem="${o.remaining_amount}">
+                                            Save Transfer
+                                        </button>
+                                    </div>
+                                </div>
+                            ` : ''}
                             ${isNonCash && o.verification_status !== 'verified' ? `
                                 <div style="margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                                     <input type="file" accept="image/*" id="wmFile_${o.id}" data-wm-file="${o.id}" data-wm-so="${esc(o.so)}" style="display:none;">
@@ -476,16 +512,18 @@
                 ? '<div class="ke-wm-item" style="text-align:center; opacity:0.75;">No transactions in this period.</div>'
                 : history.map(h => {
                     const isOut = h.entry_type === 'handover' && h.direction === 'in';
-                    const visualDir = isOut ? 'out' : h.direction;
+                    const isCreditReturn = h.entry_type === 'credit_return';
+                    const visualDir = isOut ? 'out' : (isCreditReturn ? 'in' : h.direction);
+                    const creditTag = Number(h.credit_applied) > 0 ? ` (+${fmtMoney(h.credit_applied)} credit applied)` : '';
                     return `
                         <div class="ke-wm-item ${visualDir}">
                             <div style="display:flex; justify-content:space-between; align-items:center;">
-                                <span class="ke-wm-badge ${visualDir}">${visualDir === 'in' ? '▲ IN' : '▼ OUT'}</span>
+                                <span class="ke-wm-badge ${visualDir}">${isCreditReturn ? '↩ CREDIT RETURN' : (visualDir === 'in' ? '▲ IN' : '▼ OUT')}</span>
                                 <strong style="color:${visualDir === 'in' ? '#059669' : '#e11d48'};">${visualDir === 'in' ? '+' : '-'}${fmtMoney(h.amount)} EGP</strong>
                             </div>
                             <div style="font-size:11px; opacity:0.82; margin-top:4px;">
                                 ${esc(h.tx_date)} ·
-                                ${isOut ? `Delivered to <strong>${esc(h.counterparty_username || 'Coordinator')}</strong>` : (h.so ? `SO <strong>${esc(h.so)}</strong>` : esc(h.recipient_name || h.entry_type))}
+                                ${isOut ? `Delivered to <strong>${esc(h.counterparty_username || 'Coordinator')}</strong>${esc(creditTag)}` : (isCreditReturn ? `Change returned by <strong>${esc(h.counterparty_username || 'Accountant')}</strong>` : (h.so ? `SO <strong>${esc(h.so)}</strong>` : esc(h.recipient_name || h.entry_type)))}
                                 · ${esc(h.comment || '')}
                                 ${h.is_test ? ' <span class="ke-wm-badge warn">TEST</span>' : ''}
                             </div>
@@ -500,16 +538,82 @@
         body.querySelectorAll('[data-wm-visa]').forEach(chk => {
             chk.addEventListener('change', async () => {
                 const id = chk.dataset.wmVisa;
-                const checked = chk.checked;
-                const { error } = await supabaseClient
-                    .from('wallet_transactions')
-                    .update({
-                        payment_method: checked ? 'bank_transfer' : 'cash',
-                        verification_status: checked ? 'pending_verification' : 'not_needed'
-                    })
-                    .eq('id', id);
-                if (error) {
-                    alert('Could not update payment method: ' + error.message);
+                const wasCash = chk.dataset.wmIsCash === '1';
+                if (wasCash) {
+                    const box = body.querySelector(`#wmSplitBox_${id}`);
+                    if (box) box.style.display = chk.checked ? 'block' : 'none';
+                    return;
+                }
+                if (!chk.checked) {
+                    const { error } = await supabaseClient
+                        .from('wallet_transactions')
+                        .update({ payment_method: 'cash', verification_status: 'not_needed' })
+                        .eq('id', id);
+                    if (error) alert('Could not revert to cash: ' + error.message);
+                    renderWalletContents(user);
+                }
+            });
+        });
+
+        body.querySelectorAll('[data-wm-split-amt]').forEach(inp => {
+            inp.addEventListener('input', () => {
+                const id = inp.dataset.wmSplitAmt;
+                const rem = Number(inp.dataset.wmRem || 0);
+                const val = Number(inp.value || 0);
+                const hint = body.querySelector(`#wmSplitHint_${id}`);
+                if (!hint) return;
+                if (val <= 0 || val > rem) {
+                    hint.innerHTML = `<span style="color:#e11d48;">Enter an amount between 0.01 and ${fmtMoney(rem)} EGP.</span>`;
+                } else if (val < rem) {
+                    hint.innerHTML = `<strong>Split:</strong> ${fmtMoney(rem - val)} EGP stays <strong>Cash</strong> · ${fmtMoney(val)} EGP moves to <strong>Transfer</strong>.`;
+                } else {
+                    hint.innerHTML = `Full amount (${fmtMoney(rem)} EGP) moves to transfer verification.`;
+                }
+            });
+        });
+
+        body.querySelectorAll('[data-wm-save-split]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const id = Number(btn.dataset.wmSaveSplit);
+                const so = btn.dataset.wmSo;
+                const rem = Number(btn.dataset.wmRem || 0);
+                const method = body.querySelector(`#wmSplitMethod_${id}`)?.value || 'bank_transfer';
+                const amt = parseFloat(body.querySelector(`#wmSplitAmt_${id}`)?.value);
+                const fileInp = body.querySelector(`#wmSplitFile_${id}`);
+                const file = fileInp && fileInp.files ? fileInp.files[0] : null;
+
+                if (!amt || amt <= 0 || amt > rem) {
+                    return alert(`Enter a valid transfer amount between 0.01 and ${fmtMoney(rem)} EGP.`);
+                }
+
+                btn.disabled = true;
+                btn.textContent = 'Saving...';
+                try {
+                    let url = '';
+                    if (file && typeof window.uploadMediaToSupabase === 'function') {
+                        url = await window.uploadMediaToSupabase(file, so, 'transfer_proof') || '';
+                    }
+
+                    if (amt < rem) {
+                        const { error } = await supabaseClient.rpc('split_wallet_collection', {
+                            p_tx_id: id,
+                            p_transfer_amount: amt,
+                            p_method: method,
+                            p_attachment_url: url
+                        });
+                        if (error) throw error;
+                    } else {
+                        const upd = { payment_method: method, verification_status: 'pending_verification' };
+                        if (url) upd.attachment_url = url;
+                        const { error } = await supabaseClient
+                            .from('wallet_transactions')
+                            .update(upd)
+                            .eq('id', id);
+                        if (error) throw error;
+                    }
+                    window.refreshMyWalletBadge?.();
+                } catch (err) {
+                    alert('Could not save transfer: ' + err.message);
                 }
                 renderWalletContents(user);
             });

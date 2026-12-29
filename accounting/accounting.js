@@ -1,8 +1,13 @@
 /* ============================================================================
    KE Accounting Portal — Live Supabase Engine
    Strict Auth + per-person profiles.wallet_permissions guard.
-   Uses wallet_transactions, wallet_settlement_allocations, and
-   wallet_unsettled_collections_view.
+   Supports:
+   - Per-user draft commits (only locks the logged-in user's own drafts).
+   - DB-backed JSONB draft_allocations (no browser localStorage dependency).
+   - Two cash-handoff paths into Company Safe (Treasury):
+       Path A: Tech -> Coordinator -> branch_transfer -> Accountant -> Safe
+       Path B: Tech -> Accountant (direct main branch visit) -> Safe
+   - Technician overpayment / change-owed wallet credit & credit return.
    ============================================================================ */
 
 (function () {
@@ -42,7 +47,7 @@
         el.textContent = msg;
         el.classList.add('show');
         clearTimeout(toast._t);
-        toast._t = setTimeout(() => el.classList.remove('show'), 3000);
+        toast._t = setTimeout(() => el.classList.remove('show'), 3200);
     }
 
     function animateNumber(el, target, prefix = '', suffix = '') {
@@ -62,17 +67,27 @@
 
     const state = {
         user: null,
+        isAdmin: false,
+        isAccountant: false,
         perms: {},
         goLiveDate: '2027-01-01',
         includeTest: true,
         range: 'today',
         transactions: [],
         unsettled: [],
-        pendingDraftAllocs: JSON.parse(localStorage.getItem('ke_acct_draft_allocs') || '{}')
+        credits: [],
+        profilesMap: {},
+        accountantUsers: []
     };
 
-    function saveDraftAllocs() {
-        localStorage.setItem('ke_acct_draft_allocs', JSON.stringify(state.pendingDraftAllocs));
+    const meUser = () => String(state.user?.username || '').trim().toLowerCase();
+
+    function isAccountantHolder(username) {
+        const key = String(username || '').trim().toLowerCase();
+        if (!key) return false;
+        if (key === 'main_branch') return true;
+        const role = String(state.profilesMap[key] || '').toLowerCase();
+        return role.includes('accountant');
     }
 
     function matchesRange(dateStr, range) {
@@ -89,6 +104,24 @@
 
     function activeUnsettledList() {
         return state.unsettled.filter(u => state.includeTest || (!u.is_test && u.tx_date >= state.goLiveDate));
+    }
+
+    function getTechCreditBalance(username) {
+        const key = String(username || '').trim().toLowerCase();
+        return state.credits
+            .filter(c => String(c.person_username || '').toLowerCase() === key && (state.includeTest || !c.is_test))
+            .reduce((s, c) => s + Number(c.credit_balance || 0), 0);
+    }
+
+    function totalTechCredits() {
+        const map = {};
+        state.credits
+            .filter(c => state.includeTest || !c.is_test)
+            .forEach(c => {
+                const k = String(c.person_username || '').toLowerCase();
+                map[k] = (map[k] || 0) + Number(c.credit_balance || 0);
+            });
+        return Object.values(map).filter(v => v > 0).reduce((s, v) => s + v, 0);
     }
 
     // ==================== AUTH & PERMISSIONS GUARD ====================
@@ -121,9 +154,11 @@
                 return;
             }
 
-            const isAdmin = String(profile.role || '').toLowerCase().includes('admin');
+            const roleLower = String(profile.role || '').toLowerCase();
+            const isAdmin = roleLower.includes('admin');
+            const isAccountant = roleLower.includes('accountant');
             const wp = profile.wallet_permissions || {};
-            if (!isAdmin && wp.can_open_accounting !== true) {
+            if (!isAdmin && !isAccountant && wp.can_open_accounting !== true) {
                 titleEl.textContent = 'Access Denied';
                 msgEl.textContent = 'You do not have Accounting portal access. Ask an Admin to enable it in Settings.';
                 actionsEl.style.display = 'block';
@@ -131,6 +166,8 @@
             }
 
             state.user = profile;
+            state.isAdmin = isAdmin;
+            state.isAccountant = isAccountant;
             state.perms = isAdmin ? {
                 can_open_accounting: true,
                 gallery_cash_collection: true,
@@ -140,12 +177,15 @@
                 can_record_in: true,
                 can_record_out: true,
                 can_verify_transfers: true,
+                can_branch_transfer: true,
+                can_receive_branch_cash: true,
                 can_transfer_safe: true,
                 can_commit_ledger: true,
                 can_export_reports: true
             } : wp;
 
-            document.getElementById('acctUserLabel').textContent = `${profile.username} (${profile.role}) · Live Supabase`;
+            const badgeRole = isAccountant ? 'Main Branch Accountant' : profile.role;
+            document.getElementById('acctUserLabel').textContent = `${profile.username} (${badgeRole}) · Live Supabase`;
             document.getElementById('authGate').classList.remove('open');
             document.getElementById('appShell').style.display = 'block';
 
@@ -169,34 +209,52 @@
         document.querySelectorAll('[data-acl-tab]').forEach(tab => {
             tab.style.display = state.perms[tab.dataset.aclTab] ? 'inline-flex' : 'none';
         });
-        document.getElementById('btnAddIn').disabled = !state.perms.can_record_in;
-        document.getElementById('btnAddOut').disabled = !state.perms.can_record_out;
-        document.getElementById('btnSafeTransfer').disabled = !state.perms.can_transfer_safe;
+        document.getElementById('btnAddIn').style.display = state.perms.can_record_in ? 'inline-flex' : 'none';
+        document.getElementById('btnAddOut').style.display = state.perms.can_record_out ? 'inline-flex' : 'none';
+        document.getElementById('btnBranchTransfer').style.display = state.perms.can_branch_transfer ? 'inline-flex' : 'none';
+        document.getElementById('btnSafeTransfer').style.display = state.perms.can_transfer_safe ? 'inline-flex' : 'none';
+        document.getElementById('btnCommitDrafts').style.display = state.perms.can_commit_ledger ? 'inline-flex' : 'none';
         document.getElementById('btnExportExcel').style.display = state.perms.can_export_reports ? 'inline-flex' : 'none';
     }
 
     async function loadData() {
-        const [setRes, txRes, unsRes] = await Promise.all([
+        const [setRes, profRes, txRes, unsRes, credRes] = await Promise.all([
             sb.from('system_settings').select('wallet_go_live_date').eq('id', 1).maybeSingle(),
+            sb.from('profiles').select('username, role').order('username', { ascending: true }),
             sb.from('wallet_transactions')
-                .select('id, tx_date, direction, entry_type, payment_method, person_username, counterparty_username, recipient_name, amount, so, category, comment, attachment_url, verification_status, commit_status, is_test, batch_id, created_by')
+                .select('id, tx_date, direction, entry_type, payment_method, person_username, counterparty_username, recipient_name, amount, credit_applied, draft_allocations, so, category, comment, attachment_url, verification_status, commit_status, is_test, batch_id, created_by')
                 .order('id', { ascending: false })
-                .limit(500),
+                .limit(2000),
             sb.from('wallet_unsettled_collections_view')
                 .select('id, tx_date, person_username, so, amount, remaining_amount, payment_method, attachment_url, verification_status, comment, is_test')
                 .gt('remaining_amount', 0)
-                .order('tx_date', { ascending: true })
+                .order('tx_date', { ascending: true }),
+            sb.from('wallet_tech_credits_view')
+                .select('person_username, is_test, credit_earned, credit_used, credit_returned, credit_balance')
         ]);
 
         if (setRes.data && setRes.data.wallet_go_live_date) {
             state.goLiveDate = setRes.data.wallet_go_live_date;
             document.getElementById('goLiveBadge').textContent = `Go-Live: ${state.goLiveDate}`;
         }
+        if (profRes.data) {
+            state.profilesMap = {};
+            state.accountantUsers = [];
+            profRes.data.forEach(p => {
+                const u = String(p.username || '').trim().toLowerCase();
+                state.profilesMap[u] = String(p.role || '');
+                if (String(p.role || '').toLowerCase().includes('accountant')) {
+                    state.accountantUsers.push(u);
+                }
+            });
+        }
         if (txRes.error) toast('Ledger error: ' + txRes.error.message);
         if (unsRes.error) toast('Unsettled view error: ' + unsRes.error.message);
+        if (credRes.error) toast('Credits view error: ' + credRes.error.message);
 
         state.transactions = txRes.data || [];
         state.unsettled = unsRes.data || [];
+        state.credits = credRes.data || [];
         renderAll();
     }
 
@@ -204,32 +262,72 @@
         const txs = activeTxList();
         const uns = activeUnsettledList();
 
-        const techCash = uns.filter(u => u.payment_method === 'cash').reduce((s, u) => s + Number(u.remaining_amount || 0), 0);
+        const techCash = uns
+            .filter(u => u.payment_method === 'cash')
+            .reduce((s, u) => s + Number(u.remaining_amount || 0), 0);
 
-        // Coordinator cash = committed cash handovers received - committed cash payouts - committed safe_transfers out
         let coordCash = 0;
+        let acctCash = 0;
         let safeBal = 0;
         const coordMap = {};
+        const acctMap = {};
         const coordRows = [];
+        const acctRows = [];
         const safeRows = [];
+
+        function pushHolder(holder, dir, delta, row) {
+            const h = String(holder || 'coordinator').trim().toLowerCase();
+            if (isAccountantHolder(h)) {
+                acctCash += delta;
+                acctMap[h] = (acctMap[h] || 0) + delta;
+                acctRows.push({ dir, holder: h, ...row, amount: delta });
+            } else {
+                coordCash += delta;
+                coordMap[h] = (coordMap[h] || 0) + delta;
+                coordRows.push({ dir, holder: h, ...row, amount: delta });
+            }
+        }
 
         txs.filter(t => t.commit_status === 'committed').forEach(t => {
             const amt = Number(t.amount || 0);
             if (t.entry_type === 'handover' && t.payment_method === 'cash') {
+                // Path A lands in coordinator bucket; Path B (direct to accountant) lands in accountant bucket
                 const holder = t.counterparty_username || t.created_by || 'coordinator';
-                coordCash += amt;
-                coordMap[holder] = (coordMap[holder] || 0) + amt;
-                coordRows.push({ dir: 'in', coord: holder, date: t.tx_date, from: t.person_username, ref: t.so, amount: amt, comment: t.comment });
-            } else if ((t.entry_type === 'payout' || t.entry_type === 'expense') && t.payment_method === 'cash') {
+                pushHolder(holder, 'in', amt, {
+                    date: t.tx_date,
+                    from: t.person_username + (Number(t.credit_applied) > 0 ? ` (+${fmt(t.credit_applied)} credit)` : ''),
+                    ref: t.so,
+                    comment: t.comment
+                });
+            } else if ((t.entry_type === 'payout' || t.entry_type === 'expense' || t.entry_type === 'credit_return') && t.payment_method === 'cash') {
                 const holder = t.counterparty_username || t.created_by || 'coordinator';
-                coordCash -= amt;
-                coordMap[holder] = (coordMap[holder] || 0) - amt;
-                coordRows.push({ dir: 'out', coord: holder, date: t.tx_date, from: t.recipient_name || t.category, ref: t.so || t.category, amount: -amt, comment: t.comment });
+                pushHolder(holder, 'out', -amt, {
+                    date: t.tx_date,
+                    from: t.entry_type === 'credit_return' ? `${t.person_username} (credit return)` : (t.recipient_name || t.category),
+                    ref: t.so || t.category || t.entry_type,
+                    comment: t.comment
+                });
+            } else if (t.entry_type === 'branch_transfer') {
+                // Only moves balance once Accountant clicks Receive (verified)
+                if (t.verification_status === 'verified') {
+                    const sender = String(t.person_username || t.created_by || 'coordinator').toLowerCase();
+                    const receiver = String(t.counterparty_username || 'main_branch').toLowerCase();
+                    coordCash -= amt;
+                    coordMap[sender] = (coordMap[sender] || 0) - amt;
+                    coordRows.push({ dir: 'out', holder: sender, date: t.tx_date, from: `→ ${receiver}`, ref: 'BRANCH', amount: -amt, comment: t.comment });
+
+                    acctCash += amt;
+                    acctMap[receiver] = (acctMap[receiver] || 0) + amt;
+                    acctRows.push({ dir: 'in', holder: receiver, date: t.tx_date, from: `← ${sender}`, ref: 'BRANCH', amount: amt, comment: t.comment });
+                }
             } else if (t.entry_type === 'safe_transfer') {
                 const holder = t.person_username || t.created_by || 'coordinator';
-                coordCash -= amt;
-                coordMap[holder] = (coordMap[holder] || 0) - amt;
-                coordRows.push({ dir: 'out', coord: holder, date: t.tx_date, from: 'company_safe', ref: 'SAFE', amount: -amt, comment: t.comment });
+                pushHolder(holder, 'out', -amt, {
+                    date: t.tx_date,
+                    from: 'company_safe',
+                    ref: 'SAFE',
+                    comment: t.comment
+                });
                 safeBal += amt;
                 safeRows.push({ dir: 'in', date: t.tx_date, method: t.payment_method, source: `${holder} → Safe`, ref: 'SAFE', amount: amt, comment: t.comment });
             } else if (t.entry_type === 'collection' && t.payment_method !== 'cash' && t.verification_status === 'verified') {
@@ -238,7 +336,7 @@
             }
         });
 
-        return { techCash, coordCash, safeBal, coordMap, coordRows, safeRows };
+        return { techCash, coordCash, acctCash, safeBal, coordMap, acctMap, coordRows, acctRows, safeRows };
     }
 
     function renderSummary() {
@@ -250,6 +348,7 @@
         };
         document.getElementById('flowScopeLabel').textContent = labels[state.range];
 
+        const me = meUser();
         const txs = activeTxList();
         const flowRows = txs.filter(t => t.entry_type !== 'collection' && matchesRange(t.tx_date, state.range));
         const inRows = flowRows.filter(r => r.direction === 'in');
@@ -260,6 +359,7 @@
 
         const verifiedTr = txs.filter(t => t.entry_type === 'collection' && t.payment_method !== 'cash' && t.verification_status === 'verified');
         const pendingTr = txs.filter(t => t.entry_type === 'collection' && t.payment_method !== 'cash' && t.verification_status === 'pending_verification');
+        const pendingBranch = txs.filter(t => t.entry_type === 'branch_transfer' && t.commit_status === 'committed' && t.verification_status === 'pending_verification');
 
         animateNumber(document.getElementById('kpiTotalIn'), sumIn, '+', ' EGP');
         document.getElementById('kpiCountIn').textContent = `${inRows.length} record(s)`;
@@ -269,26 +369,40 @@
         animateNumber(document.getElementById('kpiVerifiedTransfers'), verifiedTr.reduce((s, t) => s + Number(t.amount || 0), 0), '', ' EGP');
         document.getElementById('kpiVerifiedCount').textContent = `${verifiedTr.length} verified`;
         animateNumber(document.getElementById('kpiPendingTransfers'), pendingTr.reduce((s, t) => s + Number(t.amount || 0), 0), '', ' EGP');
-        document.getElementById('kpiPendingCount').textContent = `${pendingTr.length} awaiting`;
+        document.getElementById('kpiPendingCount').textContent = `${pendingTr.length} awaiting (+${pendingBranch.length} branch)`;
 
-        const { techCash, coordCash, safeBal } = computeBalances();
+        const { techCash, coordCash, acctCash, safeBal } = computeBalances();
         const overdue = activeUnsettledList().filter(u => u.payment_method === 'cash' && ageDays(u.tx_date) > 3).length;
+        const totCredit = totalTechCredits();
+
         animateNumber(document.getElementById('balTechs'), techCash, '', ' EGP');
-        document.getElementById('balTechsFoot').textContent = `${overdue} order(s) older than 3 days`;
+        document.getElementById('balTechsFoot').textContent = totCredit > 0
+            ? `${overdue} >3d · Credit owed: ${fmt(totCredit)} EGP`
+            : `${overdue} order(s) older than 3 days`;
         animateNumber(document.getElementById('balCoords'), coordCash, '', ' EGP');
+        animateNumber(document.getElementById('balAccts'), acctCash, '', ' EGP');
+        document.getElementById('balAcctsFoot').textContent = pendingBranch.length > 0
+            ? `${pendingBranch.length} handover(s) pending confirm`
+            : 'Main branch cash before Safe';
         animateNumber(document.getElementById('balSafe'), safeBal, '', ' EGP');
 
-        const drafts = txs.filter(t => t.commit_status === 'draft');
-        document.getElementById('draftBannerBadge').textContent = `${drafts.length} Draft Row${drafts.length === 1 ? '' : 's'} Open`;
-        document.getElementById('tabDraftCount').textContent = drafts.length;
-        document.getElementById('tabTransferCount').textContent = pendingTr.length;
-        document.getElementById('btnCommitDrafts').disabled = !state.perms.can_commit_ledger || drafts.length === 0;
+        // Per-user draft scoping
+        const myDrafts = txs.filter(t => t.commit_status === 'draft' && String(t.created_by || '').toLowerCase() === me);
+        const totalDrafts = txs.filter(t => t.commit_status === 'draft').length;
+        document.getElementById('draftBannerBadge').textContent = `${myDrafts.length} My Draft${myDrafts.length === 1 ? '' : 's'} (${totalDrafts} total)`;
+        document.getElementById('tabDraftCount').textContent = myDrafts.length;
+        document.getElementById('tabTransferCount').textContent = pendingTr.length + pendingBranch.length;
+
+        const commitBtn = document.getElementById('btnCommitDrafts');
+        commitBtn.textContent = `🔒 Lock My Drafts (${myDrafts.length})`;
+        commitBtn.disabled = !state.perms.can_commit_ledger || myDrafts.length === 0;
     }
 
     function renderLedger() {
         const dirF = document.getElementById('filterDirection').value;
         const comF = document.getElementById('filterCommit').value;
         const q = document.getElementById('filterSearch').value.trim().toLowerCase();
+        const me = meUser();
 
         const rows = activeTxList().filter(r => {
             if (r.entry_type === 'collection') return false;
@@ -296,7 +410,7 @@
             if (dirF !== 'all' && r.direction !== dirF) return false;
             if (comF !== 'all' && r.commit_status !== comF) return false;
             if (q) {
-                const hay = `${r.person_username} ${r.recipient_name} ${r.so} ${r.category} ${r.comment}`.toLowerCase();
+                const hay = `${r.person_username} ${r.counterparty_username} ${r.recipient_name} ${r.so} ${r.category} ${r.comment} ${r.created_by}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
@@ -311,23 +425,44 @@
         body.innerHTML = rows.map(r => {
             const isIn = r.direction === 'in';
             const isDraft = r.commit_status === 'draft';
-            const label = r.recipient_name || r.person_username || r.counterparty_username || '—';
-            const canEdit = isDraft && (isIn ? state.perms.can_record_in : state.perms.can_record_out);
+            const isMine = String(r.created_by || '').toLowerCase() === me;
+            const label = r.entry_type === 'branch_transfer'
+                ? `${r.person_username} → ${r.counterparty_username}`
+                : (r.recipient_name || r.person_username || r.counterparty_username || '—');
+            const canEdit = isDraft && (isMine || state.isAdmin) && (
+                isIn
+                    ? state.perms.can_record_in
+                    : (r.entry_type === 'branch_transfer'
+                        ? state.perms.can_branch_transfer
+                        : r.entry_type === 'safe_transfer'
+                            ? state.perms.can_transfer_safe
+                            : state.perms.can_record_out)
+            );
+            const statusHtml = isDraft
+                ? `<span class="status-chip draft">📝 Draft${!isMine ? ` · ${esc(r.created_by)}` : ''}</span>`
+                : (r.entry_type === 'branch_transfer'
+                    ? (r.verification_status === 'verified'
+                        ? '<span class="status-chip verified">✓ Received</span>'
+                        : r.verification_status === 'rejected'
+                            ? '<span class="status-chip rejected">✕ Rejected</span>'
+                            : '<span class="status-chip pending">⏳ Awaiting Acct</span>')
+                    : '<span class="status-chip locked">🔒 Locked</span>');
+            const creditNote = Number(r.credit_applied) > 0 ? `<div style="font-size:10px; color:var(--info);">+${fmt(r.credit_applied)} credit applied</div>` : '';
             return `
                 <tr class="${isIn ? 'row-in' : 'row-out'} ${isDraft ? 'row-draft' : ''}">
                     <td><span class="dir-badge ${isIn ? 'in' : 'out'}">${isIn ? '▲ IN' : '▼ OUT'}</span></td>
                     <td style="white-space:nowrap;">${esc(r.tx_date)} ${r.is_test ? '<span class="status-chip draft">TEST</span>' : ''}</td>
-                    <td><span class="amt ${isIn ? 'in' : 'out'}">${isIn ? '+' : '-'}${fmt(r.amount)} EGP</span></td>
+                    <td><span class="amt ${isIn ? 'in' : 'out'}">${isIn ? '+' : '-'}${fmt(r.amount)} EGP</span>${creditNote}</td>
                     <td>${methodBadge(r.payment_method)}</td>
                     <td><strong>${esc(label)}</strong></td>
                     <td>${r.so ? `<code>${esc(r.so)}</code>` : `<span style="color:var(--text-soft);">${esc(r.category || r.entry_type)}</span>`}</td>
                     <td style="max-width:250px;">${esc(r.comment)}</td>
-                    <td>${isDraft ? '<span class="status-chip draft">📝 Draft</span>' : '<span class="status-chip locked">🔒 Locked</span>'}</td>
+                    <td>${statusHtml}</td>
                     <td style="white-space:nowrap;">
                         ${canEdit
                             ? `<button type="button" class="btn" style="padding:4px 8px; font-size:11px;" data-edit="${r.id}">Edit</button>
                                <button type="button" class="btn btn-out" style="padding:4px 8px; font-size:11px;" data-del="${r.id}">Del</button>`
-                            : '<span style="font-size:11px; color:var(--text-soft);">Immutable</span>'}
+                            : `<span style="font-size:11px; color:var(--text-soft);">${isDraft && !isMine ? `Owner: ${esc(r.created_by)}` : 'Immutable'}</span>`}
                     </td>
                 </tr>
             `;
@@ -336,16 +471,20 @@
 
     function renderWallets() {
         const uns = activeUnsettledList().filter(u => u.payment_method === 'cash');
-        const techs = [...new Set(uns.map(u => u.person_username))].sort();
+        const creditTechs = state.credits
+            .filter(c => (state.includeTest || !c.is_test) && Number(c.credit_balance) > 0)
+            .map(c => String(c.person_username || '').toLowerCase());
+        const techs = [...new Set([...uns.map(u => String(u.person_username || '').toLowerCase()), ...creditTechs])].sort();
         const grid = document.getElementById('staffWalletsGrid');
 
         if (techs.length === 0) {
-            grid.innerHTML = '<div class="empty-state">No unsettled cash sitting on technician wallets right now.</div>';
+            grid.innerHTML = '<div class="empty-state">No unsettled cash or wallet credits sitting on technician wallets right now.</div>';
             return;
         }
         grid.innerHTML = techs.map(tech => {
-            const orders = uns.filter(u => u.person_username === tech);
+            const orders = uns.filter(u => String(u.person_username || '').toLowerCase() === tech);
             const total = orders.reduce((s, o) => s + Number(o.remaining_amount || 0), 0);
+            const credit = getTechCreditBalance(tech);
             const initials = tech.slice(0, 2);
             return `
                 <div class="staff-wallet-card">
@@ -358,8 +497,9 @@
                             </div>
                         </div>
                         <div style="text-align:right;">
-                            <div style="font-size:18px; font-weight:800; color:var(--warn);">${fmt(total)} EGP</div>
+                            <div style="font-size:18px; font-weight:800; color:${total > 0 ? 'var(--warn)' : 'var(--in)'};">${fmt(total)} EGP</div>
                             <div style="font-size:10px; color:var(--text-soft);">Cash on hand</div>
+                            ${credit > 0 ? `<div style="font-size:11px; font-weight:700; color:var(--info); margin-top:2px;">Credit owed: +${fmt(credit)} EGP</div>` : ''}
                         </div>
                     </div>
                     <div class="mini-so-list">
@@ -377,17 +517,65 @@
                                     <strong style="white-space:nowrap;">${fmt(o.remaining_amount)}</strong>
                                 </div>
                             `;
-                        }).join('')}
+                        }).join('') || '<div style="font-size:12px; color:var(--in);">✓ All SOs settled</div>'}
                     </div>
-                    <button type="button" class="btn btn-in" data-collect-tech="${esc(tech)}" ${!state.perms.can_record_in ? 'disabled' : ''}>
-                        ▲ Collect Cash from ${esc(tech)}
-                    </button>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        ${state.perms.can_record_in ? `
+                            <button type="button" class="btn btn-in" style="flex:1;" data-collect-tech="${esc(tech)}">
+                                ▲ Collect from ${esc(tech)}
+                            </button>
+                        ` : ''}
+                        ${credit > 0 && state.perms.can_record_out ? `
+                            <button type="button" class="btn" data-return-credit="${esc(tech)}" data-credit-amt="${credit}">
+                                ↩ Return ${fmt(credit)}
+                            </button>
+                        ` : ''}
+                    </div>
                 </div>
             `;
         }).join('');
     }
 
     function renderTransfers() {
+        // 1. Coordinator -> Main Branch Accountant Handovers
+        const branchRows = activeTxList().filter(t => t.entry_type === 'branch_transfer' && t.commit_status === 'committed');
+        const bGrid = document.getElementById('branchHandoversGrid');
+        if (branchRows.length === 0) {
+            bGrid.innerHTML = '<div class="empty-state">No branch cash handovers from coordinators yet.</div>';
+        } else {
+            const canReceive = state.isAdmin || state.perms.can_receive_branch_cash === true;
+            bGrid.innerHTML = branchRows.map(t => {
+                const chip = t.verification_status === 'verified'
+                    ? '<span class="status-chip verified">✓ Received by Accountant</span>'
+                    : t.verification_status === 'rejected'
+                        ? '<span class="status-chip rejected">✕ Rejected</span>'
+                        : '<span class="status-chip pending">⏳ Pending Receipt</span>';
+                return `
+                    <div class="transfer-card">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                            <div>
+                                <strong>${esc(t.person_username)} → ${esc(t.counterparty_username || 'main_branch')}</strong>
+                                <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${esc(t.tx_date)} ${t.is_test ? '· TEST' : ''}</div>
+                            </div>
+                            ${chip}
+                        </div>
+                        <div style="display:flex; align-items:center; justify-content:space-between;">
+                            <span class="amt in">${fmt(t.amount)} EGP</span>
+                            ${methodBadge(t.payment_method)}
+                        </div>
+                        <div style="font-size:12px; color:var(--text-muted);">${esc(t.comment || '')}</div>
+                        ${t.verification_status === 'pending_verification' && canReceive ? `
+                            <div style="display:flex; gap:8px;">
+                                <button type="button" class="btn btn-in" style="flex:1;" data-verify-branch="${t.id}">✓ Receive Cash</button>
+                                <button type="button" class="btn btn-out" data-reject-branch="${t.id}">✕ Reject</button>
+                            </div>
+                        ` : ''}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // 2. Pending Visa & Bank Transfers
         const rows = activeTxList().filter(t => t.entry_type === 'collection' && t.payment_method !== 'cash');
         const grid = document.getElementById('transfersGrid');
         if (rows.length === 0) {
@@ -436,64 +624,140 @@
     }
 
     // ==================== ENTRY MODAL ====================
-    function populateAllocations(tech, amount) {
+    function updateOverpayHint(tech, cashAmt, applyCredit) {
+        const hintEl = document.getElementById('overpayHint');
+        if (!hintEl) return;
+        const availableCredit = getTechCreditBalance(tech);
+        const usedCredit = applyCredit ? availableCredit : 0;
+        const totalTendered = (Number(cashAmt) || 0) + usedCredit;
+
+        let allocated = 0;
+        let left = totalTendered;
+        document.querySelectorAll('.alloc-chk:checked').forEach(c => {
+            const take = Math.min(Number(c.dataset.rem), Math.max(0, left));
+            allocated += take;
+            left -= take;
+        });
+
+        const overpay = Math.max(0, totalTendered - allocated);
+        if (overpay > 0.009) {
+            hintEl.style.display = 'block';
+            hintEl.innerHTML = `💡 <strong>Overpayment / No Change:</strong> ${fmt(totalTendered)} EGP covers ${fmt(allocated)} EGP of SOs. The extra <strong>+${fmt(overpay)} EGP</strong> will be saved in <strong>${esc(tech)}</strong>'s wallet as credit (change owed).`;
+        } else {
+            hintEl.style.display = 'none';
+            hintEl.textContent = '';
+        }
+    }
+
+    function populateAllocations(tech, cashAmount, savedAllocs = null) {
         const list = document.getElementById('allocList');
-        const orders = activeUnsettledList().filter(u => u.person_username === tech && u.payment_method === 'cash');
+        const orders = activeUnsettledList().filter(u => String(u.person_username || '').toLowerCase() === String(tech || '').toLowerCase() && u.payment_method === 'cash');
+        const availCredit = getTechCreditBalance(tech);
+        const wrapCredit = document.getElementById('wrapApplyCredit');
+        const chkCredit = document.getElementById('chkApplyCredit');
+        if (availCredit > 0) {
+            wrapCredit.style.display = 'flex';
+            document.getElementById('lblApplyCredit').textContent = `Apply available wallet credit (+${fmt(availCredit)} EGP) toward SOs`;
+        } else {
+            wrapCredit.style.display = 'none';
+            chkCredit.checked = false;
+        }
+
+        const effectiveAmt = (Number(cashAmount) || 0) + (chkCredit.checked ? availCredit : 0);
+
         if (orders.length === 0) {
             list.innerHTML = '<div style="font-size:12px; color:var(--text-muted);">No unsettled cash orders for this tech.</div>';
+            updateOverpayHint(tech, cashAmount, chkCredit.checked);
             return;
         }
-        let left = Number(amount) || 0;
+
+        const savedIds = Array.isArray(savedAllocs) && savedAllocs.length > 0
+            ? new Set(savedAllocs.map(a => String(a.collection_tx_id)))
+            : null;
+
+        let left = effectiveAmt;
         list.innerHTML = orders.map(o => {
-            const alloc = Math.min(Number(o.remaining_amount), Math.max(0, left));
-            left -= alloc;
+            const shouldCheck = savedIds ? savedIds.has(String(o.id)) : (left > 0);
+            const alloc = shouldCheck ? Math.min(Number(o.remaining_amount), Math.max(0, left)) : 0;
+            if (shouldCheck) left -= alloc;
             return `
                 <label class="alloc-row">
                     <span style="display:flex; align-items:center; gap:7px;">
-                        <input type="checkbox" class="alloc-chk" data-cid="${o.id}" data-so="${esc(o.so)}" data-rem="${o.remaining_amount}" ${alloc > 0 ? 'checked' : ''}>
+                        <input type="checkbox" class="alloc-chk" data-cid="${o.id}" data-so="${esc(o.so)}" data-rem="${o.remaining_amount}" ${shouldCheck ? 'checked' : ''}>
                         <span><strong><code>${esc(o.so)}</code></strong> · ${esc(o.tx_date)} (${ageDays(o.tx_date)}d)</span>
                     </span>
                     <strong>${fmt(alloc)} / ${fmt(o.remaining_amount)} EGP</strong>
                 </label>
             `;
         }).join('');
+
+        updateOverpayHint(tech, cashAmount, chkCredit.checked);
     }
 
-    function openEntryModal(type, editRow = null, presetTech = null) {
+    function openEntryModal(type, editRow = null, presetTech = null, presetAmt = null) {
         document.getElementById('entryId').value = editRow ? editRow.id : '';
         document.getElementById('entryType').value = type;
         const dir = type === 'handover' ? 'in' : 'out';
         document.getElementById('entryDirection').value = dir;
 
+        const titles = {
+            handover: state.isAccountant ? '▲ Receive Cash from Technician (Main Branch)' : '▲ Record Cash IN (Handover)',
+            payout: '▼ Record Cash OUT (Pay / Spend)',
+            branch_transfer: '⇄ Send Cash to Main Branch Accountant',
+            safe_transfer: '🏦 Deposit Cash to Company Safe (Treasury)',
+            credit_return: '↩ Return Overpayment Credit to Technician'
+        };
         document.getElementById('entryModalTitle').textContent = editRow
             ? `Edit Draft (${dir === 'in' ? '▲ IN' : '▼ OUT'})`
-            : type === 'handover'
-                ? '▲ Record Cash IN (Handover)'
-                : type === 'safe_transfer'
-                    ? '⇄ Transfer Cash to Company Safe'
-                    : '▼ Record Cash OUT (Pay / Spend)';
+            : (titles[type] || 'Record Money Flow');
+
         document.getElementById('btnSaveEntry').className = `btn ${dir === 'in' ? 'btn-in' : 'btn-out'}`;
         document.getElementById('btnSaveEntry').textContent = editRow ? 'Update Draft' : 'Save as Draft';
 
-        document.getElementById('wrapTechSelect').style.display = type === 'handover' ? 'flex' : 'none';
+        document.getElementById('wrapTechSelect').style.display = (type === 'handover' || type === 'credit_return') ? 'flex' : 'none';
+        document.getElementById('lblEntryPerson').textContent = type === 'credit_return' ? 'Return Credit To Technician' : 'From Technician / Staff';
         document.getElementById('wrapAllocations').style.display = type === 'handover' ? 'flex' : 'none';
+        document.getElementById('wrapApplyCredit').style.display = 'none';
         document.getElementById('wrapOutFields').style.display = type === 'payout' ? 'grid' : 'none';
+        document.getElementById('wrapTargetAccountant').style.display = type === 'branch_transfer' ? 'flex' : 'none';
 
-        if (type === 'handover') {
-            const sel = document.getElementById('entryPerson');
-            const techs = [...new Set(activeUnsettledList().map(u => u.person_username))].sort();
-            if (presetTech && !techs.includes(presetTech)) techs.push(presetTech);
-            sel.innerHTML = techs.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
-            if (presetTech) sel.value = presetTech;
-            else if (editRow) sel.value = editRow.person_username;
-            populateAllocations(sel.value, editRow ? editRow.amount : 0);
+        if (type === 'branch_transfer') {
+            const targetSel = document.getElementById('entryTargetAccountant');
+            const opts = ['<option value="main_branch">Main Branch (Any Accountant)</option>']
+                .concat(state.accountantUsers.map(u => `<option value="${esc(u)}">${esc(u)} (Accountant)</option>`));
+            targetSel.innerHTML = opts.join('');
+            if (editRow && editRow.counterparty_username) targetSel.value = editRow.counterparty_username;
         }
 
-        document.getElementById('entryAmount').value = editRow ? editRow.amount : '';
+        if (type === 'handover' || type === 'credit_return') {
+            const sel = document.getElementById('entryPerson');
+            const techSet = new Set([
+                ...activeUnsettledList().map(u => String(u.person_username || '').toLowerCase()),
+                ...state.credits.filter(c => Number(c.credit_balance) > 0).map(c => String(c.person_username || '').toLowerCase())
+            ]);
+            if (presetTech) techSet.add(String(presetTech).toLowerCase());
+            if (editRow && editRow.person_username) techSet.add(String(editRow.person_username).toLowerCase());
+            const techs = [...techSet].filter(Boolean).sort();
+            sel.innerHTML = techs.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
+            if (presetTech) sel.value = String(presetTech).toLowerCase();
+            else if (editRow) sel.value = String(editRow.person_username || '').toLowerCase();
+        }
+
+        document.getElementById('entryAmount').value = editRow ? editRow.amount : (presetAmt != null ? presetAmt : '');
         document.getElementById('entryMethod').value = editRow ? editRow.payment_method : 'cash';
         document.getElementById('entryRecipient').value = editRow ? editRow.recipient_name : '';
         document.getElementById('entryCategory').value = editRow ? (editRow.category || 'driver') : 'driver';
-        document.getElementById('entryComment').value = editRow ? editRow.comment : '';
+        document.getElementById('entryComment').value = editRow ? editRow.comment : (type === 'credit_return' ? 'Change / overpayment returned to technician' : '');
+        document.getElementById('chkApplyCredit').checked = editRow ? Number(editRow.credit_applied || 0) > 0 : false;
+
+        if (type === 'handover') {
+            populateAllocations(
+                document.getElementById('entryPerson').value,
+                editRow ? editRow.amount : (presetAmt || 0),
+                editRow ? editRow.draft_allocations : null
+            );
+        }
+
         document.getElementById('entryModal').classList.add('open');
     }
 
@@ -502,7 +766,7 @@
         document.querySelectorAll('.view-section').forEach(s => s.classList.toggle('active', s.id === `view-${name}`));
     }
 
-    // ==================== BREAKDOWN MODALS (ALL 8 CARDS) ====================
+    // ==================== BREAKDOWN MODALS (ALL 9 CARDS) ====================
     const balanceModal = document.getElementById('balanceModal');
     const closeBalanceModal = () => balanceModal.classList.remove('open');
     document.getElementById('btnCloseBalanceModal').addEventListener('click', closeBalanceModal);
@@ -518,8 +782,9 @@
         if (kind === 'techs') {
             const rows = activeUnsettledList().filter(u => u.payment_method === 'cash');
             const total = rows.reduce((s, r) => s + Number(r.remaining_amount || 0), 0);
+            const totCredit = totalTechCredits();
             titleEl.textContent = '🛠️ Held by Technicians — Order Breakdown';
-            subEl.textContent = `${rows.length} unsettled cash order(s)`;
+            subEl.textContent = `${rows.length} unsettled cash order(s) · Total credit owed to techs: ${fmt(totCredit)} EGP`;
             bodyEl.innerHTML = `
                 <div class="breakdown-summary-bar"><span style="font-size:12px; color:var(--text-muted);">SO, technician, date/age, remaining amount &amp; comment</span><strong style="font-size:18px; color:var(--warn);">${fmt(total)} EGP</strong></div>
                 <div class="breakdown-table-wrap"><table class="breakdown-table">
@@ -535,13 +800,24 @@
         } else if (kind === 'coords') {
             const { coordCash, coordMap, coordRows } = computeBalances();
             titleEl.textContent = '🧑‍💼 Held by Coordinators — Cash Breakdown';
-            subEl.textContent = 'Committed cash received from techs minus committed payouts & Safe deposits';
+            subEl.textContent = 'Committed cash received from techs minus payouts, verified branch transfers & Safe deposits';
             bodyEl.innerHTML = `
                 <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit, minmax(170px,1fr));">${Object.entries(coordMap).map(([n, a]) => `<div class="kpi-card"><div class="kpi-title">${esc(n)}</div><div class="kpi-value" style="font-size:19px;">${fmt(a)} EGP</div></div>`).join('')}</div>
                 <div class="breakdown-table-wrap"><table class="breakdown-table">
                     <thead><tr><th>Flow</th><th>Coordinator</th><th>Date</th><th>From / To</th><th>SO / Ref</th><th>Amount</th><th>Comment</th></tr></thead>
-                    <tbody>${coordRows.map(r => `<tr class="${r.dir === 'in' ? 'row-in' : 'row-out'}"><td><span class="dir-badge ${r.dir}">${r.dir === 'in' ? '▲ IN' : '▼ OUT'}</span></td><td><strong>${esc(r.coord)}</strong></td><td>${esc(r.date)}</td><td>${esc(r.from)}</td><td><code>${esc(r.ref || '—')}</code></td><td><span class="amt ${r.dir}">${r.dir === 'in' ? '+' : ''}${fmt(r.amount)} EGP</span></td><td>${esc(r.comment || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty-state">No committed coordinator holdings yet.</td></tr>'}</tbody>
+                    <tbody>${coordRows.map(r => `<tr class="${r.dir === 'in' ? 'row-in' : 'row-out'}"><td><span class="dir-badge ${r.dir}">${r.dir === 'in' ? '▲ IN' : '▼ OUT'}</span></td><td><strong>${esc(r.holder)}</strong></td><td>${esc(r.date)}</td><td>${esc(r.from)}</td><td><code>${esc(r.ref || '—')}</code></td><td><span class="amt ${r.dir}">${r.dir === 'in' ? '+' : ''}${fmt(r.amount)} EGP</span></td><td>${esc(r.comment || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty-state">No committed coordinator holdings yet.</td></tr>'}</tbody>
                     <tfoot><tr><td colspan="5">Total Held by Coordinators</td><td>${fmt(coordCash)} EGP</td><td>${coordRows.length} row(s)</td></tr></tfoot>
+                </table></div>`;
+        } else if (kind === 'accts') {
+            const { acctCash, acctMap, acctRows } = computeBalances();
+            titleEl.textContent = '🧾 Held by Accountants (Main Branch) — Cash Breakdown';
+            subEl.textContent = 'Verified branch handovers + direct tech visits minus payouts & Safe deposits';
+            bodyEl.innerHTML = `
+                <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit, minmax(170px,1fr));">${Object.entries(acctMap).map(([n, a]) => `<div class="kpi-card is-info"><div class="kpi-title">${esc(n)}</div><div class="kpi-value" style="font-size:19px;">${fmt(a)} EGP</div></div>`).join('')}</div>
+                <div class="breakdown-table-wrap"><table class="breakdown-table">
+                    <thead><tr><th>Flow</th><th>Accountant</th><th>Date</th><th>From / To</th><th>SO / Ref</th><th>Amount</th><th>Comment</th></tr></thead>
+                    <tbody>${acctRows.map(r => `<tr class="${r.dir === 'in' ? 'row-in' : 'row-out'}"><td><span class="dir-badge ${r.dir}">${r.dir === 'in' ? '▲ IN' : '▼ OUT'}</span></td><td><strong>${esc(r.holder)}</strong></td><td>${esc(r.date)}</td><td>${esc(r.from)}</td><td><code>${esc(r.ref || '—')}</code></td><td><span class="amt ${r.dir}">${r.dir === 'in' ? '+' : ''}${fmt(r.amount)} EGP</span></td><td>${esc(r.comment || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty-state">No committed accountant holdings yet.</td></tr>'}</tbody>
+                    <tfoot><tr><td colspan="5">Total Held by Accountants</td><td style="color:var(--info);">${fmt(acctCash)} EGP</td><td>${acctRows.length} row(s)</td></tr></tfoot>
                 </table></div>`;
         } else if (kind === 'safe') {
             const { safeBal, safeRows } = computeBalances();
@@ -614,11 +890,30 @@
 
     document.getElementById('btnAddIn').addEventListener('click', () => openEntryModal('handover'));
     document.getElementById('btnAddOut').addEventListener('click', () => openEntryModal('payout'));
+    document.getElementById('btnBranchTransfer').addEventListener('click', () => openEntryModal('branch_transfer'));
     document.getElementById('btnSafeTransfer').addEventListener('click', () => openEntryModal('safe_transfer'));
-    document.getElementById('entryPerson').addEventListener('change', () => populateAllocations(document.getElementById('entryPerson').value, document.getElementById('entryAmount').value));
+
+    document.getElementById('entryPerson').addEventListener('change', () => {
+        if (document.getElementById('entryType').value === 'handover') {
+            populateAllocations(document.getElementById('entryPerson').value, document.getElementById('entryAmount').value);
+        }
+    });
     document.getElementById('entryAmount').addEventListener('input', () => {
         if (document.getElementById('entryType').value === 'handover') {
             populateAllocations(document.getElementById('entryPerson').value, document.getElementById('entryAmount').value);
+        }
+    });
+    document.getElementById('chkApplyCredit').addEventListener('change', () => {
+        if (document.getElementById('entryType').value === 'handover') {
+            populateAllocations(document.getElementById('entryPerson').value, document.getElementById('entryAmount').value);
+        }
+    });
+    document.getElementById('allocList').addEventListener('change', (e) => {
+        if (e.target.classList.contains('alloc-chk')) {
+            const tech = document.getElementById('entryPerson').value;
+            const cashAmt = document.getElementById('entryAmount').value;
+            const applyCr = document.getElementById('chkApplyCredit').checked;
+            updateOverpayHint(tech, cashAmt, applyCr);
         }
     });
     document.getElementById('btnAutoFifo').addEventListener('click', () => populateAllocations(document.getElementById('entryPerson').value, document.getElementById('entryAmount').value));
@@ -636,55 +931,70 @@
         const comment = document.getElementById('entryComment').value.trim();
         if (!amount || amount <= 0) return toast('Enter a valid amount.');
 
-        const me = String(state.user.username || '').toLowerCase();
+        const me = meUser();
         const isTest = TODAY < state.goLiveDate;
+        const targetAcct = type === 'branch_transfer' ? (document.getElementById('entryTargetAccountant').value || 'main_branch') : '';
+        const selectedTech = (type === 'handover' || type === 'credit_return') ? document.getElementById('entryPerson').value : '';
+        const creditApplied = (type === 'handover' && document.getElementById('chkApplyCredit').checked)
+            ? getTechCreditBalance(selectedTech)
+            : 0;
+
+        let draftAllocs = [];
+        let soLabel = '';
+        if (type === 'handover') {
+            let left = amount + creditApplied;
+            document.querySelectorAll('.alloc-chk:checked').forEach(c => {
+                const take = Math.min(Number(c.dataset.rem), Math.max(0, left));
+                if (take > 0) {
+                    draftAllocs.push({
+                        collection_tx_id: Number(c.dataset.cid),
+                        allocated_amount: take,
+                        so: c.dataset.so || ''
+                    });
+                    left -= take;
+                }
+            });
+            soLabel = draftAllocs.map(a => a.so).filter(Boolean).join(', ');
+        }
+
+        const defaultComments = {
+            handover: state.isAccountant ? 'Direct cash handover to Main Branch Accountant' : 'Cash handover received',
+            branch_transfer: 'Cash sent to Main Branch Accountant',
+            safe_transfer: 'Deposited to Company Safe',
+            credit_return: 'Overpayment / change returned to technician',
+            payout: 'Company payout'
+        };
+
         const payload = {
             tx_date: TODAY,
             direction: dir,
             entry_type: type,
             payment_method: method,
-            person_username: type === 'handover' ? document.getElementById('entryPerson').value : me,
-            counterparty_username: type === 'safe_transfer' ? 'company_safe' : me,
+            person_username: (type === 'handover' || type === 'credit_return') ? selectedTech : me,
+            counterparty_username: type === 'safe_transfer' ? 'company_safe' : (type === 'branch_transfer' ? targetAcct : me),
             recipient_name: type === 'payout' ? (document.getElementById('entryRecipient').value.trim() || 'External') : '',
             amount,
+            credit_applied: creditApplied,
+            draft_allocations: draftAllocs,
+            so: soLabel,
             category: type === 'payout' ? document.getElementById('entryCategory').value : type,
-            comment: comment || (type === 'handover' ? 'Cash handover received' : type === 'safe_transfer' ? 'Deposited to Company Safe' : 'Company payout'),
+            comment: comment || defaultComments[type] || 'Accounting entry',
+            verification_status: type === 'branch_transfer' ? 'pending_verification' : 'not_needed',
             commit_status: 'draft',
             is_test: isTest,
             created_by: me
         };
 
-        let savedId = id;
-        if (type === 'handover') {
-            const chks = Array.from(document.querySelectorAll('.alloc-chk:checked'));
-            payload.so = chks.map(c => c.dataset.so).filter(Boolean).join(', ');
-        }
-
         if (id) {
             const { error } = await sb.from('wallet_transactions').update(payload).eq('id', id).eq('commit_status', 'draft');
             if (error) return toast('Update failed: ' + error.message);
         } else {
-            const { data, error } = await sb.from('wallet_transactions').insert(payload).select('id').single();
+            const { error } = await sb.from('wallet_transactions').insert(payload);
             if (error) return toast('Save failed: ' + error.message);
-            savedId = data.id;
-        }
-
-        if (type === 'handover' && savedId) {
-            let left = amount;
-            const allocs = [];
-            document.querySelectorAll('.alloc-chk:checked').forEach(c => {
-                const take = Math.min(Number(c.dataset.rem), Math.max(0, left));
-                if (take > 0) {
-                    allocs.push({ collection_tx_id: Number(c.dataset.cid), allocated_amount: take });
-                    left -= take;
-                }
-            });
-            state.pendingDraftAllocs[String(savedId)] = allocs;
-            saveDraftAllocs();
         }
 
         closeEntry();
-        toast('Saved as draft.');
+        toast('Saved as draft in Supabase (JSONB allocations).');
         await loadData();
     });
 
@@ -697,8 +1007,6 @@
         } else if (delId) {
             const { error } = await sb.from('wallet_transactions').delete().eq('id', delId).eq('commit_status', 'draft');
             if (error) return toast('Delete failed: ' + error.message);
-            delete state.pendingDraftAllocs[String(delId)];
-            saveDraftAllocs();
             toast('Draft removed.');
             await loadData();
         }
@@ -707,60 +1015,97 @@
     document.getElementById('staffWalletsGrid').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-collect-tech]');
         if (btn) openEntryModal('handover', null, btn.dataset.collectTech);
+        const retBtn = e.target.closest('[data-return-credit]');
+        if (retBtn) openEntryModal('credit_return', null, retBtn.dataset.returnCredit, retBtn.dataset.creditAmt);
     });
 
-    // Commit drafts -> permanent lock
+    // Commit ONLY MY drafts -> permanent lock + insert JSONB draft_allocations
     const closeCommit = () => document.getElementById('commitModal').classList.remove('open');
     document.getElementById('btnCloseCommitModal').addEventListener('click', closeCommit);
     document.getElementById('btnCancelCommit').addEventListener('click', closeCommit);
 
     document.getElementById('btnCommitDrafts').addEventListener('click', () => {
-        const drafts = activeTxList().filter(r => r.commit_status === 'draft');
-        if (drafts.length === 0) return;
-        const sIn = drafts.filter(r => r.direction === 'in').reduce((s, r) => s + Number(r.amount), 0);
-        const sOut = drafts.filter(r => r.direction === 'out').reduce((s, r) => s + Number(r.amount), 0);
+        const me = meUser();
+        const myDrafts = activeTxList().filter(r => r.commit_status === 'draft' && String(r.created_by || '').toLowerCase() === me);
+        if (myDrafts.length === 0) return toast('You have no open drafts to lock.');
+        const sIn = myDrafts.filter(r => r.direction === 'in').reduce((s, r) => s + Number(r.amount), 0);
+        const sOut = myDrafts.filter(r => r.direction === 'out').reduce((s, r) => s + Number(r.amount), 0);
         document.getElementById('commitSummaryBody').innerHTML = `
+            <p style="margin:0 0 10px; font-size:12px; color:var(--text-muted);">Only <strong>${esc(me)}'s</strong> draft rows will be locked. Other coordinators' drafts remain untouched.</p>
             <div class="kpi-grid" style="grid-template-columns:1fr 1fr;">
                 <div class="kpi-card is-in"><div class="kpi-title">IN</div><div class="kpi-value" style="font-size:20px;">+${fmt(sIn)} EGP</div></div>
                 <div class="kpi-card is-out"><div class="kpi-title">OUT</div><div class="kpi-value" style="font-size:20px;">-${fmt(sOut)} EGP</div></div>
             </div>
-            <div style="padding:10px 12px; border-radius:10px; background:var(--warn-bg); border:1px solid rgba(245,158,11,0.4); color:var(--warn); font-size:12px;">
-                ⚠️ Locking ${drafts.length} record(s) permanently to Supabase. Committed real rows cannot be edited or deleted.
+            <div style="margin-top:10px; padding:10px 12px; border-radius:10px; background:var(--warn-bg); border:1px solid rgba(245,158,11,0.4); color:var(--warn); font-size:12px;">
+                ⚠️ Locking <strong>${myDrafts.length}</strong> of your record(s) permanently to Supabase. Committed real rows cannot be edited or deleted.
             </div>
         `;
         document.getElementById('commitModal').classList.add('open');
     });
 
     document.getElementById('btnConfirmCommit').addEventListener('click', async () => {
-        const drafts = activeTxList().filter(r => r.commit_status === 'draft');
-        if (drafts.length === 0) return closeCommit();
+        const me = meUser();
+        const myDrafts = activeTxList().filter(r => r.commit_status === 'draft' && String(r.created_by || '').toLowerCase() === me);
+        if (myDrafts.length === 0) return closeCommit();
+
         const batchId = `B_${Date.now()}`;
-        const ids = drafts.map(d => d.id);
+        const ids = myDrafts.map(d => d.id);
         const { error } = await sb.from('wallet_transactions')
-            .update({ commit_status: 'committed', batch_id: batchId, committed_at: new Date().toISOString(), committed_by: String(state.user.username).toLowerCase() })
+            .update({ commit_status: 'committed', batch_id: batchId, committed_at: new Date().toISOString(), committed_by: me })
             .in('id', ids)
-            .eq('commit_status', 'draft');
+            .eq('commit_status', 'draft')
+            .eq('created_by', me);
         if (error) return toast('Commit failed: ' + error.message);
 
-        // Insert queued FIFO / manual settlement allocations
+        // Insert SO allocations straight from each row's JSONB draft_allocations column
         const allocRows = [];
-        ids.forEach(sid => {
-            const list = state.pendingDraftAllocs[String(sid)] || [];
-            list.forEach(a => allocRows.push({ settlement_tx_id: sid, collection_tx_id: a.collection_tx_id, allocated_amount: a.allocated_amount }));
-            delete state.pendingDraftAllocs[String(sid)];
+        myDrafts.forEach(d => {
+            const list = Array.isArray(d.draft_allocations) ? d.draft_allocations : [];
+            list.forEach(a => {
+                if (a && a.collection_tx_id && Number(a.allocated_amount) > 0) {
+                    allocRows.push({
+                        settlement_tx_id: d.id,
+                        collection_tx_id: Number(a.collection_tx_id),
+                        allocated_amount: Number(a.allocated_amount)
+                    });
+                }
+            });
         });
-        saveDraftAllocs();
         if (allocRows.length > 0) {
             const { error: aErr } = await sb.from('wallet_settlement_allocations').insert(allocRows);
             if (aErr) toast('Warning: allocations error — ' + aErr.message);
         }
 
         closeCommit();
-        toast(`🔒 Committed & locked ${ids.length} record(s) (${batchId}).`);
+        toast(`🔒 Locked ${ids.length} of your record(s) (${batchId}).`);
         await loadData();
     });
 
-    // Transfers actions
+    // Branch Handovers (Coordinator -> Accountant Receive / Reject)
+    document.getElementById('branchHandoversGrid').addEventListener('click', async (e) => {
+        const vId = e.target.dataset.verifyBranch;
+        const rId = e.target.dataset.rejectBranch;
+        const me = meUser();
+        if (vId) {
+            const { error } = await sb.from('wallet_transactions')
+                .update({ verification_status: 'verified', counterparty_username: me })
+                .eq('id', vId)
+                .eq('entry_type', 'branch_transfer');
+            if (error) return toast('Receive failed: ' + error.message);
+            toast('✓ Branch cash received into your Accountant balance.');
+            await loadData();
+        } else if (rId) {
+            const { error } = await sb.from('wallet_transactions')
+                .update({ verification_status: 'rejected', counterparty_username: me })
+                .eq('id', rId)
+                .eq('entry_type', 'branch_transfer');
+            if (error) return toast('Reject failed: ' + error.message);
+            toast('Branch handover rejected.');
+            await loadData();
+        }
+    });
+
+    // Visa / Transfers actions
     document.getElementById('transfersGrid').addEventListener('click', async (e) => {
         const vId = e.target.dataset.verifyTr;
         const rId = e.target.dataset.rejectTr;
@@ -791,8 +1136,10 @@
         if (!window.XLSX) return toast('Excel library not loaded.');
         const rows = activeTxList().map(t => ({
             Date: t.tx_date, Flow: t.direction.toUpperCase(), Type: t.entry_type, Method: t.payment_method,
-            Person: t.person_username, Recipient: t.recipient_name, SO: t.so, Amount: Number(t.amount),
-            Status: t.commit_status, Verification: t.verification_status, Test: t.is_test ? 'YES' : 'NO', Comment: t.comment
+            Person: t.person_username, Counterparty: t.counterparty_username, Recipient: t.recipient_name,
+            SO: t.so, Amount: Number(t.amount), CreditApplied: Number(t.credit_applied || 0),
+            Status: t.commit_status, Verification: t.verification_status, CreatedBy: t.created_by,
+            Test: t.is_test ? 'YES' : 'NO', Comment: t.comment
         }));
         const ws = window.XLSX.utils.json_to_sheet(rows);
         const wb = window.XLSX.utils.book_new();
@@ -800,11 +1147,11 @@
         window.XLSX.writeFile(wb, `KE_Accounting_${TODAY}.xlsx`);
     });
 
-    // Wire all 8 clickable KPI cards
+    // Wire all 9 clickable KPI cards
     [
         ['cardFlowIn', 'flow_in'], ['cardFlowOut', 'flow_out'], ['cardFlowNet', 'flow_net'],
         ['cardFlowVerified', 'flow_verified'], ['cardFlowPending', 'flow_pending'],
-        ['cardBalTechs', 'techs'], ['cardBalCoords', 'coords'], ['cardBalSafe', 'safe']
+        ['cardBalTechs', 'techs'], ['cardBalCoords', 'coords'], ['cardBalAccts', 'accts'], ['cardBalSafe', 'safe']
     ].forEach(([id, kind]) => {
         const el = document.getElementById(id);
         if (!el) return;

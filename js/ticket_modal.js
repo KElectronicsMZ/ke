@@ -217,6 +217,7 @@ function renderTicketModalBody(ticket, lockStatus) {
         ${p3 ? `<div class="ticket-row"><span><strong>Other phone:</strong></span><span>${p3}</span></div>` : ''}
         <div class="ticket-row" style="margin-top: 5px;"><strong>Address:</strong> ${(window.escapeHtml || String)(ticket.address || 'N/A')}</div>
         <div class="ticket-row"><span><strong>Model:</strong> ${ticket.model ? `${ticket.model}${ticket.model_version ? ` (${ticket.model_version})` : ''}` : 'N/A'}</span> <span><strong>SN:</strong> ${ticket.serial || 'N/A'}</span></div>
+        ${ticket.production_date ? `<div class="ticket-row"><span><strong>Prod. Date:</strong> ${ticket.production_date}</span></div>` : ''}
         <hr style="border-color: var(--border-color); margin: 12px 0;">
         <strong>Remark:</strong> ${(window.escapeHtml || String)(ticket.remark || 'N/A')}<br>
         <strong>Status Comment:</strong> ${(window.escapeHtml || String)(ticket.status_comment || 'N/A')}<br>

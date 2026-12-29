@@ -96,14 +96,24 @@ function renderDynamicMediaLinks(imgPayload, vidPayload, callPayload) {
                             `;
                         }
                     } else {
+                        const isImageMedia = baseLabel === 'Image' || /\.(jpe?g|png|webp|gif|heic|heif)(\?|$)/i.test(String(media.url || ''));
                         el.innerHTML = `
                             <a href="#" class="js-open-media-inline" style="color: #1976d2; font-weight: bold; text-decoration: underline; margin-right: 8px;">👁️ ${esc(media.label)} <span style="font-size: 10px; color: gray;">(${esc(media.uploader)})</span></a>
                             <a href="${esc(media.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration: none;" title="Open natively / Download">🔗</a>
+                            ${isImageMedia ? `<button type="button" class="img-label-icon-btn js-open-label-inspector" title="Inspect label & edit Model / Serial">🏷️</button>` : ''}
                         `;
                         el.querySelector('.js-open-media-inline').addEventListener('click', (ev) => {
                             ev.preventDefault();
                             window.viewMediaInline(media.url, media.label);
                         });
+                        const labelBtn = el.querySelector('.js-open-label-inspector');
+                        if (labelBtn) {
+                            labelBtn.addEventListener('click', (ev) => {
+                                ev.preventDefault();
+                                ev.stopPropagation();
+                                window.openImageLabelModal(media.url, media.label);
+                            });
+                        }
                     }
                     container.appendChild(el);
                 });
@@ -573,3 +583,295 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btnAddVideoRow')?.addEventListener('click', () => createMediaStagingRow('video'));
     document.getElementById('btnAddCallRow')?.addEventListener('click', () => createMediaStagingRow('call'));
 });
+
+// =====================================================================
+// --- IMAGE LABEL INSPECTOR MODAL (ZOOM / PAN / MODEL & SERIAL) ---
+// =====================================================================
+(function () {
+    let zoom = 1;
+    let panX = 0;
+    let panY = 0;
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let startPanX = 0;
+    let startPanY = 0;
+    let activePollTimer = null;
+    let initialized = false;
+
+    function getEls() {
+        return {
+            modal: document.getElementById('imageLabelModal'),
+            img: document.getElementById('imgLabelPreview'),
+            viewport: document.getElementById('imgLabelViewport'),
+            soBadge: document.getElementById('imageLabelSoBadge'),
+            zoomPct: document.getElementById('imgLabelZoomPct'),
+            modelInput: document.getElementById('imgLabelModelInput'),
+            serialInput: document.getElementById('imgLabelSerialInput'),
+            statusBox: document.getElementById('imgLabelStatusBox'),
+            btnZoomIn: document.getElementById('btnImgLabelZoomIn'),
+            btnZoomOut: document.getElementById('btnImgLabelZoomOut'),
+            btnReset: document.getElementById('btnImgLabelReset'),
+            btnClose: document.getElementById('btnCloseImageLabelModal'),
+            btnCancel: document.getElementById('btnCancelImageLabel'),
+            btnDone: document.getElementById('btnSaveImageLabelOnly'),
+            btnGspn: document.getElementById('btnSaveImageLabelAndGspn'),
+        };
+    }
+
+    function applyTransform() {
+        const { img, zoomPct } = getEls();
+        if (img) {
+            img.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+        }
+        if (zoomPct) {
+            zoomPct.textContent = `${Math.round(zoom * 100)}%`;
+        }
+    }
+
+    function resetView() {
+        zoom = 1;
+        panX = 0;
+        panY = 0;
+        applyTransform();
+    }
+
+    function setZoom(next) {
+        zoom = Math.max(0.5, Math.min(5, Math.round(next * 100) / 100));
+        if (zoom === 1) {
+            panX = 0;
+            panY = 0;
+        }
+        applyTransform();
+    }
+
+    function showStatus(msg, kind = 'info') {
+        const { statusBox } = getEls();
+        if (!statusBox) return;
+        statusBox.textContent = msg;
+        statusBox.className = 'img-label-status' + (kind === 'ok' ? ' is-ok' : kind === 'error' ? ' is-error' : '');
+        statusBox.style.display = 'block';
+    }
+
+    function hideStatus() {
+        const { statusBox } = getEls();
+        if (statusBox) statusBox.style.display = 'none';
+    }
+
+    function stopJobPoll() {
+        if (activePollTimer) {
+            clearInterval(activePollTimer);
+            activePollTimer = null;
+        }
+    }
+
+    function closeModal() {
+        stopJobPoll();
+        const { modal } = getEls();
+        if (modal) modal.classList.remove('is-open');
+    }
+
+    async function refreshOpenTicketModal(so) {
+        try {
+            const { data: fresh, error } = await window.supabaseClient
+                .from('orders')
+                .select('*')
+                .eq('so', so)
+                .single();
+            if (error || !fresh) return;
+            window.currentlyViewedTicket = fresh;
+            if (typeof window.activeTechTicket !== 'undefined') window.activeTechTicket = fresh;
+            if (typeof window.databaseOrders !== 'undefined' && Array.isArray(window.databaseOrders)) {
+                const idx = window.databaseOrders.findIndex((o) => String(o.so) === String(so));
+                if (idx >= 0) window.databaseOrders[idx] = fresh;
+            }
+            if (typeof window.renderTicketModalBody === 'function') {
+                window.renderTicketModalBody(fresh, { isLocked: false, message: '' });
+            }
+            if (window.GspnPartsUI && typeof window.GspnPartsUI.attachToOrderModal === 'function') {
+                window.GspnPartsUI.attachToOrderModal(fresh);
+            }
+        } catch (err) {
+            console.warn('Could not refresh ticket modal after label update:', err);
+        }
+    }
+
+    async function saveModelSerial(alsoUpdateGspn) {
+        const ticket = window.currentlyViewedTicket;
+        if (!ticket || !ticket.so) {
+            showStatus('No order is currently open.', 'error');
+            return;
+        }
+        const so = String(ticket.so).trim();
+        const { modelInput, serialInput, btnDone, btnGspn } = getEls();
+        const model = String(modelInput ? modelInput.value : '').trim().toUpperCase();
+        const serial = String(serialInput ? serialInput.value : '').trim().toUpperCase();
+        if (!model && !serial) {
+            showStatus('Please enter a Model code or Serial number.', 'error');
+            return;
+        }
+
+        const api = window.GspnWorkerUI;
+        if (alsoUpdateGspn && api && typeof api.canUseWorkerTask === 'function' && !api.canUseWorkerTask('update_model_serial')) {
+            showStatus('Your role does not have permission to send Update Model & Serial jobs to GSPN.', 'error');
+            return;
+        }
+
+        if (btnDone) btnDone.disabled = true;
+        if (btnGspn) btnGspn.disabled = true;
+
+        try {
+            showStatus('Saving Model & Serial to Supabase...');
+            const patch = {};
+            if (model) patch.model = model;
+            if (serial) patch.serial = serial;
+
+            const { error: dbErr } = await window.supabaseClient
+                .from('orders')
+                .update(patch)
+                .eq('so', so);
+            if (dbErr) throw dbErr;
+
+            await refreshOpenTicketModal(so);
+
+            if (!alsoUpdateGspn) {
+                showStatus(`Saved Model (${model || '—'}) and Serial (${serial || '—'}) to KE System.`, 'ok');
+                setTimeout(closeModal, 600);
+                return;
+            }
+
+            showStatus('Saved locally. Queueing GSPN update job...');
+            const { data: job, error: jobErr } = await window.supabaseClient
+                .from('gspn_jobs')
+                .insert({
+                    task_type: 'update_model_serial',
+                    title: `Update Model/Serial: ${so} (${model || '—'})`,
+                    payload: {
+                        so,
+                        model,
+                        serial,
+                    },
+                    status: 'queued',
+                    priority: 5,
+                    requested_by: api && typeof api.getCurrentUsername === 'function' ? api.getCurrentUsername() || 'unknown' : 'unknown',
+                    requested_by_role: api && typeof api.getCurrentRole === 'function' ? api.getCurrentRole() || '' : '',
+                    current_checkpoint: 'Waiting in queue...',
+                })
+                .select('id')
+                .single();
+            if (jobErr) throw jobErr;
+
+            if (api && typeof api.refresh === 'function') api.refresh();
+            showStatus(`Job #${job.id} queued — waiting for GSPN worker to update & re-collect SO ${so}...`);
+
+            stopJobPoll();
+            activePollTimer = setInterval(async () => {
+                try {
+                    const { data: j, error: pErr } = await window.supabaseClient
+                        .from('gspn_jobs')
+                        .select('id, status, progress_percent, current_checkpoint, error')
+                        .eq('id', job.id)
+                        .single();
+                    if (pErr || !j) return;
+                    if (j.status === 'queued' || j.status === 'running') {
+                        showStatus(`Job #${j.id} (${j.progress_percent || 0}%): ${j.current_checkpoint || j.status}`);
+                        return;
+                    }
+                    stopJobPoll();
+                    if (j.status === 'completed') {
+                        showStatus(`✅ Job #${j.id} completed! Refreshing order ${so} & parts dock...`, 'ok');
+                        await refreshOpenTicketModal(so);
+                        if (api && typeof api.showToast === 'function') {
+                            api.showToast(`Order ${so} updated on GSPN and refreshed!`, 'success');
+                        }
+                        setTimeout(closeModal, 1200);
+                    } else {
+                        showStatus(`❌ Job #${j.id} ${j.status}: ${j.error || j.current_checkpoint || 'Check Worker Queue'}`, 'error');
+                    }
+                } catch {
+                    // keep polling
+                }
+            }, 2000);
+        } catch (err) {
+            showStatus(`Error: ${(err && err.message) || err}`, 'error');
+        } finally {
+            if (btnDone) btnDone.disabled = false;
+            if (btnGspn) btnGspn.disabled = false;
+        }
+    }
+
+    function initOnce() {
+        if (initialized) return;
+        const els = getEls();
+        if (!els.modal || !els.viewport) return;
+        initialized = true;
+
+        els.btnZoomIn?.addEventListener('click', () => setZoom(zoom + 0.25));
+        els.btnZoomOut?.addEventListener('click', () => setZoom(zoom - 0.25));
+        els.btnReset?.addEventListener('click', resetView);
+        els.btnClose?.addEventListener('click', closeModal);
+        els.btnCancel?.addEventListener('click', closeModal);
+        els.btnDone?.addEventListener('click', () => saveModelSerial(false));
+        els.btnGspn?.addEventListener('click', () => saveModelSerial(true));
+        els.modal.addEventListener('click', (e) => {
+            if (e.target === els.modal) closeModal();
+        });
+
+        // Wheel zoom
+        els.viewport.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            setZoom(zoom + (e.deltaY < 0 ? 0.2 : -0.2));
+        }, { passive: false });
+
+        // Pointer drag pan (mouse + touch)
+        els.viewport.addEventListener('pointerdown', (e) => {
+            isDragging = true;
+            dragStartX = e.clientX;
+            dragStartY = e.clientY;
+            startPanX = panX;
+            startPanY = panY;
+            els.viewport.classList.add('is-dragging');
+            els.viewport.setPointerCapture?.(e.pointerId);
+        });
+        els.viewport.addEventListener('pointermove', (e) => {
+            if (!isDragging) return;
+            panX = startPanX + (e.clientX - dragStartX);
+            panY = startPanY + (e.clientY - dragStartY);
+            applyTransform();
+        });
+        const endDrag = () => {
+            isDragging = false;
+            els.viewport.classList.remove('is-dragging');
+        };
+        els.viewport.addEventListener('pointerup', endDrag);
+        els.viewport.addEventListener('pointercancel', endDrag);
+    }
+
+    window.openImageLabelModal = function (url, label) {
+        initOnce();
+        const els = getEls();
+        if (!els.modal || !els.img) return;
+        stopJobPoll();
+        hideStatus();
+        resetView();
+
+        const ticket = window.currentlyViewedTicket;
+        if (els.soBadge) {
+            els.soBadge.textContent = ticket && ticket.so ? `SO: ${ticket.so}${label ? ` · ${label}` : ''}` : (label || '');
+        }
+        els.img.src = url;
+        if (els.modelInput) els.modelInput.value = ticket && ticket.model ? String(ticket.model).toUpperCase() : '';
+        if (els.serialInput) els.serialInput.value = ticket && ticket.serial ? String(ticket.serial).toUpperCase() : '';
+
+        const canGspn = !(window.GspnWorkerUI && typeof window.GspnWorkerUI.canUseWorkerTask === 'function')
+            || window.GspnWorkerUI.canUseWorkerTask('update_model_serial');
+        if (els.btnGspn) {
+            els.btnGspn.style.display = canGspn ? '' : 'none';
+        }
+        if (window.GspnWorkerUI && typeof window.GspnWorkerUI.updateAllIndicators === 'function') {
+            window.GspnWorkerUI.updateAllIndicators();
+        }
+
+        els.modal.classList.add('is-open');
+    };
+})();

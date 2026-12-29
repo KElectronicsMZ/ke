@@ -2336,6 +2336,52 @@
         </div>
     </div>
 
+    <!-- IMAGE LABEL INSPECTOR MODAL (Zoom, Pan, Edit Model & Serial, Optional GSPN Update) -->
+    <div id="imageLabelModal" class="gspn-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="imageLabelModalTitle" style="z-index: 10070;">
+        <div class="gspn-modal img-label-modal">
+            <div class="gspn-modal-header">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <h3 id="imageLabelModalTitle">🏷️ Label Inspector</h3>
+                    <span id="imageLabelSoBadge" class="gspn-meta"></span>
+                </div>
+                <div class="img-label-zoom-bar">
+                    <button id="btnImgLabelZoomOut" type="button" class="img-label-tool-btn" title="Zoom Out">−</button>
+                    <span id="imgLabelZoomPct" class="img-label-zoom-pct">100%</span>
+                    <button id="btnImgLabelZoomIn" type="button" class="img-label-tool-btn" title="Zoom In">+</button>
+                    <button id="btnImgLabelReset" type="button" class="img-label-tool-btn" title="Reset Zoom &amp; Pan">Reset</button>
+                    <button id="btnCloseImageLabelModal" type="button" class="gspn-modal-close" aria-label="Close">X</button>
+                </div>
+            </div>
+            <div class="gspn-modal-body img-label-modal-body">
+                <div id="imgLabelViewport" class="img-label-viewport" title="Drag to pan, scroll wheel to zoom">
+                    <img id="imgLabelPreview" src="" alt="Label preview" draggable="false" />
+                </div>
+                <div class="img-label-form">
+                    <div class="img-label-field">
+                        <label for="imgLabelModelInput">Model Code</label>
+                        <input id="imgLabelModelInput" type="text" placeholder="e.g. UA32T5300AUXEG" autocomplete="off" />
+                    </div>
+                    <div class="img-label-field">
+                        <label for="imgLabelSerialInput">Serial Number (S/N)</label>
+                        <input id="imgLabelSerialInput" type="text" placeholder="e.g. 05S93K4RB00301V" autocomplete="off" />
+                    </div>
+                </div>
+                <div id="imgLabelStatusBox" class="img-label-status" style="display:none;"></div>
+            </div>
+            <div class="gspn-modal-footer img-label-footer">
+                <button id="btnCancelImageLabel" type="button" class="gspn-action-btn">Cancel</button>
+                <button id="btnSaveImageLabelOnly" type="button" class="gspn-action-btn">Done</button>
+                <button id="btnSaveImageLabelAndGspn" type="button" class="gspn-action-btn is-primary" data-gspn-worker-indicator>
+                    <svg class="gspn-auto-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="12" cy="12" r="3"></circle>
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                    </svg>
+                    <span>Done &amp; Update GSPN</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- USER HISTORY SIDE PANEL -->
     <div id="historyPanel" class="history-panel">
         <div class="history-panel-header">

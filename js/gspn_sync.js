@@ -255,7 +255,7 @@ import { DEFAULT_STATUSES as STATUSES, DEFAULT_REASONS_BY_STATUS as REASONS_BY_S
                             preferredBranch: branches[0],
                             sweepBranches: BRANCHES.map((b) => b.code),
                             autoSweep: true,
-                            syncToSupabase: false,
+                            syncToSupabase: true,
                         },
                         status: "queued",
                         priority: 0,
@@ -354,7 +354,7 @@ import { DEFAULT_STATUSES as STATUSES, DEFAULT_REASONS_BY_STATUS as REASONS_BY_S
                         warrantyFilter,
                         deviceTypes,
                         dateFilter,
-                        syncToSupabase: false, // Always return to requester in My Tasks first
+                        syncToSupabase: true, // Auto-save collected orders to Supabase with 10-field protection
                     },
                     status: "queued",
                     priority: 0,

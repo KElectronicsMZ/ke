@@ -1546,3 +1546,127 @@
     font-weight: 700;
     opacity: 0.85;
 }
+
+/* ============================================================================
+   Image Label Inspector Modal (Zoom / Pan / Update Model & Serial)
+   ============================================================================ */
+.img-label-icon-btn {
+    border: 1px solid var(--border-color, #475569);
+    background: rgba(25, 118, 210, 0.14);
+    color: inherit;
+    border-radius: 4px;
+    padding: 1px 6px;
+    margin-left: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    line-height: 1.4;
+}
+.img-label-icon-btn:hover {
+    background: rgba(25, 118, 210, 0.28);
+}
+.img-label-modal {
+    width: min(960px, 96vw);
+    max-height: 92vh;
+    display: flex;
+    flex-direction: column;
+}
+.img-label-zoom-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.img-label-tool-btn {
+    border: 1px solid var(--border-color, #475569);
+    background: rgba(255, 255, 255, 0.08);
+    color: inherit;
+    border-radius: 6px;
+    padding: 4px 10px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+}
+.img-label-tool-btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+}
+.img-label-zoom-pct {
+    min-width: 44px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 600;
+}
+.img-label-modal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.img-label-viewport {
+    position: relative;
+    width: 100%;
+    height: min(56vh, 460px);
+    background: #0f172a;
+    border: 1px solid var(--border-color, #334155);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+.img-label-viewport.is-dragging {
+    cursor: grabbing;
+}
+.img-label-viewport img {
+    max-width: 100%;
+    max-height: 100%;
+    transform-origin: center center;
+    will-change: transform;
+    pointer-events: none;
+}
+.img-label-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+}
+.img-label-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.img-label-field label {
+    font-size: 12px;
+    font-weight: 700;
+}
+.img-label-field input {
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color, #475569);
+    background: var(--bg-color, rgba(0, 0, 0, 0.15));
+    color: var(--text-color, inherit);
+    font-family: monospace;
+    font-size: 14px;
+    text-transform: uppercase;
+}
+.img-label-status {
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    background: rgba(25, 118, 210, 0.14);
+    border: 1px solid rgba(25, 118, 210, 0.35);
+}
+.img-label-status.is-ok {
+    background: rgba(46, 125, 50, 0.16);
+    border-color: rgba(46, 125, 50, 0.45);
+}
+.img-label-status.is-error {
+    background: rgba(211, 47, 47, 0.16);
+    border-color: rgba(211, 47, 47, 0.45);
+}
+.img-label-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+}

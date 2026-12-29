@@ -20,6 +20,7 @@
         { key: "system_sync", label: "System Page — Sync Button", defaultAll: true },
         { key: "order_parts", label: "Order Modal — Get Parts & Pricing Dock", defaultAll: false },
         { key: "request_parts", label: "Order Parts — Request Parts Button", defaultAll: false },
+        { key: "update_model_serial", label: "Image Label Inspector — Update Model & Serial on GSPN", defaultAll: false },
     ];
 
     let workersCache = [];
@@ -223,6 +224,9 @@
         if (roleLower.includes("admin")) return true;
         if (key === "order_parts") {
             return roleLower.includes("manager") || roleLower.includes("admin");
+        }
+        if (key === "update_model_serial") {
+            return roleLower.includes("coordinator") || roleLower.includes("manager") || roleLower.includes("admin");
         }
         const item = WORKER_PERMISSION_ITEMS.find((p) => p.key === key);
         return item ? Boolean(item.defaultAll) : false;

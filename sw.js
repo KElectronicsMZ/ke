@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.14'; // Accounting: receipt #, Excel date range & 1-SO-per-row, Treasury=Accountants, Approvals tab fix
+const CACHE_NAME = 'ke-tech-cache-v5.15'; // Image Label Inspector, update_model_serial, production_date, auto-sync orders
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

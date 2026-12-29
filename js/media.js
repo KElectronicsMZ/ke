@@ -66,6 +66,12 @@ let activeUploadsCount = 0;     // Locks the Confirm button while > 0
 
 // Helper to parse JSON media payloads and render dynamic links
 function renderDynamicMediaLinks(imgPayload, vidPayload, callPayload) {
+    // Always hide & clear any previously opened inline image/video/audio before rendering a new ticket
+    const inlineViewer = document.getElementById('inlineMediaViewer');
+    const inlineContent = document.getElementById('mediaViewerContent');
+    if (inlineViewer) inlineViewer.style.display = 'none';
+    if (inlineContent) inlineContent.innerHTML = '';
+
     const container = document.getElementById('dynamicMediaViewer');
     if (!container) return;
     container.innerHTML = ''; // Clear previous ticket's media

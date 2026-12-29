@@ -1247,6 +1247,46 @@ tr.row-draft td {
     padding: 8px 10px;
     font-size: 12px;
 }
+.alloc-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+.alloc-check-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+}
+.alloc-receipt-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--surface-solid);
+    border: 1px solid var(--border-strong);
+    border-radius: 7px;
+    padding: 2px 6px;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 700;
+}
+.alloc-receipt-input {
+    width: 82px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 0;
+    outline: none;
+}
+.alloc-receipt-wrap.is-dup {
+    border-color: rgba(245, 158, 11, 0.75);
+    background: var(--warn-bg);
+    color: var(--warn);
+}
 
 .toast {
     position: fixed;

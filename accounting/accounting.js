@@ -77,7 +77,8 @@
         unsettled: [],
         credits: [],
         profilesMap: {},
-        accountantUsers: []
+        accountantUsers: [],
+        receiptIndex: new Map()
     };
 
     const meUser = () => String(state.user?.username || '').trim().toLowerCase();
@@ -207,18 +208,23 @@
         });
         document.getElementById('galleryEmptyMsg').style.display = visibleCards === 0 ? 'block' : 'none';
         document.querySelectorAll('[data-acl-tab]').forEach(tab => {
-            tab.style.display = state.perms[tab.dataset.aclTab] ? 'inline-flex' : 'none';
+            const key = tab.dataset.aclTab;
+            const show = key === 'approvals_tab'
+                ? Boolean(state.isAdmin || state.perms.can_verify_transfers || state.perms.can_receive_branch_cash)
+                : Boolean(state.perms[key]);
+            tab.style.display = show ? 'inline-flex' : 'none';
         });
         document.getElementById('btnAddIn').style.display = state.perms.can_record_in ? 'inline-flex' : 'none';
         document.getElementById('btnAddOut').style.display = state.perms.can_record_out ? 'inline-flex' : 'none';
         document.getElementById('btnBranchTransfer').style.display = state.perms.can_branch_transfer ? 'inline-flex' : 'none';
-        document.getElementById('btnSafeTransfer').style.display = state.perms.can_transfer_safe ? 'inline-flex' : 'none';
+        const safeBtn = document.getElementById('btnSafeTransfer');
+        if (safeBtn) safeBtn.style.display = 'none';
         document.getElementById('btnCommitDrafts').style.display = state.perms.can_commit_ledger ? 'inline-flex' : 'none';
         document.getElementById('btnExportExcel').style.display = state.perms.can_export_reports ? 'inline-flex' : 'none';
     }
 
     async function loadData() {
-        const [setRes, profRes, txRes, unsRes, credRes] = await Promise.all([
+        const [setRes, profRes, txRes, unsRes, credRes, rcptRes] = await Promise.all([
             sb.from('system_settings').select('wallet_go_live_date').eq('id', 1).maybeSingle(),
             sb.from('profiles').select('username, role').order('username', { ascending: true }),
             sb.from('wallet_transactions')
@@ -230,7 +236,11 @@
                 .gt('remaining_amount', 0)
                 .order('tx_date', { ascending: true }),
             sb.from('wallet_tech_credits_view')
-                .select('person_username, is_test, credit_earned, credit_used, credit_returned, credit_balance')
+                .select('person_username, is_test, credit_earned, credit_used, credit_returned, credit_balance'),
+            sb.from('wallet_settlement_allocations')
+                .select('settlement_tx_id, collection_tx_id, receipt_number')
+                .not('receipt_number', 'is', null)
+                .neq('receipt_number', '')
         ]);
 
         if (setRes.data && setRes.data.wallet_go_live_date) {
@@ -255,6 +265,13 @@
         state.transactions = txRes.data || [];
         state.unsettled = unsRes.data || [];
         state.credits = credRes.data || [];
+        state.receiptIndex = new Map();
+        (rcptRes.data || []).forEach(r => {
+            const key = String(r.receipt_number || '').trim().toLowerCase();
+            if (key && !state.receiptIndex.has(key)) {
+                state.receiptIndex.set(key, `Tx #${r.settlement_tx_id} (locked)`);
+            }
+        });
         renderAll();
     }
 
@@ -267,20 +284,19 @@
             .reduce((s, u) => s + Number(u.remaining_amount || 0), 0);
 
         let coordCash = 0;
-        let acctCash = 0;
         let safeBal = 0;
         const coordMap = {};
         const acctMap = {};
         const coordRows = [];
-        const acctRows = [];
         const safeRows = [];
 
         function pushHolder(holder, dir, delta, row) {
             const h = String(holder || 'coordinator').trim().toLowerCase();
             if (isAccountantHolder(h)) {
-                acctCash += delta;
+                // Accountant cash = Company Treasury (no extra Safe Transfer step)
+                safeBal += delta;
                 acctMap[h] = (acctMap[h] || 0) + delta;
-                acctRows.push({ dir, holder: h, ...row, amount: delta });
+                safeRows.push({ dir, method: 'cash', source: `${h} (${dir === 'in' ? 'received' : 'payout'})`, ...row, amount: delta });
             } else {
                 coordCash += delta;
                 coordMap[h] = (coordMap[h] || 0) + delta;
@@ -291,7 +307,7 @@
         txs.filter(t => t.commit_status === 'committed').forEach(t => {
             const amt = Number(t.amount || 0);
             if (t.entry_type === 'handover' && t.payment_method === 'cash') {
-                // Path A lands in coordinator bucket; Path B (direct to accountant) lands in accountant bucket
+                // Path A lands in coordinator bucket; Path B (direct to accountant) lands directly in Treasury
                 const holder = t.counterparty_username || t.created_by || 'coordinator';
                 pushHolder(holder, 'in', amt, {
                     date: t.tx_date,
@@ -308,7 +324,7 @@
                     comment: t.comment
                 });
             } else if (t.entry_type === 'branch_transfer') {
-                // Only moves balance once Accountant clicks Receive (verified)
+                // Only moves balance once Accountant clicks Receive (verified) — lands directly in Treasury
                 if (t.verification_status === 'verified') {
                     const sender = String(t.person_username || t.created_by || 'coordinator').toLowerCase();
                     const receiver = String(t.counterparty_username || 'main_branch').toLowerCase();
@@ -316,27 +332,27 @@
                     coordMap[sender] = (coordMap[sender] || 0) - amt;
                     coordRows.push({ dir: 'out', holder: sender, date: t.tx_date, from: `→ ${receiver}`, ref: 'BRANCH', amount: -amt, comment: t.comment });
 
-                    acctCash += amt;
+                    safeBal += amt;
                     acctMap[receiver] = (acctMap[receiver] || 0) + amt;
-                    acctRows.push({ dir: 'in', holder: receiver, date: t.tx_date, from: `← ${sender}`, ref: 'BRANCH', amount: amt, comment: t.comment });
+                    safeRows.push({ dir: 'in', date: t.tx_date, method: t.payment_method || 'cash', source: `${sender} → ${receiver} (Treasury)`, ref: 'BRANCH', amount: amt, comment: t.comment });
                 }
             } else if (t.entry_type === 'safe_transfer') {
-                const holder = t.person_username || t.created_by || 'coordinator';
-                pushHolder(holder, 'out', -amt, {
-                    date: t.tx_date,
-                    from: 'company_safe',
-                    ref: 'SAFE',
-                    comment: t.comment
-                });
-                safeBal += amt;
-                safeRows.push({ dir: 'in', date: t.tx_date, method: t.payment_method, source: `${holder} → Safe`, ref: 'SAFE', amount: amt, comment: t.comment });
+                // Legacy rows: from Coordinator moves to Treasury; from Accountant is already in Treasury (net 0)
+                const holder = String(t.person_username || t.created_by || 'coordinator').trim().toLowerCase();
+                if (!isAccountantHolder(holder)) {
+                    coordCash -= amt;
+                    coordMap[holder] = (coordMap[holder] || 0) - amt;
+                    coordRows.push({ dir: 'out', holder, date: t.tx_date, from: 'company_treasury', ref: 'SAFE', amount: -amt, comment: t.comment });
+                    safeBal += amt;
+                    safeRows.push({ dir: 'in', date: t.tx_date, method: t.payment_method, source: `${holder} → Treasury (legacy)`, ref: 'SAFE', amount: amt, comment: t.comment });
+                }
             } else if (t.entry_type === 'collection' && t.payment_method !== 'cash' && t.verification_status === 'verified') {
                 safeBal += amt;
                 safeRows.push({ dir: 'in', date: t.tx_date, method: t.payment_method, source: `${t.person_username} (${t.payment_method})`, ref: t.so, amount: amt, comment: t.comment });
             }
         });
 
-        return { techCash, coordCash, acctCash, safeBal, coordMap, acctMap, coordRows, acctRows, safeRows };
+        return { techCash, coordCash, safeBal, coordMap, acctMap, coordRows, safeRows };
     }
 
     function renderSummary() {
@@ -371,7 +387,7 @@
         animateNumber(document.getElementById('kpiPendingTransfers'), pendingTr.reduce((s, t) => s + Number(t.amount || 0), 0), '', ' EGP');
         document.getElementById('kpiPendingCount').textContent = `${pendingTr.length} awaiting (+${pendingBranch.length} branch)`;
 
-        const { techCash, coordCash, acctCash, safeBal } = computeBalances();
+        const { techCash, coordCash, safeBal } = computeBalances();
         const overdue = activeUnsettledList().filter(u => u.payment_method === 'cash' && ageDays(u.tx_date) > 3).length;
         const totCredit = totalTechCredits();
 
@@ -380,11 +396,13 @@
             ? `${overdue} >3d · Credit owed: ${fmt(totCredit)} EGP`
             : `${overdue} order(s) older than 3 days`;
         animateNumber(document.getElementById('balCoords'), coordCash, '', ' EGP');
-        animateNumber(document.getElementById('balAccts'), acctCash, '', ' EGP');
-        document.getElementById('balAcctsFoot').textContent = pendingBranch.length > 0
-            ? `${pendingBranch.length} handover(s) pending confirm`
-            : 'Main branch cash before Safe';
         animateNumber(document.getElementById('balSafe'), safeBal, '', ' EGP');
+        const safeFoot = document.getElementById('balSafeFoot');
+        if (safeFoot) {
+            safeFoot.textContent = pendingBranch.length > 0
+                ? `${pendingBranch.length} branch handover(s) pending confirm`
+                : 'Accountants + verified Visa / transfers';
+        }
 
         // Per-user draft scoping
         const myDrafts = txs.filter(t => t.commit_status === 'draft' && String(t.created_by || '').toLowerCase() === me);
@@ -649,8 +667,67 @@
         }
     }
 
+    function checkDuplicateReceipts() {
+        const warnEl = document.getElementById('receiptDupWarn');
+        if (!warnEl) return;
+        const editId = String(document.getElementById('entryId').value || '');
+        const draftReceipts = new Map();
+        state.transactions.forEach(t => {
+            if (t.commit_status !== 'draft' || String(t.id) === editId) return;
+            const list = Array.isArray(t.draft_allocations) ? t.draft_allocations : [];
+            list.forEach(a => {
+                const rc = String(a?.receipt_number || '').trim().toLowerCase();
+                if (rc) draftReceipts.set(rc, `Draft Tx #${t.id} (${t.created_by})`);
+            });
+        });
+
+        const inputs = [...document.querySelectorAll('.alloc-receipt-input')];
+        const counts = new Map();
+        inputs.forEach(inp => {
+            const v = inp.value.trim().toLowerCase();
+            if (v) counts.set(v, (counts.get(v) || 0) + 1);
+        });
+
+        const warnings = [];
+        inputs.forEach(inp => {
+            const raw = inp.value.trim();
+            const key = raw.toLowerCase();
+            const wrap = inp.closest('.alloc-receipt-wrap');
+            let isDup = false;
+            if (key) {
+                if ((counts.get(key) || 0) > 1) {
+                    isDup = true;
+                    warnings.push(`#${raw} entered more than once above`);
+                }
+                if (state.receiptIndex.has(key)) {
+                    isDup = true;
+                    warnings.push(`#${raw} already used in ${state.receiptIndex.get(key)}`);
+                } else if (draftReceipts.has(key)) {
+                    isDup = true;
+                    warnings.push(`#${raw} already used in ${draftReceipts.get(key)}`);
+                }
+            }
+            if (wrap) wrap.classList.toggle('is-dup', isDup);
+        });
+
+        const uniq = [...new Set(warnings)];
+        if (uniq.length > 0) {
+            warnEl.style.display = 'block';
+            warnEl.innerHTML = `⚠️ <strong>Duplicate Receipt Warning:</strong> ${uniq.map(esc).join(' · ')} (you can still save if intentional).`;
+        } else {
+            warnEl.style.display = 'none';
+            warnEl.textContent = '';
+        }
+    }
+
     function populateAllocations(tech, cashAmount, savedAllocs = null) {
         const list = document.getElementById('allocList');
+        // Preserve typed receipt numbers across re-renders (e.g. when typing amount)
+        const currentReceipts = {};
+        document.querySelectorAll('.alloc-receipt-input').forEach(inp => {
+            if (inp.dataset.cid) currentReceipts[String(inp.dataset.cid)] = inp.value;
+        });
+
         const orders = activeUnsettledList().filter(u => String(u.person_username || '').toLowerCase() === String(tech || '').toLowerCase() && u.payment_method === 'cash');
         const availCredit = getTechCreditBalance(tech);
         const wrapCredit = document.getElementById('wrapApplyCredit');
@@ -668,30 +745,49 @@
         if (orders.length === 0) {
             list.innerHTML = '<div style="font-size:12px; color:var(--text-muted);">No unsettled cash orders for this tech.</div>';
             updateOverpayHint(tech, cashAmount, chkCredit.checked);
+            checkDuplicateReceipts();
             return;
         }
 
         const savedIds = Array.isArray(savedAllocs) && savedAllocs.length > 0
             ? new Set(savedAllocs.map(a => String(a.collection_tx_id)))
             : null;
+        const savedReceiptMap = {};
+        if (Array.isArray(savedAllocs)) {
+            savedAllocs.forEach(a => {
+                if (a && a.collection_tx_id && a.receipt_number) {
+                    savedReceiptMap[String(a.collection_tx_id)] = String(a.receipt_number);
+                }
+            });
+        }
 
         let left = effectiveAmt;
         list.innerHTML = orders.map(o => {
             const shouldCheck = savedIds ? savedIds.has(String(o.id)) : (left > 0);
             const alloc = shouldCheck ? Math.min(Number(o.remaining_amount), Math.max(0, left)) : 0;
             if (shouldCheck) left -= alloc;
+            const rcptVal = savedIds
+                ? (savedReceiptMap[String(o.id)] ?? '')
+                : (currentReceipts[String(o.id)] ?? '');
             return `
-                <label class="alloc-row">
-                    <span style="display:flex; align-items:center; gap:7px;">
-                        <input type="checkbox" class="alloc-chk" data-cid="${o.id}" data-so="${esc(o.so)}" data-rem="${o.remaining_amount}" ${shouldCheck ? 'checked' : ''}>
-                        <span><strong><code>${esc(o.so)}</code></strong> · ${esc(o.tx_date)} (${ageDays(o.tx_date)}d)</span>
+                <div class="alloc-row">
+                    <span class="alloc-left">
+                        <span class="alloc-receipt-wrap" title="Customer paper receipt number (optional)">
+                            <span>#</span>
+                            <input type="text" class="alloc-receipt-input" data-cid="${o.id}" placeholder="Receipt #" value="${esc(rcptVal)}" autocomplete="off">
+                        </span>
+                        <label class="alloc-check-label">
+                            <input type="checkbox" class="alloc-chk" data-cid="${o.id}" data-so="${esc(o.so)}" data-rem="${o.remaining_amount}" ${shouldCheck ? 'checked' : ''}>
+                            <span><strong><code>${esc(o.so)}</code></strong> · ${esc(o.tx_date)} (${ageDays(o.tx_date)}d)</span>
+                        </label>
                     </span>
-                    <strong>${fmt(alloc)} / ${fmt(o.remaining_amount)} EGP</strong>
-                </label>
+                    <strong style="white-space:nowrap;">${fmt(alloc)} / ${fmt(o.remaining_amount)} EGP</strong>
+                </div>
             `;
         }).join('');
 
         updateOverpayHint(tech, cashAmount, chkCredit.checked);
+        checkDuplicateReceipts();
     }
 
     function openEntryModal(type, editRow = null, presetTech = null, presetAmt = null) {
@@ -808,27 +904,18 @@
                     <tbody>${coordRows.map(r => `<tr class="${r.dir === 'in' ? 'row-in' : 'row-out'}"><td><span class="dir-badge ${r.dir}">${r.dir === 'in' ? '▲ IN' : '▼ OUT'}</span></td><td><strong>${esc(r.holder)}</strong></td><td>${esc(r.date)}</td><td>${esc(r.from)}</td><td><code>${esc(r.ref || '—')}</code></td><td><span class="amt ${r.dir}">${r.dir === 'in' ? '+' : ''}${fmt(r.amount)} EGP</span></td><td>${esc(r.comment || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty-state">No committed coordinator holdings yet.</td></tr>'}</tbody>
                     <tfoot><tr><td colspan="5">Total Held by Coordinators</td><td>${fmt(coordCash)} EGP</td><td>${coordRows.length} row(s)</td></tr></tfoot>
                 </table></div>`;
-        } else if (kind === 'accts') {
-            const { acctCash, acctMap, acctRows } = computeBalances();
-            titleEl.textContent = '🧾 Held by Accountants (Main Branch) — Cash Breakdown';
-            subEl.textContent = 'Verified branch handovers + direct tech visits minus payouts & Safe deposits';
-            bodyEl.innerHTML = `
-                <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit, minmax(170px,1fr));">${Object.entries(acctMap).map(([n, a]) => `<div class="kpi-card is-info"><div class="kpi-title">${esc(n)}</div><div class="kpi-value" style="font-size:19px;">${fmt(a)} EGP</div></div>`).join('')}</div>
-                <div class="breakdown-table-wrap"><table class="breakdown-table">
-                    <thead><tr><th>Flow</th><th>Accountant</th><th>Date</th><th>From / To</th><th>SO / Ref</th><th>Amount</th><th>Comment</th></tr></thead>
-                    <tbody>${acctRows.map(r => `<tr class="${r.dir === 'in' ? 'row-in' : 'row-out'}"><td><span class="dir-badge ${r.dir}">${r.dir === 'in' ? '▲ IN' : '▼ OUT'}</span></td><td><strong>${esc(r.holder)}</strong></td><td>${esc(r.date)}</td><td>${esc(r.from)}</td><td><code>${esc(r.ref || '—')}</code></td><td><span class="amt ${r.dir}">${r.dir === 'in' ? '+' : ''}${fmt(r.amount)} EGP</span></td><td>${esc(r.comment || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty-state">No committed accountant holdings yet.</td></tr>'}</tbody>
-                    <tfoot><tr><td colspan="5">Total Held by Accountants</td><td style="color:var(--info);">${fmt(acctCash)} EGP</td><td>${acctRows.length} row(s)</td></tr></tfoot>
-                </table></div>`;
         } else if (kind === 'safe') {
-            const { safeBal, safeRows } = computeBalances();
-            titleEl.textContent = '🏦 Company Safe (Treasury) — Breakdown';
-            subEl.textContent = 'Committed Safe deposits and verified Visa/bank transfers';
+            const { safeBal, acctMap, safeRows } = computeBalances();
+            titleEl.textContent = '🏦 Company Treasury (Accountants / Safe) — Breakdown';
+            subEl.textContent = 'Cash received by accountants + verified Visa/bank transfers (minus accountant payouts)';
+            const acctCards = Object.entries(acctMap).map(([n, a]) => `<div class="kpi-card is-info"><div class="kpi-title">${esc(n)}</div><div class="kpi-value" style="font-size:19px;">${fmt(a)} EGP</div></div>`).join('');
             bodyEl.innerHTML = `
-                <div class="breakdown-summary-bar"><span style="font-size:12px; color:var(--text-muted);">Committed vault balance</span><strong style="font-size:18px; color:var(--in);">${fmt(safeBal)} EGP</strong></div>
+                <div class="breakdown-summary-bar"><span style="font-size:12px; color:var(--text-muted);">Total Company Treasury</span><strong style="font-size:18px; color:var(--in);">${fmt(safeBal)} EGP</strong></div>
+                ${acctCards ? `<div class="kpi-grid" style="grid-template-columns:repeat(auto-fit, minmax(170px,1fr)); margin-bottom:10px;">${acctCards}</div>` : ''}
                 <div class="breakdown-table-wrap"><table class="breakdown-table">
                     <thead><tr><th>Flow</th><th>Date</th><th>Method</th><th>Source</th><th>Ref</th><th>Amount</th><th>Comment</th></tr></thead>
-                    <tbody>${safeRows.map(r => `<tr class="row-in"><td><span class="dir-badge in">▲ IN</span></td><td>${esc(r.date)}</td><td>${methodBadge(r.method)}</td><td><strong>${esc(r.source)}</strong></td><td><code>${esc(r.ref || '—')}</code></td><td><span class="amt in">+${fmt(r.amount)} EGP</span></td><td>${esc(r.comment || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty-state">No vault deposits yet.</td></tr>'}</tbody>
-                    <tfoot><tr><td colspan="5">Total Safe Balance</td><td style="color:var(--in);">${fmt(safeBal)} EGP</td><td>${safeRows.length} row(s)</td></tr></tfoot>
+                    <tbody>${safeRows.map(r => `<tr class="${r.dir === 'out' ? 'row-out' : 'row-in'}"><td><span class="dir-badge ${r.dir === 'out' ? 'out' : 'in'}">${r.dir === 'out' ? '▼ OUT' : '▲ IN'}</span></td><td>${esc(r.date)}</td><td>${methodBadge(r.method)}</td><td><strong>${esc(r.source)}</strong></td><td><code>${esc(r.ref || '—')}</code></td><td><span class="amt ${r.dir === 'out' ? 'out' : 'in'}">${r.dir === 'out' ? '' : '+'}${fmt(r.amount)} EGP</span></td><td>${esc(r.comment || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty-state">No treasury entries yet.</td></tr>'}</tbody>
+                    <tfoot><tr><td colspan="5">Total Treasury Balance</td><td style="color:var(--in);">${fmt(safeBal)} EGP</td><td>${safeRows.length} row(s)</td></tr></tfoot>
                 </table></div>`;
         } else if (kind.startsWith('flow_')) {
             if (kind === 'flow_verified' || kind === 'flow_pending') {
@@ -891,7 +978,6 @@
     document.getElementById('btnAddIn').addEventListener('click', () => openEntryModal('handover'));
     document.getElementById('btnAddOut').addEventListener('click', () => openEntryModal('payout'));
     document.getElementById('btnBranchTransfer').addEventListener('click', () => openEntryModal('branch_transfer'));
-    document.getElementById('btnSafeTransfer').addEventListener('click', () => openEntryModal('safe_transfer'));
 
     document.getElementById('entryPerson').addEventListener('change', () => {
         if (document.getElementById('entryType').value === 'handover') {
@@ -914,6 +1000,11 @@
             const cashAmt = document.getElementById('entryAmount').value;
             const applyCr = document.getElementById('chkApplyCredit').checked;
             updateOverpayHint(tech, cashAmt, applyCr);
+        }
+    });
+    document.getElementById('allocList').addEventListener('input', (e) => {
+        if (e.target.classList.contains('alloc-receipt-input')) {
+            checkDuplicateReceipts();
         }
     });
     document.getElementById('btnAutoFifo').addEventListener('click', () => populateAllocations(document.getElementById('entryPerson').value, document.getElementById('entryAmount').value));
@@ -946,10 +1037,13 @@
             document.querySelectorAll('.alloc-chk:checked').forEach(c => {
                 const take = Math.min(Number(c.dataset.rem), Math.max(0, left));
                 if (take > 0) {
+                    const rcptInp = document.querySelector(`.alloc-receipt-input[data-cid="${c.dataset.cid}"]`);
+                    const receiptNumber = rcptInp ? rcptInp.value.trim() : '';
                     draftAllocs.push({
                         collection_tx_id: Number(c.dataset.cid),
                         allocated_amount: take,
-                        so: c.dataset.so || ''
+                        so: c.dataset.so || '',
+                        receipt_number: receiptNumber
                     });
                     left -= take;
                 }
@@ -1063,10 +1157,12 @@
             const list = Array.isArray(d.draft_allocations) ? d.draft_allocations : [];
             list.forEach(a => {
                 if (a && a.collection_tx_id && Number(a.allocated_amount) > 0) {
+                    const rcpt = String(a.receipt_number || '').trim();
                     allocRows.push({
                         settlement_tx_id: d.id,
                         collection_tx_id: Number(a.collection_tx_id),
-                        allocated_amount: Number(a.allocated_amount)
+                        allocated_amount: Number(a.allocated_amount),
+                        receipt_number: rcpt || null
                     });
                 }
             });
@@ -1092,7 +1188,7 @@
                 .eq('id', vId)
                 .eq('entry_type', 'branch_transfer');
             if (error) return toast('Receive failed: ' + error.message);
-            toast('✓ Branch cash received into your Accountant balance.');
+            toast('✓ Branch cash received directly into Company Treasury.');
             await loadData();
         } else if (rId) {
             const { error } = await sb.from('wallet_transactions')
@@ -1131,27 +1227,195 @@
     document.getElementById('btnCloseReceiptModal').addEventListener('click', closeReceipt);
     document.getElementById('btnDoneReceiptModal').addEventListener('click', closeReceipt);
 
-    // Export Excel
+    // Export Excel Modal (Start/End Date, Locked Only, 1 SO per row + Receipt # + TxID)
+    const exportModal = document.getElementById('exportExcelModal');
+    const closeExportModal = () => exportModal.classList.remove('open');
+    document.getElementById('btnCloseExportModal').addEventListener('click', closeExportModal);
+    document.getElementById('btnCancelExport').addEventListener('click', closeExportModal);
+    exportModal.addEventListener('click', (e) => { if (e.target === exportModal) closeExportModal(); });
+
     document.getElementById('btnExportExcel').addEventListener('click', () => {
         if (!window.XLSX) return toast('Excel library not loaded.');
-        const rows = activeTxList().map(t => ({
-            Date: t.tx_date, Flow: t.direction.toUpperCase(), Type: t.entry_type, Method: t.payment_method,
-            Person: t.person_username, Counterparty: t.counterparty_username, Recipient: t.recipient_name,
-            SO: t.so, Amount: Number(t.amount), CreditApplied: Number(t.credit_applied || 0),
-            Status: t.commit_status, Verification: t.verification_status, CreatedBy: t.created_by,
-            Test: t.is_test ? 'YES' : 'NO', Comment: t.comment
-        }));
-        const ws = window.XLSX.utils.json_to_sheet(rows);
-        const wb = window.XLSX.utils.book_new();
-        window.XLSX.utils.book_append_sheet(wb, ws, 'Accounting_Ledger');
-        window.XLSX.writeFile(wb, `KE_Accounting_${TODAY}.xlsx`);
+        document.getElementById('exportStartDate').value = MONTH_START;
+        document.getElementById('exportEndDate').value = TODAY;
+        document.getElementById('exportStatusMsg').textContent = '';
+        exportModal.classList.add('open');
     });
 
-    // Wire all 9 clickable KPI cards
+    async function fetchCommittedRangeForExport(startDate, endDate) {
+        const PAGE = 1000;
+        let from = 0;
+        const all = [];
+        while (true) {
+            let q = sb.from('wallet_transactions')
+                .select('id, tx_date, direction, entry_type, payment_method, person_username, counterparty_username, recipient_name, amount, credit_applied, draft_allocations, so, category, comment, verification_status, commit_status, is_test, created_by')
+                .eq('commit_status', 'committed')
+                .gte('tx_date', startDate)
+                .lte('tx_date', endDate)
+                .order('tx_date', { ascending: true })
+                .order('id', { ascending: true })
+                .range(from, from + PAGE - 1);
+            if (!state.includeTest) {
+                q = q.eq('is_test', false).gte('tx_date', state.goLiveDate);
+            }
+            const { data, error } = await q;
+            if (error) throw error;
+            if (!data || data.length === 0) break;
+            all.push(...data);
+            if (data.length < PAGE) break;
+            from += PAGE;
+        }
+        return all;
+    }
+
+    async function fetchAllocationsBySettlementIds(ids) {
+        const out = [];
+        const CHUNK = 150;
+        for (let i = 0; i < ids.length; i += CHUNK) {
+            const slice = ids.slice(i, i + CHUNK);
+            const { data, error } = await sb.from('wallet_settlement_allocations')
+                .select('settlement_tx_id, collection_tx_id, allocated_amount, receipt_number')
+                .in('settlement_tx_id', slice);
+            if (error) throw error;
+            if (data) out.push(...data);
+        }
+        return out;
+    }
+
+    async function fetchSoMapByCollectionIds(cids) {
+        const map = new Map();
+        const CHUNK = 150;
+        for (let i = 0; i < cids.length; i += CHUNK) {
+            const slice = cids.slice(i, i + CHUNK);
+            const { data, error } = await sb.from('wallet_transactions')
+                .select('id, so')
+                .in('id', slice);
+            if (error) throw error;
+            (data || []).forEach(r => map.set(Number(r.id), r.so || ''));
+        }
+        return map;
+    }
+
+    document.getElementById('btnConfirmExportExcel').addEventListener('click', async () => {
+        const startDate = document.getElementById('exportStartDate').value;
+        const endDate = document.getElementById('exportEndDate').value;
+        const statusEl = document.getElementById('exportStatusMsg');
+        const btn = document.getElementById('btnConfirmExportExcel');
+        if (!startDate || !endDate) return toast('Select both Start and End dates.');
+        if (startDate > endDate) return toast('Start Date cannot be after End Date.');
+
+        btn.disabled = true;
+        statusEl.textContent = 'Fetching locked transactions from Supabase...';
+        try {
+            const txs = await fetchCommittedRangeForExport(startDate, endDate);
+            if (txs.length === 0) {
+                statusEl.textContent = 'No locked transactions found in this date range.';
+                btn.disabled = false;
+                return;
+            }
+
+            const handoverIds = txs.filter(t => t.entry_type === 'handover').map(t => t.id);
+            statusEl.textContent = `Expanding ${handoverIds.length} handover(s) into 1 row per SO...`;
+            const allocs = handoverIds.length > 0 ? await fetchAllocationsBySettlementIds(handoverIds) : [];
+            const allocBySettlement = new Map();
+            const collectionIds = new Set();
+            allocs.forEach(a => {
+                const sid = Number(a.settlement_tx_id);
+                if (!allocBySettlement.has(sid)) allocBySettlement.set(sid, []);
+                allocBySettlement.get(sid).push(a);
+                collectionIds.add(Number(a.collection_tx_id));
+            });
+            const soMap = collectionIds.size > 0 ? await fetchSoMapByCollectionIds([...collectionIds]) : new Map();
+
+            const rows = [];
+            txs.forEach(t => {
+                const base = {
+                    TxID: t.id,
+                    Date: t.tx_date,
+                    Flow: String(t.direction || '').toUpperCase(),
+                    Type: t.entry_type,
+                    Method: t.payment_method,
+                    Person: t.person_username,
+                    Counterparty: t.counterparty_username,
+                    Recipient: t.recipient_name
+                };
+                if (t.entry_type === 'handover') {
+                    const dbAllocs = allocBySettlement.get(Number(t.id)) || [];
+                    const draftList = Array.isArray(t.draft_allocations) ? t.draft_allocations : [];
+                    const draftByCid = new Map(draftList.map(d => [Number(d.collection_tx_id), d]));
+
+                    if (dbAllocs.length > 0) {
+                        let sumAlloc = 0;
+                        dbAllocs.forEach(a => {
+                            const cid = Number(a.collection_tx_id);
+                            const amt = Number(a.allocated_amount || 0);
+                            sumAlloc += amt;
+                            const fallback = draftByCid.get(cid);
+                            rows.push({
+                                ...base,
+                                SO: soMap.get(cid) || (fallback ? fallback.so : '') || '',
+                                ReceiptNo: a.receipt_number || (fallback ? fallback.receipt_number : '') || '',
+                                Amount: amt,
+                                CreditApplied: 0,
+                                Status: t.commit_status,
+                                Verification: t.verification_status,
+                                CreatedBy: t.created_by,
+                                Test: t.is_test ? 'YES' : 'NO',
+                                Comment: t.comment
+                            });
+                        });
+                        const totalTendered = Number(t.amount || 0) + Number(t.credit_applied || 0);
+                        const remainder = Math.round((totalTendered - sumAlloc) * 100) / 100;
+                        if (remainder > 0.009) {
+                            rows.push({
+                                ...base,
+                                Type: 'handover_overpayment_credit',
+                                SO: 'CREDIT',
+                                ReceiptNo: '',
+                                Amount: remainder,
+                                CreditApplied: Number(t.credit_applied || 0),
+                                Status: t.commit_status,
+                                Verification: t.verification_status,
+                                CreatedBy: t.created_by,
+                                Test: t.is_test ? 'YES' : 'NO',
+                                Comment: `Overpayment / credit remainder — ${t.comment || ''}`
+                            });
+                        }
+                        return;
+                    }
+                }
+                rows.push({
+                    ...base,
+                    SO: t.so,
+                    ReceiptNo: '',
+                    Amount: Number(t.amount || 0),
+                    CreditApplied: Number(t.credit_applied || 0),
+                    Status: t.commit_status,
+                    Verification: t.verification_status,
+                    CreatedBy: t.created_by,
+                    Test: t.is_test ? 'YES' : 'NO',
+                    Comment: t.comment
+                });
+            });
+
+            const ws = window.XLSX.utils.json_to_sheet(rows);
+            const wb = window.XLSX.utils.book_new();
+            window.XLSX.utils.book_append_sheet(wb, ws, 'Accounting_Ledger');
+            window.XLSX.writeFile(wb, `KE_Accounting_${startDate}_to_${endDate}.xlsx`);
+            closeExportModal();
+            toast(`Exported ${rows.length} row(s) (${startDate} → ${endDate}).`);
+        } catch (err) {
+            statusEl.textContent = 'Export failed: ' + (err.message || err);
+        } finally {
+            btn.disabled = false;
+        }
+    });
+
+    // Wire all clickable KPI cards
     [
         ['cardFlowIn', 'flow_in'], ['cardFlowOut', 'flow_out'], ['cardFlowNet', 'flow_net'],
         ['cardFlowVerified', 'flow_verified'], ['cardFlowPending', 'flow_pending'],
-        ['cardBalTechs', 'techs'], ['cardBalCoords', 'coords'], ['cardBalAccts', 'accts'], ['cardBalSafe', 'safe']
+        ['cardBalTechs', 'techs'], ['cardBalCoords', 'coords'], ['cardBalSafe', 'safe']
     ].forEach(([id, kind]) => {
         const el = document.getElementById(id);
         if (!el) return;

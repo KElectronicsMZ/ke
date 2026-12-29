@@ -121,15 +121,10 @@
                         <div class="kpi-value" id="balCoords">0 EGP</div>
                         <div class="kpi-foot"><span>Received from techs, not yet at branch</span><span class="kpi-drill-hint">Details →</span></div>
                     </div>
-                    <div class="kpi-card is-clickable" id="cardBalAccts" role="button" tabindex="0">
-                        <div class="kpi-title"><span>Held by Accountants</span><span>🧾</span></div>
-                        <div class="kpi-value" style="color:var(--info);" id="balAccts">0 EGP</div>
-                        <div class="kpi-foot"><span id="balAcctsFoot">Main branch cash before Safe</span><span class="kpi-drill-hint">Details →</span></div>
-                    </div>
                     <div class="kpi-card border-beam is-clickable" id="cardBalSafe" role="button" tabindex="0">
-                        <div class="kpi-title"><span>Company Safe (Treasury)</span><span>🏦</span></div>
+                        <div class="kpi-title"><span>Company Treasury (Accountants / Safe)</span><span>🏦</span></div>
                         <div class="kpi-value" style="color:var(--in);" id="balSafe">0 EGP</div>
-                        <div class="kpi-foot"><span>Committed vault balance</span><span class="kpi-drill-hint">Details →</span></div>
+                        <div class="kpi-foot"><span id="balSafeFoot">Received by accountants + verified transfers</span><span class="kpi-drill-hint">Details →</span></div>
                     </div>
                 </div>
             </div>
@@ -143,8 +138,8 @@
                 <span class="tab-count" id="tabDraftCount">0</span>
             </button>
             <button type="button" class="tab-btn" data-view="wallets" data-acl-tab="can_view_all_wallets">👥 Staff Wallets</button>
-            <button type="button" class="tab-btn" data-view="transfers" data-acl-tab="can_verify_transfers">
-                💳 Visa / Transfers
+            <button type="button" class="tab-btn" data-view="transfers" data-acl-tab="approvals_tab" id="tabApprovals">
+                ✓ Approvals (Branch &amp; Transfers)
                 <span class="tab-count" id="tabTransferCount">0</span>
             </button>
         </nav>
@@ -213,8 +208,7 @@
                     <div class="toolbar">
                         <button type="button" class="btn btn-in" id="btnAddIn">▲ Record IN (Receive)</button>
                         <button type="button" class="btn btn-out" id="btnAddOut">▼ Record OUT (Pay/Spend)</button>
-                        <button type="button" class="btn" id="btnBranchTransfer" title="Send coordinator cash to Main Branch Accountant">⇄ Send to Main Branch</button>
-                        <button type="button" class="btn" id="btnSafeTransfer" title="Deposit cash into Company Safe (Treasury)">🏦 Safe Transfer</button>
+                        <button type="button" class="btn" id="btnBranchTransfer" title="Send coordinator cash to Main Branch Accountant (counts directly in Treasury when received)">⇄ Send to Main Branch</button>
                         <button type="button" class="btn btn-shimmer" id="btnCommitDrafts">🔒 Lock My Drafts</button>
                     </div>
                 </div>
@@ -325,6 +319,7 @@
                         <button type="button" class="btn" id="btnAutoFifo" style="padding:3px 9px; font-size:11px;">Auto FIFO</button>
                     </div>
                     <div class="alloc-list" id="allocList"></div>
+                    <div id="receiptDupWarn" style="display:none; margin-top:6px; padding:8px 10px; border-radius:8px; background:var(--warn-bg); border:1px solid rgba(245,158,11,0.45); color:var(--warn); font-size:12px;"></div>
                     <div id="overpayHint" style="display:none; margin-top:6px; padding:8px 10px; border-radius:8px; background:var(--info-bg); border:1px solid rgba(56,189,248,0.4); color:var(--info); font-size:12px;"></div>
                 </div>
                 <div class="field-row" id="wrapOutFields" style="display:none;">
@@ -398,6 +393,36 @@
             <div class="modal-body" id="balanceModalBody"></div>
             <div class="modal-foot">
                 <button type="button" class="btn" id="btnDoneBalanceModal">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- EXCEL EXPORT MODAL -->
+    <div class="modal-backdrop" id="exportExcelModal">
+        <div class="modal-card" style="max-width:440px;">
+            <div class="modal-head">
+                <h3>⬇ Export Accounting Excel</h3>
+                <button type="button" class="btn" id="btnCloseExportModal" style="padding:4px 9px;">✕</button>
+            </div>
+            <div class="modal-body">
+                <p style="margin:0 0 12px; font-size:12px; color:var(--text-muted);">
+                    Exports <strong>Locked (Committed)</strong> records directly from Supabase with <strong>one row per SO</strong> (multi-order handovers are split automatically with their Receipt # and TxID).
+                </p>
+                <div class="field-row">
+                    <div class="field">
+                        <label>Start Date</label>
+                        <input type="date" id="exportStartDate">
+                    </div>
+                    <div class="field">
+                        <label>End Date</label>
+                        <input type="date" id="exportEndDate">
+                    </div>
+                </div>
+                <div id="exportStatusMsg" style="margin-top:8px; font-size:12px; color:var(--text-muted);"></div>
+            </div>
+            <div class="modal-foot">
+                <button type="button" class="btn" id="btnCancelExport">Cancel</button>
+                <button type="button" class="btn btn-in" id="btnConfirmExportExcel">⬇ Download .xlsx</button>
             </div>
         </div>
     </div>

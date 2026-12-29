@@ -31,6 +31,7 @@ This document explains how the `accounting/` folder works, how it connects to th
 | `wallet_settlement_allocations` | Links a committed `handover` row (`settlement_tx_id`) to one or more `collection` rows (`collection_tx_id`) with `allocated_amount`. |
 | `wallet_unsettled_collections_view` | View returning `collection` rows whose `remaining_amount > 0` after subtracting allocations. |
 | `wallet_tech_credits_view` | View computing per-technician overpayment / change-owed credits (`credit_earned - credit_used - credit_returned`). |
+| `split_wallet_collection()` | Atomic `SECURITY DEFINER` RPC splitting one committed cash `collection` row into `cash` (remaining) + `visa`/`bank_transfer` (`pending_verification`) via single-use `app.allow_wallet_split` trigger flag. |
 
 ---
 
@@ -43,14 +44,13 @@ flowchart LR
     C["Customer"] --> T["Technician<br/>(Cash on Hand / Credit)"]
 
     T -- "Visa / Bank Transfer<br/>(+ receipt proof)" --> PEND_TR["Pending Transfers Queue"]
-    PEND_TR -- "Accountant Verify" --> SAFE["Company Safe<br/>(Treasury)"]
+    PEND_TR -- "Accountant Verify" --> SAFE["Company Treasury<br/>(Accountants / Safe)"]
 
     T -- "Path A: handover" --> COORD["Coordinator<br/>(Branch / Field Holder)"]
-    COORD -- "branch_transfer<br/>(pending -> accept)" --> ACCT["Main Branch Accountant<br/>(Holder / Verifier)"]
+    COORD -- "branch_transfer<br/>(lock draft → pending → accept)" --> SAFE
 
-    T -- "Path B: handover<br/>(direct visit to main branch)" --> ACCT
+    T -- "Path B: handover<br/>(direct visit to main branch)" --> SAFE
 
-    ACCT -- "safe_transfer" --> SAFE
     T -. "Overpayment (paid > owed)<br/>stores wallet credit" .-> CRED["Tech Credit Balance<br/>(auto-applied to next collection)"]
 ```
 
@@ -62,17 +62,19 @@ flowchart LR
    - Other coordinators' drafts on other PCs remain untouched as `draft`.
    - Draft SO allocations must be stored in Supabase (not browser `localStorage['ke_acct_draft_allocs']`) so switching PCs never loses allocation data.
 
-2. **Two Valid Cash-Handoff Paths:**
+2. **Two Valid Cash-Handoff Paths (Accountant = Treasury):**
    - **Path A (Via Coordinator):**
-     1. Technician hands cash to Coordinator → Coordinator records `handover` (`draft` → locks own drafts). Cash enters **Held by Coordinators**.
-     2. Coordinator sends cash to Main Branch → Coordinator creates `branch_transfer` (`verification_status = 'pending_verification'`).
-     3. Main Branch Accountant counts cash and clicks **Receive** (or **Reject**). Once received, Coordinator balance decreases and Accountant balance increases.
-     4. Accountant deposits into **Company Safe (Treasury)** via `safe_transfer`.
+     1. Technician hands cash to Coordinator → Coordinator records `handover` (optional paper `receipt_number` per SO; warns on duplicates) → locks own drafts. Cash enters **Held by Coordinators**.
+     2. Coordinator sends cash to Main Branch → Coordinator creates `branch_transfer` (`verification_status = 'pending_verification'`) and **locks draft**.
+     3. Main Branch Accountant opens **Approvals (Branch & Transfers)**, counts cash, and clicks **Receive** (or **Reject**). Once received, Coordinator balance decreases and **Company Treasury** increases immediately.
    - **Path B (Direct to Main Branch):**
      1. Technician visits Main Branch and hands cash directly to an Accountant.
      2. Accountant records `handover` directly from the technician.
-     3. Because the receiver has the Accountant role, cash lands directly in the **Accountants** bucket (skipping Coordinator & `branch_transfer`).
-     4. Accountant deposits into **Company Safe (Treasury)** via `safe_transfer` (or optional direct-to-safe action).
+     3. Because the receiver has the Accountant role, cash lands directly in **Company Treasury** (no extra `safe_transfer` step).
+
+3. **Excel Export (Locked Only, Date Range, 1 SO per Row):**
+   - Clicking **⬇ Excel** opens a **Start Date / End Date** modal that queries Supabase directly (paginated, no 2,000-row cap) for **`commit_status = 'committed'`** rows only.
+   - Multi-SO `handover` rows are expanded into **one row per SO** using `wallet_settlement_allocations` (including `TxID`, `SO`, and `ReceiptNo`), plus an extra `handover_overpayment_credit` row if there was overpayment/no-change remainder.
 
 3. **Technician Overpayment / No Change Flow:**
    - Example: Technician owes `350 EGP`, hands over `400 EGP`, and coordinator/accountant has no `50 EGP` change.
@@ -117,11 +119,13 @@ flowchart TD
 | **Held by Coordinators** | Over **committed** rows: `+amount` for `handover` (`cash`), `-amount` for `payout` / `expense` (`cash`), `-amount` for `safe_transfer`. *(Note: `handover`/`payout` attribute to `counterparty_username \|\| created_by`; `safe_transfer` attributes to `person_username \|\| created_by`.)* |
 | **Company Safe (Treasury)** | Over **committed** rows: `+amount` for `safe_transfer` + `+amount` for `collection` where `payment_method !== 'cash'` and `verification_status === 'verified'`. |
 
-### Known Gaps in Current Implementation (To Be Fixed)
-- **Global draft commit:** `btnConfirmCommit` locks **all** open `draft` rows across every coordinator/PC instead of filtering by `created_by === me`.
-- **Overpayment dropped:** Extra cash beyond allocated SO amounts (e.g., `400` paid on `350` owed) is NOT stored as a tech wallet credit today.
-- **No Coordinator → Accountant handoff:** No separate Accountant bucket and no `branch_transfer` acceptance step.
-- **`safe_transfer` sender hardcoded to `me`:** Cannot specify which coordinator handed cash over; cross-user safe deposits push the accountant's personal balance negative.
-- **`localStorage` draft allocations:** `ke_acct_draft_allocs` is browser-local and gets lost if committed from another PC.
-- **500-row ledger cap:** `loadData()` queries `wallet_transactions` with `.limit(500)`, which will truncate older committed rows from client-side balance calculations once total rows exceed 500.
-- **Two gallery cards are placeholders:** `Payroll, Advances & Commissions` and `Bank Reconciliation & Closing` are draft UI cards only.
+### Known Gaps / Resolved Items (`v5.13`)
+- **Resolved — Global draft commit:** `btnConfirmCommit` now locks **only** `created_by === me` drafts.
+- **Resolved — Overpayment dropped:** Extra cash beyond allocated SO amounts is now tracked in `wallet_tech_credits_view` with `credit_applied` and `credit_return`.
+- **Resolved — Coordinator → Accountant handoff:** Separate **Held by Accountants** KPI bucket + `branch_transfer` queue with Receive/Reject confirmation.
+- **Resolved — `localStorage` draft allocations:** Replaced with `wallet_transactions.draft_allocations` JSONB column in Supabase.
+- **Resolved — Split Payment (Part Cash + Part Visa/Transfer):** Implemented via `split_wallet_collection()` RPC + inline split UI inside `#myWalletModal` (verified live on `test_tech` SO `test123`: `250 EGP` → `150 EGP` cash + `100 EGP` Visa).
+- **Resolved — Per-user button visibility & Settings tooltips:** `accounting.js` now **hides** unauthorized buttons (`display: none`) and `js/settings.js` has `can_branch_transfer`, `can_receive_branch_cash`, and hover tooltips (`?`) for all 13 checkboxes.
+- **Remaining caveats:**
+  - `loadData()` queries `wallet_transactions` with `.limit(2000)` (consider server-side aggregation/RPC once volume grows past 2,000 rows).
+  - Two gallery cards (`Payroll, Advances & Commissions` and `Bank Reconciliation & Closing`) are draft UI placeholders only.

@@ -576,17 +576,19 @@
     // --- SECTION 5C: ACCOUNTING & WALLET ACL ---
     // ==========================================
     const WALLET_PERM_ITEMS = [
-        { key: 'can_open_accounting', label: 'Open Accounting Portal (#btnAccounting)' },
-        { key: 'gallery_cash_collection', label: 'Gallery: Money Collection & Cash Flow' },
-        { key: 'gallery_payroll_advances', label: 'Gallery: Payroll & Advances (Draft)' },
-        { key: 'gallery_bank_closing', label: 'Gallery: Bank Reconciliation & Closing (Draft)' },
-        { key: 'can_view_all_wallets', label: 'View All Staff Wallets' },
-        { key: 'can_record_in', label: 'Record Cash IN (Receive Handovers)' },
-        { key: 'can_record_out', label: 'Record Cash OUT (Pay / Spend)' },
-        { key: 'can_verify_transfers', label: 'Verify Visa / Bank Transfers' },
-        { key: 'can_transfer_safe', label: 'Transfer Coordinator ↔ Company Safe' },
-        { key: 'can_commit_ledger', label: 'Send to Database (Commit & Lock)' },
-        { key: 'can_export_reports', label: 'Export Excel Cashbox Reports' }
+        { key: 'can_open_accounting', label: 'Open Accounting Portal (#btnAccounting)', tip: 'Shows the Accounting button in the main Hub menu and allows this user to open accounting/accounting.html. Turning it off blocks portal access completely.' },
+        { key: 'gallery_cash_collection', label: 'Gallery: Money Collection & Cash Flow', tip: 'Shows the Money Collection & Cash Flow module card and Ledger tab so this user can view the cashbox and daily IN/OUT ledger.' },
+        { key: 'gallery_payroll_advances', label: 'Gallery: Payroll & Advances (Draft)', tip: 'Shows the upcoming Payroll, Advances & Commissions placeholder card in the Accounting Gallery Hub (future module).' },
+        { key: 'gallery_bank_closing', label: 'Gallery: Bank Reconciliation & Closing (Draft)', tip: 'Shows the upcoming Bank Reconciliation & Closing placeholder card in the Accounting Gallery Hub (future module).' },
+        { key: 'can_view_all_wallets', label: 'View All Staff Wallets', tip: 'Shows the Staff Wallets tab listing every technician\'s unsettled cash-in-hand SOs, aging badges, and overpayment credit balances.' },
+        { key: 'can_record_in', label: 'Record Cash IN (Receive Handovers)', tip: 'Shows the "Record IN (Receive)" and "Collect" buttons so this user can receive cash handovers from technicians (FIFO/manual SO allocation). Turn off for view-only users.' },
+        { key: 'can_record_out', label: 'Record Cash OUT (Pay / Spend)', tip: 'Shows the "Record OUT (Pay/Spend)" and "Return Credit" buttons for recording payouts/expenses (driver, office boy, parts) and returning overpayment change to technicians.' },
+        { key: 'can_verify_transfers', label: 'Verify Visa / Bank Transfers', tip: 'Shows the Visa / Transfers tab and lets this user click "Verify Received" or "Reject" on customer Visa/bank transfer receipt proofs (verified amounts enter Company Safe).' },
+        { key: 'can_branch_transfer', label: 'Send Cash to Main Branch Accountant', tip: 'Shows the "⇄ Send to Main Branch" button so a coordinator can send collected cash to a Main Branch accountant (starts as pending until received).' },
+        { key: 'can_receive_branch_cash', label: 'Receive Cash from Coordinators (Main Branch)', tip: 'Shows "✓ Receive Cash" and "✕ Reject" buttons in Branch Cash Handovers so a Main Branch accountant can accept cash sent by coordinators into the Accountant balance.' },
+        { key: 'can_transfer_safe', label: 'Transfer to Company Safe (Treasury)', tip: 'Shows the "🏦 Safe Transfer" button allowing this user (typically Main Branch Accountants / Admins only) to deposit cash into the Company Safe (Treasury).' },
+        { key: 'can_commit_ledger', label: 'Lock My Drafts (Send to Database)', tip: 'Shows the "🔒 Lock My Drafts" button allowing this user to permanently commit and lock ONLY their own draft rows to Supabase (making them immutable).' },
+        { key: 'can_export_reports', label: 'Export Excel Cashbox Reports', tip: 'Shows the "⬇ Excel" button in the top bar so this user can download the full Accounting ledger as an .xlsx spreadsheet.' }
     ];
 
     const walletUserSelect = document.getElementById('walletUserSelectDropdown');
@@ -671,9 +673,12 @@
 
             const perms = (userProfile && userProfile.wallet_permissions) || {};
             walletPermsContainer.innerHTML = WALLET_PERM_ITEMS.map(item => `
-                <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:13px;">
+                <label title="${(item.tip || '').replace(/"/g, '&quot;')}" style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:13px; position:relative;">
                     <input type="checkbox" data-wperm="${item.key}" ${perms[item.key] === true ? 'checked' : ''} style="width:17px; height:17px;">
-                    <span>${item.label}</span>
+                    <span style="display:inline-flex; align-items:center; gap:6px;">
+                        ${item.label}
+                        <span aria-hidden="true" style="display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px; border-radius:50%; font-size:10px; font-weight:800; background:rgba(16,185,129,0.16); color:#059669; border:1px solid rgba(16,185,129,0.45); cursor:help;">?</span>
+                    </span>
                 </label>
             `).join('');
         });

@@ -119,7 +119,12 @@
                     <div class="kpi-card is-clickable" id="cardBalCoords" role="button" tabindex="0">
                         <div class="kpi-title"><span>Held by Coordinators</span><span>🧑‍💼</span></div>
                         <div class="kpi-value" id="balCoords">0 EGP</div>
-                        <div class="kpi-foot"><span>Received from techs, not yet in Safe</span><span class="kpi-drill-hint">Details →</span></div>
+                        <div class="kpi-foot"><span>Received from techs, not yet at branch</span><span class="kpi-drill-hint">Details →</span></div>
+                    </div>
+                    <div class="kpi-card is-clickable" id="cardBalAccts" role="button" tabindex="0">
+                        <div class="kpi-title"><span>Held by Accountants</span><span>🧾</span></div>
+                        <div class="kpi-value" style="color:var(--info);" id="balAccts">0 EGP</div>
+                        <div class="kpi-foot"><span id="balAcctsFoot">Main branch cash before Safe</span><span class="kpi-drill-hint">Details →</span></div>
                     </div>
                     <div class="kpi-card border-beam is-clickable" id="cardBalSafe" role="button" tabindex="0">
                         <div class="kpi-title"><span>Company Safe (Treasury)</span><span>🏦</span></div>
@@ -208,8 +213,9 @@
                     <div class="toolbar">
                         <button type="button" class="btn btn-in" id="btnAddIn">▲ Record IN (Receive)</button>
                         <button type="button" class="btn btn-out" id="btnAddOut">▼ Record OUT (Pay/Spend)</button>
-                        <button type="button" class="btn" id="btnSafeTransfer">⇄ Safe Transfer</button>
-                        <button type="button" class="btn btn-shimmer" id="btnCommitDrafts">🔒 Send to Database</button>
+                        <button type="button" class="btn" id="btnBranchTransfer" title="Send coordinator cash to Main Branch Accountant">⇄ Send to Main Branch</button>
+                        <button type="button" class="btn" id="btnSafeTransfer" title="Deposit cash into Company Safe (Treasury)">🏦 Safe Transfer</button>
+                        <button type="button" class="btn btn-shimmer" id="btnCommitDrafts">🔒 Lock My Drafts</button>
                     </div>
                 </div>
                 <div class="toolbar" style="margin-bottom:14px;">
@@ -251,8 +257,17 @@
             </div>
         </section>
 
-        <!-- VIEW 4: VISA / TRANSFERS -->
+        <!-- VIEW 4: VISA / TRANSFERS & BRANCH HANDOVERS -->
         <section id="view-transfers" class="view-section">
+            <div class="panel" style="margin-bottom:16px;">
+                <div class="panel-head">
+                    <div>
+                        <h2>Branch Cash Handovers (Coordinator → Accountant)</h2>
+                        <span style="font-size:12px; color:var(--text-muted);">Cash sent by coordinators awaiting confirmation from a Main Branch accountant</span>
+                    </div>
+                </div>
+                <div class="transfer-grid" id="branchHandoversGrid"></div>
+            </div>
             <div class="panel">
                 <div class="panel-head">
                     <div>
@@ -291,8 +306,18 @@
                     </div>
                 </div>
                 <div class="field" id="wrapTechSelect">
-                    <label>From Technician / Staff</label>
+                    <label id="lblEntryPerson">From Technician / Staff</label>
                     <select id="entryPerson"></select>
+                </div>
+                <div class="field" id="wrapTargetAccountant" style="display:none;">
+                    <label>Send To (Main Branch Accountant)</label>
+                    <select id="entryTargetAccountant"></select>
+                </div>
+                <div class="field" id="wrapApplyCredit" style="display:none;">
+                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:600; color:var(--info);">
+                        <input type="checkbox" id="chkApplyCredit">
+                        <span id="lblApplyCredit">Apply available wallet credit (0 EGP)</span>
+                    </label>
                 </div>
                 <div class="field" id="wrapAllocations">
                     <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -300,6 +325,7 @@
                         <button type="button" class="btn" id="btnAutoFifo" style="padding:3px 9px; font-size:11px;">Auto FIFO</button>
                     </div>
                     <div class="alloc-list" id="allocList"></div>
+                    <div id="overpayHint" style="display:none; margin-top:6px; padding:8px 10px; border-radius:8px; background:var(--info-bg); border:1px solid rgba(56,189,248,0.4); color:var(--info); font-size:12px;"></div>
                 </div>
                 <div class="field-row" id="wrapOutFields" style="display:none;">
                     <div class="field">
@@ -334,7 +360,7 @@
     <div class="modal-backdrop" id="commitModal">
         <div class="modal-card" style="max-width:460px;">
             <div class="modal-head">
-                <h3>🔒 Send Today's Draft to Database</h3>
+                <h3>🔒 Lock My Drafts to Database</h3>
                 <button type="button" class="btn" id="btnCloseCommitModal" style="padding:4px 9px;">✕</button>
             </div>
             <div class="modal-body" id="commitSummaryBody"></div>

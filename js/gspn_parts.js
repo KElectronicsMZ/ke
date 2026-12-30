@@ -2370,10 +2370,18 @@ function openFromJob(job, initialKeywords = "") {
     renderPartsList();
 
     modal.classList.add("is-open");
+    syncSideBySideLayout();
+}
+
+function syncSideBySideLayout() {
+    const partsOpen = Boolean(el("gspnPartsModal")?.classList.contains("is-open"));
+    const detailsOpen = el("detailsModal")?.style.display === "flex";
+    document.body.classList.toggle("parts-side-by-side-open", partsOpen && detailsOpen);
 }
 
 function closePartsModal() {
     el("gspnPartsModal")?.classList.remove("is-open");
+    syncSideBySideLayout();
 }
 
 function updateViewModeBtns() {

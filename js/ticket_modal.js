@@ -757,6 +757,10 @@ const executeModalClose = () => {
     activeUploadsCount = 0;   // Reset the upload lock
     
     detailsModal.style.display = 'none';
+    document.body.classList.remove('parts-side-by-side-open');
+    if (window.GspnPartsUI && typeof window.GspnPartsUI.closePartsModal === 'function') {
+        window.GspnPartsUI.closePartsModal();
+    }
     if (currentModalHasLock && currentModalLockedSo) {
         releaseTicketLock(currentModalLockedSo);
     }

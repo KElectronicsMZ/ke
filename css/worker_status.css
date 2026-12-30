@@ -853,6 +853,65 @@
 /* Mobile-first #gspnPartsModal */
 .gspn-parts-modal { max-width: 1120px; width: 96vw; max-height: 90vh; }
 
+/* Desktop side-by-side layout: #detailsModal (left 48%) + #gspnPartsModal (right 52%) */
+@media (min-width: 1024px) {
+    body.parts-side-by-side-open {
+        overflow: hidden;
+    }
+
+    body.parts-side-by-side-open #detailsModal {
+        left: 0;
+        right: auto;
+        width: 48vw;
+        height: 100vh;
+        padding: 12px 6px 12px 12px;
+        background: rgba(0, 0, 0, 0.72);
+        align-items: stretch;
+        justify-content: stretch;
+        overflow: hidden;
+        box-sizing: border-box;
+    }
+
+    body.parts-side-by-side-open #detailsModal .modal-content {
+        width: 100%;
+        max-width: none;
+        height: calc(100vh - 24px);
+        max-height: calc(100vh - 24px);
+        margin: 0;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        box-sizing: border-box;
+    }
+
+    body.parts-side-by-side-open #detailsModal .modal-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+    }
+
+    body.parts-side-by-side-open #gspnPartsModal.is-open {
+        left: 48vw;
+        right: 0;
+        width: 52vw;
+        height: 100vh;
+        padding: 12px 12px 12px 6px;
+        background: rgba(0, 0, 0, 0.72);
+        align-items: stretch;
+        justify-content: stretch;
+        box-sizing: border-box;
+    }
+
+    body.parts-side-by-side-open #gspnPartsModal .gspn-parts-modal {
+        width: 100%;
+        max-width: none;
+        height: calc(100vh - 24px);
+        max-height: calc(100vh - 24px);
+        margin: 0;
+        box-sizing: border-box;
+    }
+}
+
 .gspn-parts-toolbar {
     display: flex;
     flex-wrap: wrap;

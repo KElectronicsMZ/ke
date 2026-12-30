@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.19'; // Send orders.branch to GSPN for single-order sync tasks
+const CACHE_NAME = 'ke-tech-cache-v5.21'; // Label Inspector AI Scan button & tracking_permissions ACL
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [
@@ -23,10 +23,13 @@ const ASSETS_TO_CACHE = [
     './js/monitor-dashboard.js',
     './js/callcenter.js',
     './js/settings.js',
-    './js/tracking_ai_shared.js',
-    './js/tracking.js',
-    './js/tracking_image_audit.js',
-    './js/parts_catalog_sync.js',
+    './tracking/tracking.html',
+    './tracking/tracking.css',
+    './tracking/tracking_bootstrap.js',
+    './tracking/tracking_ai_shared.js',
+    './tracking/tracking.js',
+    './tracking/tracking_image_audit.js',
+    './tracking/parts_catalog_sync.js',
     './js/assignation.js',
     './js/myteam.js',
     './js/drivers_fleet.js',

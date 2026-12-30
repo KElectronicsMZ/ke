@@ -622,6 +622,7 @@ document.addEventListener('DOMContentLoaded', () => {
             btnCancel: document.getElementById('btnCancelImageLabel'),
             btnDone: document.getElementById('btnSaveImageLabelOnly'),
             btnGspn: document.getElementById('btnSaveImageLabelAndGspn'),
+            btnAiScan: document.getElementById('btnImgLabelAiScan'),
         };
     }
 
@@ -828,6 +829,7 @@ document.addEventListener('DOMContentLoaded', () => {
         els.btnCancel?.addEventListener('click', closeModal);
         els.btnDone?.addEventListener('click', () => saveModelSerial(false));
         els.btnGspn?.addEventListener('click', () => saveModelSerial(true));
+        els.btnAiScan?.addEventListener('click', runLabelAiScan);
         els.modal.addEventListener('click', (e) => {
             if (e.target === els.modal) closeModal();
         });
@@ -862,6 +864,174 @@ document.addEventListener('DOMContentLoaded', () => {
         els.viewport.addEventListener('pointercancel', endDrag);
     }
 
+    const LABEL_AI_OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+    const LABEL_AI_KEY_STORAGE = 'ke_ai_audit_openrouter_key';
+    const LABEL_AI_MODEL_STORAGE = 'ke_ai_img_model';
+    const LABEL_AI_DEFAULT_MODEL = 'meta-llama/llama-4-scout';
+    const LABEL_AI_SYSTEM_PROMPT = `You are a high-precision OCR & inspection assistant for K-Electronics (Samsung Authorized Service Center in Egypt).
+Inspect ONE image uploaded for a Samsung repair order.
+Return ONLY a valid JSON object (no markdown fences) with these exact keys:
+{
+  "image_type": "label" | "invoice" | "error_screen" | "device_photo" | "part_photo" | "other",
+  "model": "EXACT uppercase model code with NO spaces or version code appended, or empty string",
+  "version_code": "4-char BOM/version code like FA01/XA03 if present, else empty string",
+  "serial": "EXACT uppercase S/N (usually 15 alphanumeric chars, NO spaces or hyphens) as printed, or empty string",
+  "quality_note": "short note if blurry, cut off, or not a device label"
+}
+Rules:
+- Put the main Samsung Model Code (e.g. UA50BU8000UXEG, WW80TA046AX, RT46K6100S8) in "model" and separate 4-char Version/BOM code in "version_code".
+- Transcribe S/N EXACTLY as printed (watch 0 vs O, 1 vs I vs L, 5 vs S, 8 vs B, 2 vs Z). Never invent missing characters.
+- Do NOT confuse FCC ID, voltage/wattage, EAN/UPC barcode, or part number with Serial Number.`;
+
+    function parseLabelAiJson(raw) {
+        const text = String(raw || '').trim();
+        if (!text) return null;
+        try { return JSON.parse(text); } catch (_e) {}
+        const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        if (fence) {
+            try { return JSON.parse(fence[1].trim()); } catch (_e) {}
+        }
+        const first = text.indexOf('{');
+        const last = text.lastIndexOf('}');
+        if (first >= 0 && last > first) {
+            try { return JSON.parse(text.slice(first, last + 1)); } catch (_e) {}
+        }
+        return null;
+    }
+
+    function canUseLabelAiScan() {
+        const user = window.currentUser;
+        if (!user) return false;
+        const roleStr = String(user.role || '').toLowerCase();
+        if (roleStr.includes('admin')) return true;
+        return Boolean(user.tracking_permissions && user.tracking_permissions.label_modal_ai_scan === true);
+    }
+
+    async function refreshLabelAiButtonVisibility() {
+        const { btnAiScan } = getEls();
+        if (!btnAiScan) return;
+        // Apply immediately from cached user state
+        btnAiScan.style.display = canUseLabelAiScan() ? '' : 'none';
+        // Refresh from DB so newly granted/revoked permissions apply without re-login
+        const user = window.currentUser;
+        if (!user || !user.username || typeof supabaseClient === 'undefined') return;
+        const roleStr = String(user.role || '').toLowerCase();
+        if (roleStr.includes('admin')) return;
+        try {
+            const { data } = await supabaseClient
+                .from('profiles')
+                .select('tracking_permissions')
+                .ilike('username', user.username)
+                .maybeSingle();
+            if (data && data.tracking_permissions && typeof data.tracking_permissions === 'object') {
+                user.tracking_permissions = data.tracking_permissions;
+            } else {
+                user.tracking_permissions = {};
+            }
+            btnAiScan.style.display = canUseLabelAiScan() ? '' : 'none';
+        } catch (_err) {
+            // Keep cached permission state on network error
+        }
+    }
+
+    async function runLabelAiScan() {
+        if (!canUseLabelAiScan()) {
+            setStatus('You do not have permission to use AI Scan Label.', 'error');
+            return;
+        }
+        const els = getEls();
+        const imgUrl = els.img ? String(els.img.src || '').trim() : '';
+        if (!imgUrl) {
+            setStatus('No image loaded to scan.', 'error');
+            return;
+        }
+
+        let apiKey = (localStorage.getItem(LABEL_AI_KEY_STORAGE) || '').trim();
+        if (!apiKey) {
+            const entered = prompt('Enter your OpenRouter API Key (saved only in this browser & shared with Tracking Hub):');
+            if (!entered || !entered.trim()) return;
+            apiKey = entered.trim();
+            localStorage.setItem(LABEL_AI_KEY_STORAGE, apiKey);
+        }
+
+        const model = (localStorage.getItem(LABEL_AI_MODEL_STORAGE) || '').trim() || LABEL_AI_DEFAULT_MODEL;
+        const ticket = getOpenTicket();
+        const prevText = els.btnAiScan ? els.btnAiScan.textContent : '';
+        if (els.btnAiScan) {
+            els.btnAiScan.disabled = true;
+            els.btnAiScan.textContent = 'Scanning...';
+        }
+        setStatus(`Scanning label with Vision AI (${model})...`, 'info');
+
+        try {
+            const resp = await fetch(LABEL_AI_OPENROUTER_URL, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${apiKey}`,
+                    'Content-Type': 'application/json',
+                    'HTTP-Referer': window.location.origin || 'https://kesystem.local',
+                    'X-Title': 'KE System Label Inspector AI Scan'
+                },
+                body: JSON.stringify({
+                    model,
+                    temperature: 0,
+                    max_tokens: 400,
+                    messages: [
+                        { role: 'system', content: LABEL_AI_SYSTEM_PROMPT },
+                        {
+                            role: 'user',
+                            content: [
+                                {
+                                    type: 'text',
+                                    text: `Inspect this image for SO ${ticket?.so || ''}. Existing model: ${ticket?.model || ''}, serial: ${ticket?.serial || ''}. Return ONLY JSON.`
+                                },
+                                { type: 'image_url', image_url: { url: imgUrl } }
+                            ]
+                        }
+                    ]
+                })
+            });
+
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+                throw new Error(data?.error?.message || `HTTP ${resp.status}`);
+            }
+
+            const rawContent = data?.choices?.[0]?.message?.content || '';
+            const parsed = parseLabelAiJson(rawContent);
+            if (!parsed || typeof parsed !== 'object') {
+                throw new Error('AI returned unreadable response (not JSON).');
+            }
+
+            const scannedModel = String(parsed.model || '').replace(/\s+/g, '').toUpperCase();
+            const scannedSerial = String(parsed.serial || '').replace(/[\s-]+/g, '').toUpperCase();
+            const imgType = String(parsed.image_type || 'other').toLowerCase();
+            const note = String(parsed.quality_note || '').trim();
+
+            if (scannedModel && els.modelInput) els.modelInput.value = scannedModel;
+            if (scannedSerial && els.serialInput) els.serialInput.value = scannedSerial;
+
+            if (imgType !== 'label' && !scannedModel && !scannedSerial) {
+                setStatus(`Image detected as "${imgType}" — no Model or Serial found.${note ? ' ' + note : ''}`, 'error');
+            } else if (!scannedModel && !scannedSerial) {
+                setStatus(`Scan complete, but no readable Model or Serial was found.${note ? ' ' + note : ''}`, 'error');
+            } else {
+                const parts = [];
+                if (scannedModel) parts.push(`Model: ${scannedModel}`);
+                if (scannedSerial) parts.push(`S/N: ${scannedSerial}`);
+                if (note) parts.push(`Note: ${note}`);
+                setStatus(`AI filled ${parts.join(' · ')} — review before saving.`, 'ok');
+            }
+        } catch (err) {
+            setStatus(`AI Scan failed: ${err.message}`, 'error');
+        } finally {
+            if (els.btnAiScan) {
+                els.btnAiScan.disabled = false;
+                els.btnAiScan.textContent = prevText || '🤖 AI Scan Label';
+            }
+        }
+    }
+
     window.openImageLabelModal = function (url, label) {
         initOnce();
         const els = getEls();
@@ -883,6 +1053,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (els.btnGspn) {
             els.btnGspn.style.display = canGspn ? '' : 'none';
         }
+        refreshLabelAiButtonVisibility();
         if (window.GspnWorkerUI && typeof window.GspnWorkerUI.updateAllIndicators === 'function') {
             window.GspnWorkerUI.updateAllIndicators();
         }

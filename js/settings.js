@@ -713,6 +713,161 @@
     }
 
     // ==========================================
+    // --- SECTION 5D: TRACKING HUB ACL ---
+    // ==========================================
+    const TRACKING_PERM_ITEMS = [
+        {
+            key: 'comment_audit_view',
+            group: 'Technician Comment Audit Dock',
+            label: 'Show Comment Audit Dock',
+            tip: 'Allows this user to see and expand the Technician Comment Audit dock inside tracking/tracking.html (preview logs, search, filter, export CSV).'
+        },
+        {
+            key: 'comment_audit_run_ai',
+            group: 'Technician Comment Audit Dock',
+            label: 'Allow AI Buttons (Comment Audit — Costs Tokens)',
+            tip: 'Shows and enables the "Load & Evaluate SO", "2. Evaluate with AI", and "Re-evaluate This Item" buttons. Turn OFF to prevent this user from triggering paid OpenRouter AI calls.'
+        },
+        {
+            key: 'image_audit_view',
+            group: 'Order Image / Label Scanner Dock',
+            label: 'Show Image / Label Scanner Dock',
+            tip: 'Allows this user to see and expand the Order Image / Label Scanner dock inside tracking/tracking.html (preview order images, search, filter, export CSV).'
+        },
+        {
+            key: 'image_audit_run_ai',
+            group: 'Order Image / Label Scanner Dock',
+            label: 'Allow AI Buttons (Image Scanner — Costs Tokens)',
+            tip: 'Shows and enables the "Load & Scan SO", "Load & Scan List", "2. Scan with Vision AI", and "Re-scan This Image" buttons. Turn OFF to prevent this user from triggering paid Vision AI calls.'
+        },
+        {
+            key: 'catalog_sync_view',
+            group: 'Weekly GSPN Parts Catalog Sync Dock',
+            label: 'Show Weekly Parts Catalog Sync Dock',
+            tip: 'Allows this user to see and expand the Weekly GSPN Parts Catalog Sync dock to scan unique models from orders (read-only preview).'
+        },
+        {
+            key: 'catalog_sync_queue',
+            group: 'Weekly GSPN Parts Catalog Sync Dock',
+            label: 'Allow "Queue Weekly Sync" Button (Creates Worker Job)',
+            tip: 'Shows and enables the "2. Queue Weekly Sync" button that submits a sync_parts_catalog job to gspn_jobs for the Chrome extension worker.'
+        },
+        {
+            key: 'label_modal_ai_scan',
+            group: 'Order Modal — Label Inspector AI',
+            label: 'Allow "AI Scan Label" Button inside Order Details Modal',
+            tip: 'Shows and enables the "AI Scan Label" button inside the Image Label Inspector modal when viewing an order image. When clicked, it calls OpenRouter Vision AI (costs tokens) to read the Model Code and Serial Number directly from the image and fill the two fields.'
+        }
+    ];
+
+    const trackingUserSelect = document.getElementById('trackingUserSelectDropdown');
+    const trackingPermsContainer = document.getElementById('trackingPermsContainer');
+    const saveTrackingPermsBtn = document.getElementById('save-tracking-perms-btn');
+    const trackingPermsSavedMsg = document.getElementById('trackingPermsSavedMsg');
+
+    async function loadTrackingSettingsUsers() {
+        if (!trackingUserSelect) return;
+        const { data: users } = await supabaseClient
+            .from('profiles')
+            .select('username, role')
+            .order('username');
+        if (users) {
+            trackingUserSelect.innerHTML = '<option value="">-- Choose User --</option>';
+            users.forEach(u => {
+                const opt = document.createElement('option');
+                opt.value = u.username;
+                opt.textContent = `${u.username} (${u.role || 'user'})`;
+                trackingUserSelect.appendChild(opt);
+            });
+        }
+    }
+
+    if (btnSettings) {
+        btnSettings.addEventListener('click', loadTrackingSettingsUsers);
+    }
+
+    if (trackingUserSelect && trackingPermsContainer && saveTrackingPermsBtn) {
+        trackingUserSelect.addEventListener('change', async () => {
+            const selectedUser = trackingUserSelect.value;
+            if (!selectedUser) {
+                trackingPermsContainer.style.display = 'none';
+                saveTrackingPermsBtn.style.display = 'none';
+                return;
+            }
+            trackingPermsContainer.innerHTML = '<span style="opacity:0.7;">Loading...</span>';
+            trackingPermsContainer.style.display = 'flex';
+            saveTrackingPermsBtn.style.display = 'block';
+
+            const { data: userProfile, error } = await supabaseClient
+                .from('profiles')
+                .select('tracking_permissions')
+                .eq('username', selectedUser)
+                .maybeSingle();
+
+            if (error) {
+                trackingPermsContainer.innerHTML = `<span style="color:#ef5350; font-size:12px;">Could not load tracking_permissions (${error.message}). Make sure the JSONB column exists on public.profiles.</span>`;
+                saveTrackingPermsBtn.style.display = 'none';
+                return;
+            }
+
+            const perms = (userProfile && userProfile.tracking_permissions) || {};
+            const groups = {};
+            TRACKING_PERM_ITEMS.forEach(item => {
+                if (!groups[item.group]) groups[item.group] = [];
+                groups[item.group].push(item);
+            });
+
+            trackingPermsContainer.innerHTML = Object.entries(groups).map(([groupName, items]) => `
+                <div style="border:1px solid var(--border-color); border-radius:6px; padding:10px 12px; background:var(--card-bg);">
+                    <div style="font-size:12px; font-weight:800; color:#1976d2; margin-bottom:8px; text-transform:uppercase; letter-spacing:0.03em;">${groupName}</div>
+                    <div style="display:flex; flex-direction:column; gap:8px;">
+                        ${items.map(item => {
+                            const safeTip = (item.tip || '').replace(/"/g, '&quot;');
+                            return `
+                                <label class="ke-perm-tooltip-row" title="${safeTip}" style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:13px; position:relative;">
+                                    <input type="checkbox" data-tperm="${item.key}" ${perms[item.key] === true ? 'checked' : ''} style="width:17px; height:17px;">
+                                    <span style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                        <span>${item.label}</span>
+                                        <span class="ke-perm-tip-badge" data-tip="${safeTip}" tabindex="0" role="note" aria-label="${safeTip}">?</span>
+                                    </span>
+                                </label>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `).join('');
+        });
+
+        saveTrackingPermsBtn.addEventListener('click', async () => {
+            const selectedUser = trackingUserSelect.value;
+            if (!selectedUser) return;
+            saveTrackingPermsBtn.disabled = true;
+            saveTrackingPermsBtn.textContent = 'Saving...';
+            const newPerms = {};
+            trackingPermsContainer.querySelectorAll('input[data-tperm]').forEach(cb => {
+                newPerms[cb.dataset.tperm] = cb.checked;
+            });
+            const { error } = await supabaseClient
+                .from('profiles')
+                .update({ tracking_permissions: newPerms })
+                .eq('username', selectedUser);
+            saveTrackingPermsBtn.disabled = false;
+            saveTrackingPermsBtn.textContent = '💾 Save Tracking Permissions';
+            if (error) {
+                alert('Error saving tracking permissions: ' + error.message);
+            } else {
+                if (window.currentUser && window.currentUser.username === selectedUser) {
+                    window.currentUser.tracking_permissions = newPerms;
+                }
+                if (trackingPermsSavedMsg) {
+                    trackingPermsSavedMsg.style.display = 'block';
+                    setTimeout(() => trackingPermsSavedMsg.style.display = 'none', 2500);
+                }
+            }
+        });
+    }
+
+    // ==========================================
     // --- SECTION 6: ADMIN CLEAN-UP ENGINE ---
     // ==========================================
     const cleanupStartDate = document.getElementById('cleanupStartDate');

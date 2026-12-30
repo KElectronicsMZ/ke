@@ -1,0 +1,360 @@
+/* ============================================================================
+   KE System — Standalone Tracking Hub Stylesheet
+   Matches main KE System themes (css/style.css) and isolates Tracking Hub UI.
+   ============================================================================ */
+
+* {
+    box-sizing: border-box;
+}
+
+body.tracking-body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg-color, #121212);
+    color: var(--text-color, #f1f5f9);
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    min-height: 100vh;
+}
+
+.tracking-shell {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.tracking-topbar {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 14px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+.tracking-topbar h1 {
+    margin: 0;
+    font-size: 20px;
+    line-height: 1.2;
+}
+
+.tracking-subtitle {
+    font-size: 12px;
+    opacity: 0.78;
+    margin-top: 4px;
+}
+
+.tracking-topbar-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.tracking-pill {
+    background: rgba(46, 125, 50, 0.16);
+    color: #4caf50;
+    border: 1px solid #2e7d32;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.tracking-user-badge {
+    font-size: 12px;
+    opacity: 0.85;
+    padding: 4px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-color);
+}
+
+.tracking-btn-nav {
+    padding: 8px 14px;
+    cursor: pointer;
+    background: var(--btn-bg);
+    color: var(--text-color);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    font-weight: 700;
+    font-size: 12.5px;
+}
+
+.tracking-btn-nav:hover {
+    filter: brightness(1.08);
+}
+
+.tracking-docks {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.tracking-dock {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.tracking-dock--comment {
+    border-left: 5px solid #1976d2;
+}
+
+.tracking-dock--image {
+    border-left: 5px solid #2e7d32;
+}
+
+.tracking-dock--catalog {
+    border-left: 5px solid #f59e0b;
+}
+
+.tracking-dock > summary {
+    cursor: pointer;
+    padding: 14px 18px;
+    font-size: 15px;
+    font-weight: 700;
+    user-select: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    list-style: revert;
+}
+
+.tracking-dock-desc {
+    font-size: 11.5px;
+    font-weight: 400;
+    opacity: 0.8;
+}
+
+.tracking-dock-body {
+    padding: 14px 16px;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    background: var(--bg-color);
+}
+
+.tracking-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 14px 16px;
+}
+
+.tracking-card h3 {
+    margin: 0 0 8px 0;
+    font-size: 15px;
+}
+
+.tracking-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 14px;
+}
+
+.tracking-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 14px;
+}
+
+.tracking-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px;
+}
+
+.tracking-field-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: flex-end;
+}
+
+.tracking-input,
+.tracking-select,
+.tracking-textarea {
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: var(--bg-color);
+    color: var(--text-color);
+    font-size: 12px;
+}
+
+.tracking-textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font-family: monospace;
+    line-height: 1.45;
+}
+
+.tracking-btn {
+    padding: 8px 14px;
+    cursor: pointer;
+    border-radius: 4px;
+    font-weight: 700;
+    font-size: 12px;
+    border: 1px solid var(--border-color);
+    background: var(--btn-bg);
+    color: var(--text-color);
+}
+
+.tracking-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.tracking-btn-primary {
+    background: #1976d2;
+    color: #fff;
+    border: none;
+}
+
+.tracking-btn-success {
+    background: #2e7d32;
+    color: #fff;
+    border: none;
+}
+
+.tracking-btn-danger {
+    background: #c62828;
+    color: #fff;
+    border: none;
+}
+
+.tracking-progress-box {
+    display: none;
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 12px 16px;
+}
+
+.tracking-progress-track {
+    width: 100%;
+    height: 10px;
+    background: var(--bg-color);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.tracking-progress-fill {
+    width: 0%;
+    height: 100%;
+    background: #2e7d32;
+    transition: width 0.2s ease;
+}
+
+.tracking-table-wrap {
+    overflow-x: auto;
+    max-height: 580px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+}
+
+.tracking-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+.tracking-table thead {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--btn-bg);
+}
+
+.tracking-table th {
+    padding: 8px;
+    border-bottom: 1px solid var(--border-color);
+    text-align: left;
+}
+
+.tracking-table td {
+    border-bottom: 1px solid var(--border-color);
+}
+
+.tracking-empty-state {
+    background: var(--card-bg);
+    border: 1px dashed var(--border-color);
+    border-radius: 10px;
+    padding: 36px 20px;
+    text-align: center;
+    opacity: 0.85;
+}
+
+.tracking-ai-disabled-note {
+    font-size: 11.5px;
+    color: #f59e0b;
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    padding: 5px 10px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Auth Gate Overlay */
+.tracking-auth-gate {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    background: rgba(0, 0, 0, 0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.tracking-auth-card {
+    background: var(--card-bg, #1e293b);
+    color: var(--text-color, #f1f5f9);
+    border: 1px solid var(--border-color, #334155);
+    border-radius: 12px;
+    max-width: 420px;
+    width: 100%;
+    padding: 28px 24px;
+    text-align: center;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+/* Nav arrow buttons in Comment Audit modal */
+.tracking-modal-nav-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+    max-width: 940px;
+}
+
+.tracking-nav-arrow {
+    flex-shrink: 0;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    border: 1px solid var(--border-color);
+    background: var(--card-bg);
+    color: var(--text-color);
+    font-size: 18px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}

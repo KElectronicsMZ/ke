@@ -1143,6 +1143,10 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     });
 
     btnRunSingle?.addEventListener('click', async () => {
+        if (window.trackingPermissions && window.trackingPermissions.image_audit_run_ai === false) {
+            alert('You do not have permission to run Vision AI scans.');
+            return;
+        }
         const so = (singleSoInput?.value || '').trim();
         if (!so) {
             alert('Please paste an SO number first.');
@@ -1191,6 +1195,10 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     });
 
     btnRunMulti?.addEventListener('click', async () => {
+        if (window.trackingPermissions && window.trackingPermissions.image_audit_run_ai === false) {
+            alert('You do not have permission to run Vision AI scans.');
+            return;
+        }
         const soList = parseSoList(multiSosInput?.value || '');
         if (soList.length === 0) {
             alert('Please paste one or more SO numbers first.');
@@ -1231,6 +1239,10 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     });
 
     btnRunBatch?.addEventListener('click', async () => {
+        if (window.trackingPermissions && window.trackingPermissions.image_audit_run_ai === false) {
+            alert('You do not have permission to run Vision AI scans.');
+            return;
+        }
         try {
             if (imgItems.length === 0 || imgItems.every(it => it.imageType !== 'pending' && it.imageType !== 'error')) {
                 setRunningState(true);
@@ -1269,6 +1281,10 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     });
 
     btnRetryOne?.addEventListener('click', async () => {
+        if (window.trackingPermissions && window.trackingPermissions.image_audit_run_ai === false) {
+            alert('You do not have permission to run Vision AI scans.');
+            return;
+        }
         const item = imgItems.find(x => x.id === activeModalItemId);
         if (!item) return;
         try {

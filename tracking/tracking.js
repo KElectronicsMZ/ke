@@ -1234,7 +1234,10 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
             </div>
         `;
 
-        if (btnAuditRetryOne) btnAuditRetryOne.style.display = item.kind === 'feedback' ? 'inline-block' : 'none';
+        if (btnAuditRetryOne) {
+            const canRunAi = !window.trackingPermissions || window.trackingPermissions.comment_audit_run_ai !== false;
+            btnAuditRetryOne.style.display = (canRunAi && item.kind === 'feedback') ? 'inline-block' : 'none';
+        }
         if (btnAuditOpenFullOrder) btnAuditOpenFullOrder.style.display = item.order ? 'inline-block' : 'none';
         modalEl.style.display = 'flex';
     }
@@ -1378,6 +1381,10 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     });
 
     btnRunSingle?.addEventListener('click', async () => {
+        if (window.trackingPermissions && window.trackingPermissions.comment_audit_run_ai === false) {
+            alert('You do not have permission to run AI evaluations in Comment Audit.');
+            return;
+        }
         const so = (singleSoInput?.value || '').trim();
         if (!so) {
             alert('Please paste an SO number first.');
@@ -1423,6 +1430,10 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     });
 
     btnRunBatch?.addEventListener('click', async () => {
+        if (window.trackingPermissions && window.trackingPermissions.comment_audit_run_ai === false) {
+            alert('You do not have permission to run AI evaluations in Comment Audit.');
+            return;
+        }
         try {
             if (auditItems.length === 0 || auditItems.every(it => it.verdict !== 'pending' && it.verdict !== 'error')) {
                 setRunningState(true);
@@ -1473,6 +1484,10 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     });
 
     btnAuditRetryOne?.addEventListener('click', async () => {
+        if (window.trackingPermissions && window.trackingPermissions.comment_audit_run_ai === false) {
+            alert('You do not have permission to run AI evaluations in Comment Audit.');
+            return;
+        }
         const item = auditItems.find(x => x.id === activeModalItemId);
         if (!item || item.kind !== 'feedback') return;
         try {

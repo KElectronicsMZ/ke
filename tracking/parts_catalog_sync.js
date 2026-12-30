@@ -342,6 +342,10 @@
     }
 
     async function queueCatalogSyncJob() {
+        if (window.trackingPermissions && window.trackingPermissions.catalog_sync_queue === false) {
+            setStatusMsg('You do not have permission to queue Weekly Sync jobs.', true);
+            return;
+        }
         const skipEnabled = Boolean(el('catSyncSkipRecent')?.checked);
         const fetchAlts = Boolean(el('catSyncFetchAlts')?.checked);
         const targetModels = scannedModels

@@ -613,6 +613,53 @@ body {
     border-bottom: 1px solid var(--border-color);
 }
 
+/* Instant hover/focus tooltip badge for Settings permission checkboxes */
+.ke-perm-tip-badge {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    font-size: 10px;
+    font-weight: 800;
+    background: rgba(25, 118, 210, 0.16);
+    color: #1976d2;
+    border: 1px solid rgba(25, 118, 210, 0.45);
+    cursor: help;
+    flex-shrink: 0;
+}
+
+.ke-perm-tip-badge::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 280px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: #1e293b;
+    color: #f8fafc;
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: normal;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+    z-index: 9999;
+}
+
+.ke-perm-tip-badge:hover::after,
+.ke-perm-tip-badge:focus::after,
+.ke-perm-tooltip-row:hover .ke-perm-tip-badge::after {
+    opacity: 1;
+}
+
 .modal-footer {
     padding: 15px;
     display: flex;

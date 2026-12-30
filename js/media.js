@@ -882,20 +882,26 @@ Return ONLY a valid JSON object (no markdown fences) with these exact keys in th
 {
   "image_type": "label" | "invoice" | "error_screen" | "device_photo" | "part_photo" | "other",
   "raw_sn_line": "exact text printed on the S/N line AND vertical edge next to QR code",
-  "all_model_candidates": ["every Model / Model Code / Type No. text visible on the label"],
-  "model": "the FULLEST / LONGEST Model Code (always prefer 'Model Code:' over shorter 'Model:' or 'Type No.:')",
+  "model_code_field": "exact single code ONLY if the label literally prints 'Model Code:' (else empty string)",
+  "barcode_model": "any single Samsung model code printed directly above/below the barcode (e.g. WW90T4040CX1AS), else empty string",
+  "all_model_candidates": ["single-token model codes ONLY from Model:, Model Code:, or above the barcode — NEVER from Version No.: or Type No.:"],
+  "model": "the single best FULL Samsung model code (prefer 'Model Code:' field first, otherwise the full barcode model with extra suffix letters over shorter 'MODEL:')",
   "version_code": "4-char Version No / BOM code (e.g. CA01, FA01, XA03) if present, else empty string",
   "serial": "EXACT uppercase 15-char S/N printed after 'S/N:' or 'Serial No.:' (NO spaces or hyphens)",
   "quality_note": "short note if blurry, cut off, or not a device label"
 }
 CRITICAL RULES (MUST FOLLOW):
-1. MODEL CODE:
-   - Samsung labels often print BOTH a short "Model:" (e.g. UA43TU7000U) / "Type No.:" (UA43TU7000) AND a FULL "Model Code:" (e.g. UA43TU7000UXEG).
-   - ALWAYS put all of them in "all_model_candidates" and put the FULLEST / LONGEST "Model Code:" in "model". Do NOT append Version No.
+1. MODEL CODE — TWO COMMON SAMSUNG LABEL LAYOUTS:
+   - Layout A (TV/Display): has "Model Code:" inside the box (e.g. UA43TU7000UXEG), plus shorter "Model:" / "Type No.:" at top, plus a "Version No:" line (e.g. "CA01 / UTU7000 / UTU7000K-U43TK1").
+     -> Put the exact "Model Code:" value (UA43TU7000UXEG) into "model_code_field" and "model".
+     -> NEVER take ANY text from the "Version No:" line (never include slashes "/" or "-U43TK1" style suffixes).
+   - Layout B (Washer/Fridge/HA): often has NO "Model Code:" field — only a short "MODEL:" at top (e.g. WW90T4040CX1) AND the FULL model code printed above the barcode with 2-4 extra letters/digits (e.g. WW90T4040CX1AS).
+     -> Put the barcode model in "barcode_model" and pick that FULL code (WW90T4040CX1AS) as "model".
+   - For Fridge models like RT32K5100S8/MR, keep the 2-letter "/MR" suffix if printed on the Model Code line.
 2. SERIAL NUMBER ("S/N" or "Serial No."):
-   - The Serial Number is COMPLETELY DIFFERENT from the Model Code. It NEVER ends with XEG/SXEG/UXEG and does NOT repeat the model characters.
-   - Standard Samsung TV & HA serials are EXACTLY 15 alphanumeric characters (letters + digits, e.g. 05SB3K5NC00279B), printed directly after "S/N:" inside the box AND often repeated vertically beside the QR code on the right edge.
-   - Watch visually similar characters: 0 (zero) vs O (letter), 1 vs I vs L, 5 vs S, 8 vs B, 2 vs Z.
+   - Completely DIFFERENT from the Model Code. NEVER ends with XEG/SXEG/UXEG and does NOT repeat the model characters.
+   - Standard Samsung TV & HA serials are EXACTLY 15 alphanumeric characters (e.g. 05SB3K5NC00279B or 072F5ESW900049T), printed after "S/N:" and often repeated vertically beside the QR code.
+   - Watch visually similar characters: 0 vs O, 1 vs I vs L, 5 vs S, 8 vs B, 2 vs Z.
    - NEVER copy the Model Code into "serial". NEVER return placeholders like "M000", "N/A", or "UNKNOWN". If unreadable, return "".
 3. If the image is a TV/appliance "Product Information" screen ("معلومات المنتج"), read the full Model Code ("رمز الطراز") and S/N ("الرقم التسلسلي") shown on screen.`;
 
@@ -1068,13 +1074,33 @@ CRITICAL RULES (MUST FOLLOW):
                 throw new Error('AI returned unreadable response (not JSON).');
             }
 
-            // Pick the longest valid model code between parsed.model and all_model_candidates
-            const cleanModel = (v) => String(v || '').replace(/\s+/g, '').replace(/^MODEL(CODE)?:?/i, '').replace(/^TYPENO\.?:?/i, '').toUpperCase();
-            const candidates = [
-                cleanModel(parsed.model),
-                ...(Array.isArray(parsed.all_model_candidates) ? parsed.all_model_candidates.map(cleanModel) : [])
-            ].filter(c => c && !/^(UNKNOWN|N\/A|NONE|-+)$/i.test(c) && !/^[A-Z0-9]+_[A-Z0-9]+$/i.test(c));
-            const scannedModel = candidates.sort((a, b) => b.length - a.length)[0] || '';
+            // Smart Model Code selector:
+            // 1) Prefer explicit "Model Code:" field first (exact single token, never Version No.)
+            // 2) Otherwise prefer full barcode/model token with extra suffix letters over shorter "MODEL:"
+            // 3) Reject any Version No. fragments (strings containing "/" with >2 chars after slash, "-", "_", or spaces)
+            const cleanModelToken = (v) => {
+                const s = String(v || '')
+                    .replace(/\s+/g, '')
+                    .replace(/^MODELCODE:?/i, '')
+                    .replace(/^MODEL:?/i, '')
+                    .replace(/^TYPENO\.?:?/i, '')
+                    .toUpperCase();
+                if (!s) return '';
+                if (/^(UNKNOWN|N\/A|NONE|-+)$/i.test(s)) return '';
+                if (s.includes('_') || s.includes('-')) return '';
+                // Allow at most a 2-letter fridge/HA slash suffix like RT32K5100S8/MR; reject version lines like UA43TU7000/UTU7000K
+                if (s.includes('/') && !/^[A-Z0-9]{6,18}\/[A-Z]{2}$/.test(s)) return '';
+                if (!/^[A-Z0-9]{6,22}(\/[A-Z]{2})?$/.test(s)) return '';
+                return s;
+            };
+            const explicitModelCode = cleanModelToken(parsed.model_code_field);
+            const barcodeModel = cleanModelToken(parsed.barcode_model);
+            const otherCandidates = [
+                barcodeModel,
+                cleanModelToken(parsed.model),
+                ...(Array.isArray(parsed.all_model_candidates) ? parsed.all_model_candidates.map(cleanModelToken) : [])
+            ].filter(Boolean);
+            const scannedModel = explicitModelCode || otherCandidates.sort((a, b) => b.length - a.length)[0] || '';
 
             const rawSerial = String(parsed.serial || '').replace(/[\s-]+/g, '').replace(/^S\/?N:?/i, '').toUpperCase();
             const looksLikeModel = (s, m) => {

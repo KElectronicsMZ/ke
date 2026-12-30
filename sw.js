@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.29'; // Use live google/gemini-2.5-flash-lite with openai/gpt-4o-mini fallback
+const CACHE_NAME = 'ke-tech-cache-v5.30'; // Smart Model Code selector: prefer Model Code field & barcode suffix, reject Version No.
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

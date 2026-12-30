@@ -451,6 +451,7 @@ function openFromCatalogCache() {
     renderPartsList();
     const modal = el("gspnPartsModal");
     if (modal) modal.classList.add("is-open");
+    syncSideBySideLayout();
 }
 
 // ============================================================================

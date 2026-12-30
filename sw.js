@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.21'; // Label Inspector AI Scan button & tracking_permissions ACL
+const CACHE_NAME = 'ke-tech-cache-v5.22'; // Fix side-by-side cached parts modal & deduplicate Settings user fetch
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

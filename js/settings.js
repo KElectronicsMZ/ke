@@ -71,6 +71,8 @@
             if (usersData) {
                 userSelectDropdown.innerHTML = '<option value="">-- Choose User --</option>';
                 if (fleetUserSelectDropdown) fleetUserSelectDropdown.innerHTML = '<option value="">-- Choose User --</option>';
+                const trackingSelect = document.getElementById('trackingUserSelectDropdown');
+                if (trackingSelect) trackingSelect.innerHTML = '<option value="">-- Choose User --</option>';
                 const uniqueRoles = new Set();
 
                 usersData.forEach(u => {
@@ -86,6 +88,13 @@
                         fleetOpt.value = u.username;
                         fleetOpt.textContent = u.username;
                         fleetUserSelectDropdown.appendChild(fleetOpt);
+                    }
+
+                    if (trackingSelect) {
+                        const trackOpt = document.createElement('option');
+                        trackOpt.value = u.username;
+                        trackOpt.textContent = `${u.username} (${u.role || 'user'})`;
+                        trackingSelect.appendChild(trackOpt);
                     }
                     
                     if (userRole && userRole !== 'unassigned') {
@@ -764,27 +773,6 @@
     const trackingPermsContainer = document.getElementById('trackingPermsContainer');
     const saveTrackingPermsBtn = document.getElementById('save-tracking-perms-btn');
     const trackingPermsSavedMsg = document.getElementById('trackingPermsSavedMsg');
-
-    async function loadTrackingSettingsUsers() {
-        if (!trackingUserSelect) return;
-        const { data: users } = await supabaseClient
-            .from('profiles')
-            .select('username, role')
-            .order('username');
-        if (users) {
-            trackingUserSelect.innerHTML = '<option value="">-- Choose User --</option>';
-            users.forEach(u => {
-                const opt = document.createElement('option');
-                opt.value = u.username;
-                opt.textContent = `${u.username} (${u.role || 'user'})`;
-                trackingUserSelect.appendChild(opt);
-            });
-        }
-    }
-
-    if (btnSettings) {
-        btnSettings.addEventListener('click', loadTrackingSettingsUsers);
-    }
 
     if (trackingUserSelect && trackingPermsContainer && saveTrackingPermsBtn) {
         trackingUserSelect.addEventListener('change', async () => {

@@ -879,7 +879,7 @@
     body.parts-side-by-side-open #detailsModal .modal-content {
         width: var(--sbs-left-w);
         max-width: var(--sbs-left-w);
-        height: auto;
+        height: 86vh;
         max-height: 86vh;
         margin: 0;
         overflow: hidden;
@@ -889,7 +889,7 @@
     }
 
     body.parts-side-by-side-open #detailsModal .modal-body {
-        flex: 0 1 auto;
+        flex: 1 1 auto;
         min-height: 0;
         overflow-y: auto;
     }
@@ -911,7 +911,7 @@
         pointer-events: auto;
         width: var(--sbs-right-w);
         max-width: var(--sbs-right-w);
-        height: auto;
+        height: 86vh;
         max-height: 86vh;
         margin: 0;
         display: flex;
@@ -921,9 +921,11 @@
     }
 
     body.parts-side-by-side-open #gspnPartsModal .gspn-modal-body {
-        flex: 0 1 auto;
+        flex: 1 1 auto;
         min-height: 0;
         overflow-y: auto;
+        display: flex;
+        flex-direction: column;
     }
 }
 

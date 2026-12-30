@@ -74,7 +74,8 @@ Your job:
      * Microwave / Oven: MG, MC, MS, ME, MW, NQ, NV, NE, NX, NZ, NK, GE, CE
      * Vacuum: VC, VCC, VS, VR, VU, SC
      * Audio / Mobile: HW, MX, VL, SM-
-     * IMPORTANT: Put the main Model Code in "model" and put any separate 4-char Version/BOM code (e.g. FA01, XA03, CC04, AA01, BD02) in "version_code". Do NOT append the version code to "model".
+     * IMPORTANT: Samsung labels often print BOTH a short "Model:" (e.g. UA43TU7000U) or "Type No.:" (UA43TU7000) at the top AND a FULL "Model Code:" (e.g. UA43TU7000UXEG) inside the bordered box. ALWAYS extract the FULLEST / LONGEST "Model Code:" into "model", and put any separate 4-char Version/BOM code (e.g. CA01, FA01, XA03, CC04, AA01, BD02) in "version_code". Do NOT append the version code to "model".
+     * NEVER return placeholder values like "M000" or "UNKNOWN" as the serial or model.
    - SAMSUNG SERIAL NUMBER ("S/N" or "Serial No.") format:
      * Standard TV & Home Appliance serials are EXACTLY 15 alphanumeric characters (letters + digits, NO spaces or hyphens).
      * Characters 1-7: factory/line/product code

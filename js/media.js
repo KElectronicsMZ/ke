@@ -875,20 +875,29 @@ document.addEventListener('DOMContentLoaded', () => {
     const LABEL_AI_KEY_STORAGE = 'ke_ai_audit_openrouter_key';
     const LABEL_AI_MODEL_STORAGE = 'ke_ai_img_model';
     const LABEL_AI_DEFAULT_MODEL = 'meta-llama/llama-4-scout';
-    const LABEL_AI_SYSTEM_PROMPT = `You are a high-precision OCR & inspection assistant for K-Electronics (Samsung Authorized Service Center in Egypt).
+    const LABEL_AI_SYSTEM_PROMPT = `You are a high-precision OCR assistant for K-Electronics (Samsung Authorized Service Center in Egypt).
 Inspect ONE image uploaded for a Samsung repair order.
 Return ONLY a valid JSON object (no markdown fences) with these exact keys:
 {
   "image_type": "label" | "invoice" | "error_screen" | "device_photo" | "part_photo" | "other",
-  "model": "EXACT uppercase model code with NO spaces or version code appended, or empty string",
-  "version_code": "4-char BOM/version code like FA01/XA03 if present, else empty string",
-  "serial": "EXACT uppercase S/N (usually 15 alphanumeric chars, NO spaces or hyphens) as printed, or empty string",
+  "all_model_candidates": ["every Model / Model Code / Type No. text visible on the label"],
+  "model": "the FULLEST / LONGEST Model Code (always prefer 'Model Code:' over shorter 'Model:' or 'Type No.:')",
+  "version_code": "4-char Version No / BOM code (e.g. CA01, FA01, XA03) if present, else empty string",
+  "serial": "EXACT uppercase S/N (usually 15 alphanumeric chars, NO spaces or hyphens) printed after 'S/N:' or 'Serial No.:'",
   "quality_note": "short note if blurry, cut off, or not a device label"
 }
-Rules:
-- Put the main Samsung Model Code (e.g. UA50BU8000UXEG, WW80TA046AX, RT46K6100S8) in "model" and separate 4-char Version/BOM code in "version_code".
-- Transcribe S/N EXACTLY as printed (watch 0 vs O, 1 vs I vs L, 5 vs S, 8 vs B, 2 vs Z). Never invent missing characters.
-- Do NOT confuse FCC ID, voltage/wattage, EAN/UPC barcode, or part number with Serial Number.`;
+CRITICAL RULES (MUST FOLLOW):
+1. SAMSUNG LABELS OFTEN PRINT TWO OR THREE MODEL LINES:
+   - Top header often has a SHORT "Model:" (e.g. UA43TU7000U) and "Type No.:" (e.g. UA43TU7000).
+   - Inside the lower bordered box is the FULL "Model Code:" (e.g. UA43TU7000UXEG).
+   -> ALWAYS list ALL of them in "all_model_candidates" and put the FULLEST / LONGEST one (the "Model Code:") in "model". Do NOT append the Version No. to "model".
+2. SERIAL NUMBER ("S/N" or "Serial No."):
+   - Look inside the bordered box directly next to "S/N:" AND/OR printed vertically along the right/side edge near the QR code (they show the same S/N).
+   - Samsung TV & HA serials are typically 15 alphanumeric characters (digits + uppercase letters, NO spaces/hyphens, e.g. 05SB3K5NC00279B).
+   - Carefully distinguish: 0 (zero) vs O (letter), 1 vs I vs L, 5 vs S, 8 vs B, 2 vs Z.
+   - NEVER return placeholders like "M000", "N/A", or "UNKNOWN". NEVER guess or invent missing characters.
+   - Do NOT confuse Model Code, Type No., Version No., FCC ID, Voltage/Wattage, EAN/UPC barcode, or Part Number (e.g. BN68-xxxxx) with the Serial Number.
+3. If the image is a TV/appliance "Product Information" screen ("معلومات المنتج"), read the full Model Code ("رمز الطراز") and S/N ("الرقم التسلسلي") shown on screen.`;
 
     function parseLabelAiJson(raw) {
         const text = String(raw || '').trim();
@@ -976,13 +985,33 @@ Rules:
         }
 
         const model = (localStorage.getItem(LABEL_AI_MODEL_STORAGE) || '').trim() || LABEL_AI_DEFAULT_MODEL;
-        const ticket = getOpenTicket();
         const prevText = els.btnAiScan ? els.btnAiScan.textContent : '';
         if (els.btnAiScan) {
             els.btnAiScan.disabled = true;
             els.btnAiScan.textContent = 'Scanning...';
         }
         showStatus(`Scanning label with Vision AI (${model})...`, 'info');
+
+        // If user rotated the image upright, render a rotated JPEG data URL for better OCR (fallback to raw URL)
+        let imagePayloadUrl = imgUrl;
+        if (rotation !== 0 && els.img && els.img.complete && els.img.naturalWidth > 0) {
+            try {
+                const rad = (rotation * Math.PI) / 180;
+                const nw = els.img.naturalWidth;
+                const nh = els.img.naturalHeight;
+                const swap = rotation === 90 || rotation === 270;
+                const canvas = document.createElement('canvas');
+                canvas.width = swap ? nh : nw;
+                canvas.height = swap ? nw : nh;
+                const ctx = canvas.getContext('2d');
+                ctx.translate(canvas.width / 2, canvas.height / 2);
+                ctx.rotate(rad);
+                ctx.drawImage(els.img, -nw / 2, -nh / 2);
+                imagePayloadUrl = canvas.toDataURL('image/jpeg', 0.92);
+            } catch (_canvasErr) {
+                imagePayloadUrl = imgUrl;
+            }
+        }
 
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 30000);
@@ -999,7 +1028,7 @@ Rules:
                 body: JSON.stringify({
                     model,
                     temperature: 0,
-                    max_tokens: 400,
+                    max_tokens: 500,
                     messages: [
                         { role: 'system', content: LABEL_AI_SYSTEM_PROMPT },
                         {
@@ -1007,9 +1036,9 @@ Rules:
                             content: [
                                 {
                                     type: 'text',
-                                    text: `Inspect this image for SO ${ticket?.so || ''}. Existing model: ${ticket?.model || ''}, serial: ${ticket?.serial || ''}. Return ONLY JSON.`
+                                    text: 'Read ALL text on this Samsung label carefully. Return the FULLEST / LONGEST Model Code (prefer "Model Code:" over shorter "Model:" or "Type No.:") and the EXACT S/N (usually 15 chars printed after "S/N:" or vertically beside the QR code). Return ONLY valid JSON.'
                                 },
-                                { type: 'image_url', image_url: { url: imgUrl } }
+                                { type: 'image_url', image_url: { url: imagePayloadUrl } }
                             ]
                         }
                     ]
@@ -1027,10 +1056,19 @@ Rules:
                 throw new Error('AI returned unreadable response (not JSON).');
             }
 
-            const scannedModel = String(parsed.model || '').replace(/\s+/g, '').toUpperCase();
-            const scannedSerial = String(parsed.serial || '').replace(/[\s-]+/g, '').toUpperCase();
+            // Pick the longest valid model code between parsed.model and all_model_candidates
+            const cleanModel = (v) => String(v || '').replace(/\s+/g, '').replace(/^MODEL(CODE)?:?/i, '').replace(/^TYPENO\.?:?/i, '').toUpperCase();
+            const candidates = [
+                cleanModel(parsed.model),
+                ...(Array.isArray(parsed.all_model_candidates) ? parsed.all_model_candidates.map(cleanModel) : [])
+            ].filter(c => c && !/^(UNKNOWN|N\/A|NONE|-+)$/i.test(c) && !/^[A-Z0-9]+_[A-Z0-9]+$/i.test(c));
+            const scannedModel = candidates.sort((a, b) => b.length - a.length)[0] || '';
+
+            const rawSerial = String(parsed.serial || '').replace(/[\s-]+/g, '').toUpperCase();
+            const scannedSerial = /^(M000|N\/A|NONE|UNKNOWN|0+)$/i.test(rawSerial) ? '' : rawSerial;
             const imgType = String(parsed.image_type || 'other').toLowerCase();
             const note = String(parsed.quality_note || '').trim();
+            const ver = String(parsed.version_code || '').trim().toUpperCase();
 
             if (scannedModel && els.modelInput) els.modelInput.value = scannedModel;
             if (scannedSerial && els.serialInput) els.serialInput.value = scannedSerial;
@@ -1042,9 +1080,11 @@ Rules:
             } else {
                 const parts = [];
                 if (scannedModel) parts.push(`Model: ${scannedModel}`);
+                if (ver) parts.push(`Ver: ${ver}`);
                 if (scannedSerial) parts.push(`S/N: ${scannedSerial}`);
+                else parts.push('S/N: not detected');
                 if (note) parts.push(`Note: ${note}`);
-                showStatus(`AI filled ${parts.join(' · ')} — review before saving.`, 'ok');
+                showStatus(`AI filled ${parts.join(' · ')} — review before saving.`, scannedSerial ? 'ok' : 'error');
             }
         } catch (err) {
             const msg = err && err.name === 'AbortError'

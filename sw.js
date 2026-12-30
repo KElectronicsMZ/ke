@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.25'; // Fix setStatus ReferenceError in AI Label Scan, 30s timeout, cache-busting reload
+const CACHE_NAME = 'ke-tech-cache-v5.26'; // Upgrade AI Label OCR to pick full Model Code, ignore M000 anchoring, send rotated image
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

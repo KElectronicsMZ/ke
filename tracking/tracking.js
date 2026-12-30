@@ -370,7 +370,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 0;
         progressBar.style.width = `${pct}%`;
         statusText.textContent = message || `${current} / ${total} (${pct}%)`;
-        const costStr = usageTotals.cost > 0 ? ` • Est. $${usageTotals.cost.toFixed(5)}` : '';
+        const costStr = usageTotals.cost > 0 ? ` • Est. $${usageTotals.cost.toFixed(5)} (×3: $${(usageTotals.cost * 3).toFixed(5)})` : '';
         usageText.textContent = `Tokens: ${usageTotals.prompt_tokens.toLocaleString()} in / ${usageTotals.completion_tokens.toLocaleString()} out${costStr}`;
     }
 
@@ -795,12 +795,25 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         }
 
         const usage = data?.usage || {};
-        usageTotals.prompt_tokens += Number(usage.prompt_tokens) || 0;
-        usageTotals.completion_tokens += Number(usage.completion_tokens) || 0;
-        usageTotals.total_tokens += Number(usage.total_tokens) || 0;
-        if (typeof usage.cost === 'number') {
-            usageTotals.cost += usage.cost;
-        }
+        const pTok = Number(usage.prompt_tokens) || 0;
+        const cTok = Number(usage.completion_tokens) || 0;
+        const tTok = Number(usage.total_tokens) || (pTok + cTok);
+        const itemRawCost = typeof usage.cost === 'number' ? usage.cost : 0;
+        usageTotals.prompt_tokens += pTok;
+        usageTotals.completion_tokens += cTok;
+        usageTotals.total_tokens += tTok;
+        if (itemRawCost > 0) usageTotals.cost += itemRawCost;
+
+        window.TrackingAIShared?.logAiUsageToDb?.({
+            source: 'tracking_comment_audit',
+            so: item?.so || item?.log?.so || null,
+            ai_model: model,
+            prompt_tokens: pTok,
+            completion_tokens: cTok,
+            total_tokens: tTok,
+            raw_cost_usd: itemRawCost,
+            notes: item?.verdict || null
+        });
 
         const content = data?.choices?.[0]?.message?.content || '';
         const parsed = extractJsonObject(content);

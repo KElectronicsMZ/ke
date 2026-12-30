@@ -615,6 +615,7 @@ document.addEventListener('DOMContentLoaded', () => {
             zoomPct: document.getElementById('imgLabelZoomPct'),
             modelInput: document.getElementById('imgLabelModelInput'),
             serialInput: document.getElementById('imgLabelSerialInput'),
+            extractedBox: document.getElementById('imgLabelExtractedBox'),
             statusBox: document.getElementById('imgLabelStatusBox'),
             btnZoomIn: document.getElementById('btnImgLabelZoomIn'),
             btnZoomOut: document.getElementById('btnImgLabelZoomOut'),
@@ -876,34 +877,113 @@ document.addEventListener('DOMContentLoaded', () => {
     const LABEL_AI_MODEL_STORAGE = 'ke_ai_img_model';
     const LABEL_AI_DEFAULT_MODEL = 'google/gemini-2.5-flash-lite';
     const LABEL_AI_FALLBACK_MODEL = 'openai/gpt-4o-mini';
+    const LABEL_AI_COST_MULTIPLIER = 3;
+    const LABEL_AI_PRICING_PER_1M = {
+        'google/gemini-2.5-flash-lite': { input: 0.10, output: 0.40 },
+        'openai/gpt-4o-mini': { input: 0.15, output: 0.60 },
+        'meta-llama/llama-4-scout': { input: 0.10, output: 0.30 },
+        'qwen/qwen3-vl-30b-a3b-instruct': { input: 0.15, output: 0.60 }
+    };
     const LABEL_AI_SYSTEM_PROMPT = `You are a high-precision OCR assistant for K-Electronics (Samsung Authorized Service Center in Egypt).
-Inspect ONE image uploaded for a Samsung repair order.
-Return ONLY a valid JSON object (no markdown fences) with these exact keys in this exact order:
+Inspect ONE image of a Samsung device label (or Product Information screen).
+Extract EVERY readable code / property you can find on the image so a human coordinator can click the exact Model Code and Serial Number with one tap.
+Return ONLY a valid JSON object (no markdown fences) with these exact keys:
 {
   "image_type": "label" | "invoice" | "error_screen" | "device_photo" | "part_photo" | "other",
-  "raw_sn_line": "exact text printed on the S/N line AND vertical edge next to QR code",
-  "model_code_field": "exact single code ONLY if the label literally prints 'Model Code:' (else empty string)",
-  "barcode_model": "any single Samsung model code printed directly above/below the barcode (e.g. WW90T4040CX1AS), else empty string",
-  "all_model_candidates": ["single-token model codes ONLY from Model:, Model Code:, or above the barcode — NEVER from Version No.: or Type No.:"],
-  "model": "the single best FULL Samsung model code (prefer 'Model Code:' field first, otherwise the full barcode model with extra suffix letters over shorter 'MODEL:')",
-  "version_code": "4-char Version No / BOM code (e.g. CA01, FA01, XA03) if present, else empty string",
-  "serial": "EXACT uppercase 15-char S/N printed after 'S/N:' or 'Serial No.:' (NO spaces or hyphens)",
+  "properties": [
+    { "label": "Model Code", "value": "UA43TU7000UXEG" },
+    { "label": "Model", "value": "UA43TU7000U" },
+    { "label": "S/N", "value": "05SB3K5NC00279B" },
+    { "label": "Version No", "value": "CA01" }
+  ],
+  "suggested_model": "best full model code (prefer 'Model Code:' over 'Model:', or full barcode model with suffix letters like WW90T4040CX1AS over WW90T4040CX1), else empty string",
+  "suggested_serial": "EXACT uppercase S/N (usually 15 alphanumeric chars, NO spaces/hyphens), else empty string",
   "quality_note": "short note if blurry, cut off, or not a device label"
 }
-CRITICAL RULES (MUST FOLLOW):
-1. MODEL CODE — TWO COMMON SAMSUNG LABEL LAYOUTS:
-   - Layout A (TV/Display): has "Model Code:" inside the box (e.g. UA43TU7000UXEG), plus shorter "Model:" / "Type No.:" at top, plus a "Version No:" line (e.g. "CA01 / UTU7000 / UTU7000K-U43TK1").
-     -> Put the exact "Model Code:" value (UA43TU7000UXEG) into "model_code_field" and "model".
-     -> NEVER take ANY text from the "Version No:" line (never include slashes "/" or "-U43TK1" style suffixes).
-   - Layout B (Washer/Fridge/HA): often has NO "Model Code:" field — only a short "MODEL:" at top (e.g. WW90T4040CX1) AND the FULL model code printed above the barcode with 2-4 extra letters/digits (e.g. WW90T4040CX1AS).
-     -> Put the barcode model in "barcode_model" and pick that FULL code (WW90T4040CX1AS) as "model".
-   - For Fridge models like RT32K5100S8/MR, keep the 2-letter "/MR" suffix if printed on the Model Code line.
-2. SERIAL NUMBER ("S/N" or "Serial No."):
-   - Completely DIFFERENT from the Model Code. NEVER ends with XEG/SXEG/UXEG and does NOT repeat the model characters.
-   - Standard Samsung TV & HA serials are EXACTLY 15 alphanumeric characters (e.g. 05SB3K5NC00279B or 072F5ESW900049T), printed after "S/N:" and often repeated vertically beside the QR code.
-   - Watch visually similar characters: 0 vs O, 1 vs I vs L, 5 vs S, 8 vs B, 2 vs Z.
-   - NEVER copy the Model Code into "serial". NEVER return placeholders like "M000", "N/A", or "UNKNOWN". If unreadable, return "".
-3. If the image is a TV/appliance "Product Information" screen ("معلومات المنتج"), read the full Model Code ("رمز الطراز") and S/N ("الرقم التسلسلي") shown on screen.`;
+Rules:
+- Put EVERY distinct model code, barcode code, S/N, vertical QR-edge S/N, version code, type no., part code (BNxx/DAxx), and date code as its own item in "properties".
+- Keep each "value" EXACTLY as printed (uppercase, trim spaces).
+- Split "Version No" lines containing "/" into separate items when helpful so the human can see each value cleanly.
+- Do NOT return placeholder values like "M000" or "UNKNOWN".`;
+
+    function estimateAiCostUsd(modelId, usage) {
+        if (usage && typeof usage.cost === 'number' && usage.cost >= 0) {
+            return { rawCost: usage.cost, estimated: false };
+        }
+        const pTok = Number(usage?.prompt_tokens) || 0;
+        const cTok = Number(usage?.completion_tokens) || 0;
+        const rate = LABEL_AI_PRICING_PER_1M[modelId] || { input: 0.15, output: 0.60 };
+        return { rawCost: ((pTok / 1e6) * rate.input) + ((cTok / 1e6) * rate.output), estimated: true };
+    }
+
+    async function logLabelAiUsage(entry) {
+        if (typeof supabaseClient === 'undefined' || !entry) return;
+        try {
+            await supabaseClient.from('ai_usage_log').insert([entry]);
+        } catch (_err) {
+            // Non-blocking audit log
+        }
+    }
+
+    function renderExtractedProperties(props, costInfo, rawMeta) {
+        const els = getEls();
+        if (!els.extractedBox) return;
+        const esc = window.escapeHtml || ((v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+        const list = Array.isArray(props) ? props.filter(p => p && String(p.value || '').trim()) : [];
+        const curModel = (els.modelInput?.value || '').trim().toUpperCase();
+        const curSerial = (els.serialInput?.value || '').trim().toUpperCase();
+        const billedStr = costInfo.billedCost.toFixed(6);
+        const rawStr = costInfo.rawCost.toFixed(6);
+        const estLabel = costInfo.estimated ? '~' : '';
+
+        const rowsHtml = list.length > 0
+            ? list.map((p) => {
+                const lbl = String(p.label || 'Field').trim();
+                const val = String(p.value || '').trim().toUpperCase();
+                const isM = curModel && val === curModel;
+                const isS = curSerial && val === curSerial;
+                return `
+                    <div class="img-label-prop-row">
+                        <div class="img-label-prop-main">
+                            <span class="img-label-prop-label">${esc(lbl)}</span>
+                            <span class="img-label-prop-val">${esc(val)}</span>
+                        </div>
+                        <div class="img-label-prop-actions">
+                            <button type="button" class="img-label-pick-btn is-model ${isM ? 'is-active' : ''}" data-pick-target="model" data-pick-val="${esc(val)}">Model</button>
+                            <button type="button" class="img-label-pick-btn is-serial ${isS ? 'is-active' : ''}" data-pick-target="serial" data-pick-val="${esc(val)}">Serial</button>
+                        </div>
+                    </div>
+                `;
+            }).join('')
+            : '<div style="font-size:12px; opacity:0.75;">No readable properties extracted.</div>';
+
+        els.extractedBox.innerHTML = `
+            <div class="img-label-extracted-head">
+                <span>Extracted Properties (${list.length}) — click <b>Model</b> or <b>Serial</b> to fill</span>
+                <span class="img-label-cost-badge" title="Raw OpenRouter cost multiplied by ${LABEL_AI_COST_MULTIPLIER} to cover retries &amp; redundant scans">
+                    Cost ×${LABEL_AI_COST_MULTIPLIER}: ${estLabel}$${billedStr} (raw $${rawStr} · ${rawMeta.pTok} in / ${rawMeta.cTok} out)
+                </span>
+            </div>
+            <div class="img-label-prop-list">${rowsHtml}</div>
+        `;
+        els.extractedBox.style.display = 'flex';
+
+        els.extractedBox.querySelectorAll('button[data-pick-target]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const target = btn.dataset.pickTarget;
+                const val = String(btn.dataset.pickVal || '').replace(/\s+/g, '').toUpperCase();
+                if (target === 'model' && els.modelInput) {
+                    els.modelInput.value = val;
+                } else if (target === 'serial' && els.serialInput) {
+                    els.serialInput.value = val.replace(/-/g, '');
+                }
+                // Update active highlight pills
+                els.extractedBox.querySelectorAll(`button[data-pick-target="${target}"]`).forEach((b) => {
+                    b.classList.toggle('is-active', b.dataset.pickVal === btn.dataset.pickVal);
+                });
+            });
+        });
+    }
 
     function parseLabelAiJson(raw) {
         const text = String(raw || '').trim();
@@ -1046,7 +1126,7 @@ CRITICAL RULES (MUST FOLLOW):
                                 content: [
                                     {
                                         type: 'text',
-                                        text: 'Read ALL text on this Samsung label carefully. Return the FULLEST / LONGEST Model Code (prefer "Model Code:" over shorter "Model:" or "Type No.:") and the EXACT S/N (usually 15 chars printed after "S/N:" or vertically beside the QR code). Return ONLY valid JSON.'
+                                        text: 'Extract ALL readable text/code properties from this Samsung label into the "properties" array (label + value). Also provide your best suggested_model and suggested_serial. Return ONLY valid JSON.'
                                     },
                                     { type: 'image_url', image_url: { url: imagePayloadUrl } }
                                 ]
@@ -1058,9 +1138,11 @@ CRITICAL RULES (MUST FOLLOW):
                 return { ok: r.ok, status: r.status, data: j };
             };
 
+            let usedModel = model;
             let result = await callOpenRouter(model);
             if (!result.ok && (result.status === 404 || /no longer available|no provider serves/i.test(result.data?.error?.message || '')) && model !== LABEL_AI_FALLBACK_MODEL) {
                 showStatus(`Model ${model} unavailable — retrying with ${LABEL_AI_FALLBACK_MODEL}...`, 'info');
+                usedModel = LABEL_AI_FALLBACK_MODEL;
                 result = await callOpenRouter(LABEL_AI_FALLBACK_MODEL);
             }
             const data = result.data;
@@ -1068,69 +1150,56 @@ CRITICAL RULES (MUST FOLLOW):
                 throw new Error(data?.error?.message || `HTTP ${result.status}`);
             }
 
+            const usage = data?.usage || {};
+            const pTok = Number(usage.prompt_tokens) || 0;
+            const cTok = Number(usage.completion_tokens) || 0;
+            const tTok = Number(usage.total_tokens) || (pTok + cTok);
+            const { rawCost, estimated } = estimateAiCostUsd(usedModel, usage);
+            const billedCost = rawCost * LABEL_AI_COST_MULTIPLIER;
+
             const rawContent = data?.choices?.[0]?.message?.content || '';
             const parsed = parseLabelAiJson(rawContent);
             if (!parsed || typeof parsed !== 'object') {
                 throw new Error('AI returned unreadable response (not JSON).');
             }
 
-            // Smart Model Code selector:
-            // 1) Prefer explicit "Model Code:" field first (exact single token, never Version No.)
-            // 2) Otherwise prefer full barcode/model token with extra suffix letters over shorter "MODEL:"
-            // 3) Reject any Version No. fragments (strings containing "/" with >2 chars after slash, "-", "_", or spaces)
-            const cleanModelToken = (v) => {
-                const s = String(v || '')
-                    .replace(/\s+/g, '')
-                    .replace(/^MODELCODE:?/i, '')
-                    .replace(/^MODEL:?/i, '')
-                    .replace(/^TYPENO\.?:?/i, '')
-                    .toUpperCase();
-                if (!s) return '';
-                if (/^(UNKNOWN|N\/A|NONE|-+)$/i.test(s)) return '';
-                if (s.includes('_') || s.includes('-')) return '';
-                // Allow at most a 2-letter fridge/HA slash suffix like RT32K5100S8/MR; reject version lines like UA43TU7000/UTU7000K
-                if (s.includes('/') && !/^[A-Z0-9]{6,18}\/[A-Z]{2}$/.test(s)) return '';
-                if (!/^[A-Z0-9]{6,22}(\/[A-Z]{2})?$/.test(s)) return '';
-                return s;
-            };
-            const explicitModelCode = cleanModelToken(parsed.model_code_field);
-            const barcodeModel = cleanModelToken(parsed.barcode_model);
-            const otherCandidates = [
-                barcodeModel,
-                cleanModelToken(parsed.model),
-                ...(Array.isArray(parsed.all_model_candidates) ? parsed.all_model_candidates.map(cleanModelToken) : [])
-            ].filter(Boolean);
-            const scannedModel = explicitModelCode || otherCandidates.sort((a, b) => b.length - a.length)[0] || '';
-
-            const rawSerial = String(parsed.serial || '').replace(/[\s-]+/g, '').replace(/^S\/?N:?/i, '').toUpperCase();
-            const looksLikeModel = (s, m) => {
-                if (!s) return false;
-                if (m && s === m) return true;
-                if (/XEG$/i.test(s)) return true;
-                if (m && m.length >= 6 && s.includes(m.slice(2, 8))) return true;
-                return false;
-            };
-            const isBadSerial = /^(M000|N\/A|NONE|UNKNOWN|0+)$/i.test(rawSerial) || looksLikeModel(rawSerial, scannedModel);
-            const scannedSerial = isBadSerial ? '' : rawSerial;
-            const imgType = String(parsed.image_type || 'other').toLowerCase();
+            const props = Array.isArray(parsed.properties) ? parsed.properties : [];
+            const suggestedModel = String(parsed.suggested_model || parsed.model || '').replace(/\s+/g, '').toUpperCase();
+            const suggestedSerial = String(parsed.suggested_serial || parsed.serial || '').replace(/[\s-]+/g, '').toUpperCase();
+            const cleanSerial = /^(M000|N\/A|NONE|UNKNOWN|0+)$/i.test(suggestedSerial) ? '' : suggestedSerial;
+            const cleanModel = /^(UNKNOWN|N\/A|NONE|-+)$/i.test(suggestedModel) ? '' : suggestedModel;
             const note = String(parsed.quality_note || '').trim();
-            const ver = String(parsed.version_code || '').trim().toUpperCase();
+            const imgType = String(parsed.image_type || 'other').toLowerCase();
 
-            if (scannedModel && els.modelInput) els.modelInput.value = scannedModel;
-            if (scannedSerial && els.serialInput) els.serialInput.value = scannedSerial;
+            // Pre-fill suggested values (user can override any field with 1 click on the extracted list!)
+            if (cleanModel && els.modelInput) els.modelInput.value = cleanModel;
+            if (cleanSerial && els.serialInput) els.serialInput.value = cleanSerial;
 
-            if (imgType !== 'label' && !scannedModel && !scannedSerial) {
-                showStatus(`Image detected as "${imgType}" — no Model or Serial found.${note ? ' ' + note : ''}`, 'error');
-            } else if (!scannedModel && !scannedSerial) {
-                showStatus(`Scan complete, but no readable Model or Serial was found.${note ? ' ' + note : ''}`, 'error');
+            renderExtractedProperties(props, { rawCost, billedCost, estimated }, { pTok, cTok });
+
+            // Save usage log (raw & ×3 billed cost) to Supabase ai_usage_log
+            const ticket = getOpenTicket();
+            const username = String(window.currentUser?.username || '').trim().toLowerCase();
+            logLabelAiUsage({
+                source: 'label_inspector',
+                so: ticket?.so ? String(ticket.so) : null,
+                username: username || null,
+                ai_model: usedModel,
+                image_url: imgUrl || null,
+                extracted_model: cleanModel || null,
+                extracted_serial: cleanSerial || null,
+                prompt_tokens: pTok,
+                completion_tokens: cTok,
+                total_tokens: tTok,
+                raw_cost_usd: Number(rawCost.toFixed(8)),
+                billed_cost_usd: Number(billedCost.toFixed(8)),
+                notes: `${imgType}${note ? ' · ' + note : ''}`
+            });
+
+            if (props.length === 0 && !cleanModel && !cleanSerial) {
+                showStatus(`Image detected as "${imgType}" — no readable codes found.${note ? ' ' + note : ''}`, 'error');
             } else {
-                const parts = [];
-                if (scannedModel) parts.push(`Model: ${scannedModel}`);
-                if (ver) parts.push(`Ver: ${ver}`);
-                if (scannedSerial) parts.push(`S/N: ${scannedSerial}`);
-                else parts.push(isBadSerial && rawSerial ? `S/N rejected (looked like model: ${rawSerial})` : 'S/N: not detected');
-                if (note) parts.push(`Note: ${note}`);
-                showStatus(`AI filled ${parts.join(' · ')} — review before saving.`, scannedSerial ? 'ok' : 'error');
+                showStatus(`Extracted ${props.length} propert${props.length === 1 ? 'y' : 'ies'} — click Model or Serial next to any value below to fill.${note ? ' ' + note : ''}`, 'ok');
             }
         } catch (err) {
             const msg = err && err.name === 'AbortError'
@@ -1153,6 +1222,10 @@ CRITICAL RULES (MUST FOLLOW):
         stopJobPoll();
         hideStatus();
         resetView();
+        if (els.extractedBox) {
+            els.extractedBox.style.display = 'none';
+            els.extractedBox.innerHTML = '';
+        }
 
         const ticket = getOpenTicket();
         if (els.soBadge) {

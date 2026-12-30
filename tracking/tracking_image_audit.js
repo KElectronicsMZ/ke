@@ -396,7 +396,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         progressBar.style.width = `${pct}%`;
         statusText.textContent = message || `${current} / ${total} (${pct}%)`;
         const costPrefix = usageTotals.cost_is_estimated ? '~Est. $' : '$';
-        const costStr = usageTotals.cost > 0 ? ` • ${costPrefix}${usageTotals.cost.toFixed(5)}` : '';
+        const costStr = usageTotals.cost > 0 ? ` • ${costPrefix}${usageTotals.cost.toFixed(5)} (×3: ${costPrefix}${(usageTotals.cost * 3).toFixed(5)})` : '';
         usageText.textContent = `Tokens: ${usageTotals.prompt_tokens.toLocaleString()} in / ${usageTotals.completion_tokens.toLocaleString()} out${costStr}`;
 
         if (costCalcBar) {
@@ -407,9 +407,9 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
                 costCalcBar.innerHTML =
                     `<strong>Token &amp; Cost Calculator (${usageTotals.scanned_count} scanned):</strong> ` +
                     `Avg <strong>${avgIn.toLocaleString()}</strong> in / <strong>${avgOut.toLocaleString()}</strong> out per image • ` +
-                    `Avg <strong>${costPrefix}${perImg.toFixed(6)}/img</strong> • ` +
-                    `100 imgs ≈ <strong>${costPrefix}${(perImg * 100).toFixed(4)}</strong> • ` +
-                    `1,000 imgs ≈ <strong>${costPrefix}${(perImg * 1000).toFixed(3)}</strong>` +
+                    `Avg <strong>${costPrefix}${perImg.toFixed(6)}/img</strong> (×3: <strong>${costPrefix}${(perImg * 3).toFixed(6)}/img</strong>) • ` +
+                    `100 imgs ≈ <strong>${costPrefix}${(perImg * 100).toFixed(4)}</strong> (×3: ${costPrefix}${(perImg * 300).toFixed(4)}) • ` +
+                    `1,000 imgs ≈ <strong>${costPrefix}${(perImg * 1000).toFixed(3)}</strong> (×3: ${costPrefix}${(perImg * 3000).toFixed(3)})` +
                     (usageTotals.cost_is_estimated ? ' <em>(fallback estimate; OpenRouter did not return exact cost)</em>' : '');
             } else {
                 costCalcBar.innerHTML = '';
@@ -655,6 +655,19 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
 
         const content = data?.choices?.[0]?.message?.content || '';
         const parsed = extractJsonObject(content);
+        window.TrackingAIShared?.logAiUsageToDb?.({
+            source: 'tracking_image_audit',
+            so: item?.so || item?.order?.so || null,
+            ai_model: model,
+            image_url: item?.imageUrl || null,
+            extracted_model: parsed?.model || null,
+            extracted_serial: parsed?.serial || null,
+            prompt_tokens: pTok,
+            completion_tokens: cTok,
+            total_tokens: tTok,
+            raw_cost_usd: itemCost,
+            notes: parsed?.image_type || null
+        });
         if (!parsed || typeof parsed !== 'object') {
             item.imageType = 'error';
             item.error = 'Model returned non-JSON: ' + content.slice(0, 140);

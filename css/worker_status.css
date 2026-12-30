@@ -853,30 +853,34 @@
 /* Mobile-first #gspnPartsModal */
 .gspn-parts-modal { max-width: 1120px; width: 96vw; max-height: 90vh; }
 
-/* Desktop side-by-side layout: #detailsModal (left 48%) + #gspnPartsModal (right 52%) */
+/* Desktop side-by-side layout: keep original compact modal widths, centered as a pair with zero dead height */
 @media (min-width: 1024px) {
     body.parts-side-by-side-open {
         overflow: hidden;
+        --sbs-left-w: min(500px, 38vw);
+        --sbs-gap: 12px;
+        --sbs-right-w: min(920px, calc(96vw - var(--sbs-left-w) - var(--sbs-gap)));
+        --sbs-pair-start: calc((100vw - (var(--sbs-left-w) + var(--sbs-gap) + var(--sbs-right-w))) / 2);
     }
 
     body.parts-side-by-side-open #detailsModal {
-        left: 0;
-        right: auto;
-        width: 48vw;
+        inset: 0;
+        width: 100vw;
         height: 100vh;
-        padding: 12px 6px 12px 12px;
+        padding: 16px 0;
+        padding-left: var(--sbs-pair-start);
         background: rgba(0, 0, 0, 0.72);
-        align-items: stretch;
-        justify-content: stretch;
+        align-items: center;
+        justify-content: flex-start;
         overflow: hidden;
         box-sizing: border-box;
     }
 
     body.parts-side-by-side-open #detailsModal .modal-content {
-        width: 100%;
-        max-width: none;
-        height: calc(100vh - 24px);
-        max-height: calc(100vh - 24px);
+        width: var(--sbs-left-w);
+        max-width: var(--sbs-left-w);
+        height: auto;
+        max-height: 86vh;
         margin: 0;
         overflow: hidden;
         display: flex;
@@ -885,30 +889,41 @@
     }
 
     body.parts-side-by-side-open #detailsModal .modal-body {
-        flex: 1 1 auto;
+        flex: 0 1 auto;
         min-height: 0;
         overflow-y: auto;
     }
 
     body.parts-side-by-side-open #gspnPartsModal.is-open {
-        left: 48vw;
-        right: 0;
-        width: 52vw;
+        inset: 0;
+        width: 100vw;
         height: 100vh;
-        padding: 12px 12px 12px 6px;
-        background: rgba(0, 0, 0, 0.72);
-        align-items: stretch;
-        justify-content: stretch;
+        padding: 16px 0;
+        padding-left: calc(var(--sbs-pair-start) + var(--sbs-left-w) + var(--sbs-gap));
+        background: transparent;
+        pointer-events: none;
+        align-items: center;
+        justify-content: flex-start;
         box-sizing: border-box;
     }
 
     body.parts-side-by-side-open #gspnPartsModal .gspn-parts-modal {
-        width: 100%;
-        max-width: none;
-        height: calc(100vh - 24px);
-        max-height: calc(100vh - 24px);
+        pointer-events: auto;
+        width: var(--sbs-right-w);
+        max-width: var(--sbs-right-w);
+        height: auto;
+        max-height: 86vh;
         margin: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
         box-sizing: border-box;
+    }
+
+    body.parts-side-by-side-open #gspnPartsModal .gspn-modal-body {
+        flex: 0 1 auto;
+        min-height: 0;
+        overflow-y: auto;
     }
 }
 

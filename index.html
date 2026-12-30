@@ -1330,6 +1330,18 @@
                 <h3 style="margin-top: 0; color: #1976d2; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">🛰️ Tracking Hub &amp; AI Permissions</h3>
                 <p style="font-size: 13px; opacity: 0.8; margin-bottom: 15px;">Control which expandable docks each user can see in the Tracking Hub, and separately control who is allowed to press AI / job-queue buttons across Tracking and the Order Label Inspector (hover any <b>?</b> badge for details). Admins always have full access.</p>
 
+                <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:18px; padding:12px; border-radius:6px; background:rgba(25,118,210,0.08); border:1px dashed rgba(25,118,210,0.4);">
+                    <div style="flex:1; min-width:240px;">
+                        <label for="aiOpenRouterKeyInput" style="font-size:12px; font-weight:bold; display:block; margin-bottom:4px;">Shared OpenRouter API Key (saved in Supabase <code>system_settings</code>):</label>
+                        <div style="display:flex; gap:6px;">
+                            <input type="password" id="aiOpenRouterKeyInput" placeholder="sk-or-v1-..." autocomplete="off" style="flex:1; padding:8px; border:1px solid var(--border-color); background:var(--bg-color); color:var(--text-color); border-radius:4px; font-family:monospace; font-size:12px;">
+                            <button id="btnToggleAiOpenRouterKey" type="button" title="Show/Hide key" style="padding:0 10px; cursor:pointer; background:var(--btn-bg); color:var(--text-color); border:1px solid var(--border-color); border-radius:4px;">👁️</button>
+                        </div>
+                    </div>
+                    <button id="btnSaveAiOpenRouterKey" type="button" class="primary-btn" style="background:#1976d2; border-color:#1565c0; height:36px;">💾 Save AI Key</button>
+                    <span id="aiOpenRouterKeySavedMsg" style="display:none; color:#16a34a; font-size:12px; font-weight:bold;">Saved!</span>
+                </div>
+
                 <div class="input-group" style="margin-bottom: 15px;">
                     <label>Select User:</label>
                     <select id="trackingUserSelectDropdown" style="padding: 10px; font-size: 16px; width: 100%; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); border-radius: 4px;">
@@ -1928,6 +1940,8 @@
                     <span id="imageLabelSoBadge" class="gspn-meta"></span>
                 </div>
                 <div class="img-label-zoom-bar">
+                    <button id="btnImgLabelRotateLeft" type="button" class="img-label-tool-btn" title="Rotate Left 90°">⟲</button>
+                    <button id="btnImgLabelRotateRight" type="button" class="img-label-tool-btn" title="Rotate Right 90°">⟳</button>
                     <button id="btnImgLabelZoomOut" type="button" class="img-label-tool-btn" title="Zoom Out">−</button>
                     <span id="imgLabelZoomPct" class="img-label-zoom-pct">100%</span>
                     <button id="btnImgLabelZoomIn" type="button" class="img-label-tool-btn" title="Zoom In">+</button>

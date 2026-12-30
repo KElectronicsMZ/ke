@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.22'; // Fix side-by-side cached parts modal & deduplicate Settings user fetch
+const CACHE_NAME = 'ke-tech-cache-v5.23'; // Label Inspector rotate buttons & shared Supabase OpenRouter API key
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

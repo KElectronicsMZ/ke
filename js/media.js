@@ -597,6 +597,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let zoom = 1;
     let panX = 0;
     let panY = 0;
+    let rotation = 0;
     let isDragging = false;
     let dragStartX = 0;
     let dragStartY = 0;
@@ -617,6 +618,8 @@ document.addEventListener('DOMContentLoaded', () => {
             statusBox: document.getElementById('imgLabelStatusBox'),
             btnZoomIn: document.getElementById('btnImgLabelZoomIn'),
             btnZoomOut: document.getElementById('btnImgLabelZoomOut'),
+            btnRotateLeft: document.getElementById('btnImgLabelRotateLeft'),
+            btnRotateRight: document.getElementById('btnImgLabelRotateRight'),
             btnReset: document.getElementById('btnImgLabelReset'),
             btnClose: document.getElementById('btnCloseImageLabelModal'),
             btnCancel: document.getElementById('btnCancelImageLabel'),
@@ -629,7 +632,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function applyTransform() {
         const { img, zoomPct } = getEls();
         if (img) {
-            img.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+            img.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom}) rotate(${rotation}deg)`;
         }
         if (zoomPct) {
             zoomPct.textContent = `${Math.round(zoom * 100)}%`;
@@ -640,6 +643,7 @@ document.addEventListener('DOMContentLoaded', () => {
         zoom = 1;
         panX = 0;
         panY = 0;
+        rotation = 0;
         applyTransform();
     }
 
@@ -824,6 +828,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         els.btnZoomIn?.addEventListener('click', () => setZoom(zoom + 0.25));
         els.btnZoomOut?.addEventListener('click', () => setZoom(zoom - 0.25));
+        els.btnRotateLeft?.addEventListener('click', () => { rotation = (rotation - 90 + 360) % 360; applyTransform(); });
+        els.btnRotateRight?.addEventListener('click', () => { rotation = (rotation + 90) % 360; applyTransform(); });
         els.btnReset?.addEventListener('click', resetView);
         els.btnClose?.addEventListener('click', closeModal);
         els.btnCancel?.addEventListener('click', closeModal);
@@ -947,8 +953,22 @@ Rules:
         }
 
         let apiKey = (localStorage.getItem(LABEL_AI_KEY_STORAGE) || '').trim();
+        if (!apiKey && typeof supabaseClient !== 'undefined') {
+            try {
+                const { data: cfg } = await supabaseClient
+                    .from('system_settings')
+                    .select('openrouter_api_key')
+                    .eq('id', 1)
+                    .maybeSingle();
+                if (cfg && cfg.openrouter_api_key && String(cfg.openrouter_api_key).trim()) {
+                    apiKey = String(cfg.openrouter_api_key).trim();
+                }
+            } catch (_err) {
+                // Fall through to prompt if DB key unavailable
+            }
+        }
         if (!apiKey) {
-            const entered = prompt('Enter your OpenRouter API Key (saved only in this browser & shared with Tracking Hub):');
+            const entered = prompt('No shared OpenRouter API Key found in Settings.\nEnter your OpenRouter API Key (saved only in this browser):');
             if (!entered || !entered.trim()) return;
             apiKey = entered.trim();
             localStorage.setItem(LABEL_AI_KEY_STORAGE, apiKey);

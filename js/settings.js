@@ -64,6 +64,10 @@
                 newOrdersBox.checked = ccData.cc_trigger_new_order === true;
                 qaCompleteBox.checked = ccData.cc_trigger_qa_complete === true;
                 dispatchLiveBox.checked = ccData.cc_trigger_dispatch_live === true;
+                const keyInp = document.getElementById('aiOpenRouterKeyInput');
+                if (keyInp && typeof ccData.openrouter_api_key === 'string') {
+                    keyInp.value = ccData.openrouter_api_key;
+                }
             }
             
             if (typeof resetFleetSettingsUI === 'function') resetFleetSettingsUI(); // Enforce strict UI reset on page entry
@@ -773,6 +777,43 @@
     const trackingPermsContainer = document.getElementById('trackingPermsContainer');
     const saveTrackingPermsBtn = document.getElementById('save-tracking-perms-btn');
     const trackingPermsSavedMsg = document.getElementById('trackingPermsSavedMsg');
+    const aiOpenRouterKeyInput = document.getElementById('aiOpenRouterKeyInput');
+    const btnToggleAiOpenRouterKey = document.getElementById('btnToggleAiOpenRouterKey');
+    const btnSaveAiOpenRouterKey = document.getElementById('btnSaveAiOpenRouterKey');
+    const aiOpenRouterKeySavedMsg = document.getElementById('aiOpenRouterKeySavedMsg');
+
+    if (btnToggleAiOpenRouterKey && aiOpenRouterKeyInput) {
+        btnToggleAiOpenRouterKey.addEventListener('click', () => {
+            aiOpenRouterKeyInput.type = aiOpenRouterKeyInput.type === 'password' ? 'text' : 'password';
+        });
+    }
+
+    if (btnSaveAiOpenRouterKey && aiOpenRouterKeyInput) {
+        btnSaveAiOpenRouterKey.addEventListener('click', async () => {
+            const keyVal = aiOpenRouterKeyInput.value.trim();
+            btnSaveAiOpenRouterKey.disabled = true;
+            btnSaveAiOpenRouterKey.textContent = 'Saving...';
+            const { error } = await supabaseClient
+                .from('system_settings')
+                .update({ openrouter_api_key: keyVal })
+                .eq('id', 1);
+            btnSaveAiOpenRouterKey.disabled = false;
+            btnSaveAiOpenRouterKey.textContent = '💾 Save AI Key';
+            if (error) {
+                alert('Error saving OpenRouter API Key: ' + error.message);
+            } else {
+                if (keyVal) {
+                    localStorage.setItem('ke_ai_audit_openrouter_key', keyVal);
+                } else {
+                    localStorage.removeItem('ke_ai_audit_openrouter_key');
+                }
+                if (aiOpenRouterKeySavedMsg) {
+                    aiOpenRouterKeySavedMsg.style.display = 'inline';
+                    setTimeout(() => aiOpenRouterKeySavedMsg.style.display = 'none', 2500);
+                }
+            }
+        });
+    }
 
     if (trackingUserSelect && trackingPermsContainer && saveTrackingPermsBtn) {
         trackingUserSelect.addEventListener('change', async () => {

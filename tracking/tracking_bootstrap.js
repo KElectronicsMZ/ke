@@ -264,6 +264,28 @@
 
         applyTrackingPermissions(window.currentUser.tracking_permissions, isAdmin);
 
+        // Load shared OpenRouter API key from Supabase system_settings if not already saved locally
+        try {
+            const existingLocal = (localStorage.getItem('ke_ai_audit_openrouter_key') || '').trim();
+            if (!existingLocal) {
+                const { data: cfg } = await sb
+                    .from('system_settings')
+                    .select('openrouter_api_key')
+                    .eq('id', 1)
+                    .maybeSingle();
+                const dbKey = cfg && cfg.openrouter_api_key ? String(cfg.openrouter_api_key).trim() : '';
+                if (dbKey) {
+                    const cInput = document.getElementById('aiAuditApiKey');
+                    const iInput = document.getElementById('aiImgApiKey');
+                    if (cInput && !cInput.value) cInput.value = dbKey;
+                    if (iInput && !iInput.value) iInput.value = dbKey;
+                    localStorage.setItem('ke_ai_audit_openrouter_key', dbKey);
+                }
+            }
+        } catch (_err) {
+            // Optional convenience sync; user can still enter key manually
+        }
+
         const gate = document.getElementById('trackingAuthGate');
         const shell = document.getElementById('trackingShell');
         if (gate) gate.style.display = 'none';

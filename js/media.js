@@ -874,29 +874,28 @@ document.addEventListener('DOMContentLoaded', () => {
     const LABEL_AI_OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
     const LABEL_AI_KEY_STORAGE = 'ke_ai_audit_openrouter_key';
     const LABEL_AI_MODEL_STORAGE = 'ke_ai_img_model';
-    const LABEL_AI_DEFAULT_MODEL = 'meta-llama/llama-4-scout';
+    const LABEL_AI_DEFAULT_MODEL = 'google/gemini-2.5-flash';
     const LABEL_AI_SYSTEM_PROMPT = `You are a high-precision OCR assistant for K-Electronics (Samsung Authorized Service Center in Egypt).
 Inspect ONE image uploaded for a Samsung repair order.
-Return ONLY a valid JSON object (no markdown fences) with these exact keys:
+Return ONLY a valid JSON object (no markdown fences) with these exact keys in this exact order:
 {
   "image_type": "label" | "invoice" | "error_screen" | "device_photo" | "part_photo" | "other",
+  "raw_sn_line": "exact text printed on the S/N line AND vertical edge next to QR code",
   "all_model_candidates": ["every Model / Model Code / Type No. text visible on the label"],
   "model": "the FULLEST / LONGEST Model Code (always prefer 'Model Code:' over shorter 'Model:' or 'Type No.:')",
   "version_code": "4-char Version No / BOM code (e.g. CA01, FA01, XA03) if present, else empty string",
-  "serial": "EXACT uppercase S/N (usually 15 alphanumeric chars, NO spaces or hyphens) printed after 'S/N:' or 'Serial No.:'",
+  "serial": "EXACT uppercase 15-char S/N printed after 'S/N:' or 'Serial No.:' (NO spaces or hyphens)",
   "quality_note": "short note if blurry, cut off, or not a device label"
 }
 CRITICAL RULES (MUST FOLLOW):
-1. SAMSUNG LABELS OFTEN PRINT TWO OR THREE MODEL LINES:
-   - Top header often has a SHORT "Model:" (e.g. UA43TU7000U) and "Type No.:" (e.g. UA43TU7000).
-   - Inside the lower bordered box is the FULL "Model Code:" (e.g. UA43TU7000UXEG).
-   -> ALWAYS list ALL of them in "all_model_candidates" and put the FULLEST / LONGEST one (the "Model Code:") in "model". Do NOT append the Version No. to "model".
+1. MODEL CODE:
+   - Samsung labels often print BOTH a short "Model:" (e.g. UA43TU7000U) / "Type No.:" (UA43TU7000) AND a FULL "Model Code:" (e.g. UA43TU7000UXEG).
+   - ALWAYS put all of them in "all_model_candidates" and put the FULLEST / LONGEST "Model Code:" in "model". Do NOT append Version No.
 2. SERIAL NUMBER ("S/N" or "Serial No."):
-   - Look inside the bordered box directly next to "S/N:" AND/OR printed vertically along the right/side edge near the QR code (they show the same S/N).
-   - Samsung TV & HA serials are typically 15 alphanumeric characters (digits + uppercase letters, NO spaces/hyphens, e.g. 05SB3K5NC00279B).
-   - Carefully distinguish: 0 (zero) vs O (letter), 1 vs I vs L, 5 vs S, 8 vs B, 2 vs Z.
-   - NEVER return placeholders like "M000", "N/A", or "UNKNOWN". NEVER guess or invent missing characters.
-   - Do NOT confuse Model Code, Type No., Version No., FCC ID, Voltage/Wattage, EAN/UPC barcode, or Part Number (e.g. BN68-xxxxx) with the Serial Number.
+   - The Serial Number is COMPLETELY DIFFERENT from the Model Code. It NEVER ends with XEG/SXEG/UXEG and does NOT repeat the model characters.
+   - Standard Samsung TV & HA serials are EXACTLY 15 alphanumeric characters (letters + digits, e.g. 05SB3K5NC00279B), printed directly after "S/N:" inside the box AND often repeated vertically beside the QR code on the right edge.
+   - Watch visually similar characters: 0 (zero) vs O (letter), 1 vs I vs L, 5 vs S, 8 vs B, 2 vs Z.
+   - NEVER copy the Model Code into "serial". NEVER return placeholders like "M000", "N/A", or "UNKNOWN". If unreadable, return "".
 3. If the image is a TV/appliance "Product Information" screen ("معلومات المنتج"), read the full Model Code ("رمز الطراز") and S/N ("الرقم التسلسلي") shown on screen.`;
 
     function parseLabelAiJson(raw) {
@@ -984,7 +983,9 @@ CRITICAL RULES (MUST FOLLOW):
             localStorage.setItem(LABEL_AI_KEY_STORAGE, apiKey);
         }
 
-        const model = (localStorage.getItem(LABEL_AI_MODEL_STORAGE) || '').trim() || LABEL_AI_DEFAULT_MODEL;
+        // Use google/gemini-2.5-flash for reliable OCR (override weak llama-4-scout default if unset)
+        const storedModel = (localStorage.getItem(LABEL_AI_MODEL_STORAGE) || '').trim();
+        const model = (!storedModel || storedModel === 'meta-llama/llama-4-scout') ? LABEL_AI_DEFAULT_MODEL : storedModel;
         const prevText = els.btnAiScan ? els.btnAiScan.textContent : '';
         if (els.btnAiScan) {
             els.btnAiScan.disabled = true;
@@ -1064,8 +1065,16 @@ CRITICAL RULES (MUST FOLLOW):
             ].filter(c => c && !/^(UNKNOWN|N\/A|NONE|-+)$/i.test(c) && !/^[A-Z0-9]+_[A-Z0-9]+$/i.test(c));
             const scannedModel = candidates.sort((a, b) => b.length - a.length)[0] || '';
 
-            const rawSerial = String(parsed.serial || '').replace(/[\s-]+/g, '').toUpperCase();
-            const scannedSerial = /^(M000|N\/A|NONE|UNKNOWN|0+)$/i.test(rawSerial) ? '' : rawSerial;
+            const rawSerial = String(parsed.serial || '').replace(/[\s-]+/g, '').replace(/^S\/?N:?/i, '').toUpperCase();
+            const looksLikeModel = (s, m) => {
+                if (!s) return false;
+                if (m && s === m) return true;
+                if (/XEG$/i.test(s)) return true;
+                if (m && m.length >= 6 && s.includes(m.slice(2, 8))) return true;
+                return false;
+            };
+            const isBadSerial = /^(M000|N\/A|NONE|UNKNOWN|0+)$/i.test(rawSerial) || looksLikeModel(rawSerial, scannedModel);
+            const scannedSerial = isBadSerial ? '' : rawSerial;
             const imgType = String(parsed.image_type || 'other').toLowerCase();
             const note = String(parsed.quality_note || '').trim();
             const ver = String(parsed.version_code || '').trim().toUpperCase();
@@ -1082,7 +1091,7 @@ CRITICAL RULES (MUST FOLLOW):
                 if (scannedModel) parts.push(`Model: ${scannedModel}`);
                 if (ver) parts.push(`Ver: ${ver}`);
                 if (scannedSerial) parts.push(`S/N: ${scannedSerial}`);
-                else parts.push('S/N: not detected');
+                else parts.push(isBadSerial && rawSerial ? `S/N rejected (looked like model: ${rawSerial})` : 'S/N: not detected');
                 if (note) parts.push(`Note: ${note}`);
                 showStatus(`AI filled ${parts.join(' · ')} — review before saving.`, scannedSerial ? 'ok' : 'error');
             }

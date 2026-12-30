@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.27'; // Match exact equal height on side-by-side modals (86vh)
+const CACHE_NAME = 'ke-tech-cache-v5.28'; // Switch Label Inspector AI OCR to google/gemini-2.5-flash & reject model-like S/N
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

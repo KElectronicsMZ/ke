@@ -874,7 +874,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const LABEL_AI_OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
     const LABEL_AI_KEY_STORAGE = 'ke_ai_audit_openrouter_key';
     const LABEL_AI_MODEL_STORAGE = 'ke_ai_img_model';
-    const LABEL_AI_DEFAULT_MODEL = 'google/gemini-2.5-flash';
+    const LABEL_AI_DEFAULT_MODEL = 'google/gemini-2.5-flash-lite';
+    const LABEL_AI_FALLBACK_MODEL = 'openai/gpt-4o-mini';
     const LABEL_AI_SYSTEM_PROMPT = `You are a high-precision OCR assistant for K-Electronics (Samsung Authorized Service Center in Egypt).
 Inspect ONE image uploaded for a Samsung repair order.
 Return ONLY a valid JSON object (no markdown fences) with these exact keys in this exact order:
@@ -983,9 +984,10 @@ CRITICAL RULES (MUST FOLLOW):
             localStorage.setItem(LABEL_AI_KEY_STORAGE, apiKey);
         }
 
-        // Use google/gemini-2.5-flash for reliable OCR (override weak llama-4-scout default if unset)
+        // Use google/gemini-2.5-flash-lite for reliable live OCR (override retired/weak defaults)
         const storedModel = (localStorage.getItem(LABEL_AI_MODEL_STORAGE) || '').trim();
-        const model = (!storedModel || storedModel === 'meta-llama/llama-4-scout') ? LABEL_AI_DEFAULT_MODEL : storedModel;
+        const retiredOrWeak = new Set(['meta-llama/llama-4-scout', 'google/gemini-2.5-flash', 'google/gemini-2.0-flash-001']);
+        const model = (!storedModel || retiredOrWeak.has(storedModel)) ? LABEL_AI_DEFAULT_MODEL : storedModel;
         const prevText = els.btnAiScan ? els.btnAiScan.textContent : '';
         if (els.btnAiScan) {
             els.btnAiScan.disabled = true;
@@ -1017,38 +1019,47 @@ CRITICAL RULES (MUST FOLLOW):
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 30000);
         try {
-            const resp = await fetch(LABEL_AI_OPENROUTER_URL, {
-                method: 'POST',
-                signal: controller.signal,
-                headers: {
-                    'Authorization': `Bearer ${apiKey}`,
-                    'Content-Type': 'application/json',
-                    'HTTP-Referer': window.location.origin || 'https://kesystem.local',
-                    'X-Title': 'KE System Label Inspector AI Scan'
-                },
-                body: JSON.stringify({
-                    model,
-                    temperature: 0,
-                    max_tokens: 500,
-                    messages: [
-                        { role: 'system', content: LABEL_AI_SYSTEM_PROMPT },
-                        {
-                            role: 'user',
-                            content: [
-                                {
-                                    type: 'text',
-                                    text: 'Read ALL text on this Samsung label carefully. Return the FULLEST / LONGEST Model Code (prefer "Model Code:" over shorter "Model:" or "Type No.:") and the EXACT S/N (usually 15 chars printed after "S/N:" or vertically beside the QR code). Return ONLY valid JSON.'
-                                },
-                                { type: 'image_url', image_url: { url: imagePayloadUrl } }
-                            ]
-                        }
-                    ]
-                })
-            });
+            const callOpenRouter = async (modelId) => {
+                const r = await fetch(LABEL_AI_OPENROUTER_URL, {
+                    method: 'POST',
+                    signal: controller.signal,
+                    headers: {
+                        'Authorization': `Bearer ${apiKey}`,
+                        'Content-Type': 'application/json',
+                        'HTTP-Referer': window.location.origin || 'https://kesystem.local',
+                        'X-Title': 'KE System Label Inspector AI Scan'
+                    },
+                    body: JSON.stringify({
+                        model: modelId,
+                        temperature: 0,
+                        max_tokens: 500,
+                        messages: [
+                            { role: 'system', content: LABEL_AI_SYSTEM_PROMPT },
+                            {
+                                role: 'user',
+                                content: [
+                                    {
+                                        type: 'text',
+                                        text: 'Read ALL text on this Samsung label carefully. Return the FULLEST / LONGEST Model Code (prefer "Model Code:" over shorter "Model:" or "Type No.:") and the EXACT S/N (usually 15 chars printed after "S/N:" or vertically beside the QR code). Return ONLY valid JSON.'
+                                    },
+                                    { type: 'image_url', image_url: { url: imagePayloadUrl } }
+                                ]
+                            }
+                        ]
+                    })
+                });
+                const j = await r.json().catch(() => ({}));
+                return { ok: r.ok, status: r.status, data: j };
+            };
 
-            const data = await resp.json().catch(() => ({}));
-            if (!resp.ok) {
-                throw new Error(data?.error?.message || `HTTP ${resp.status}`);
+            let result = await callOpenRouter(model);
+            if (!result.ok && (result.status === 404 || /no longer available|no provider serves/i.test(result.data?.error?.message || '')) && model !== LABEL_AI_FALLBACK_MODEL) {
+                showStatus(`Model ${model} unavailable — retrying with ${LABEL_AI_FALLBACK_MODEL}...`, 'info');
+                result = await callOpenRouter(LABEL_AI_FALLBACK_MODEL);
+            }
+            const data = result.data;
+            if (!result.ok) {
+                throw new Error(data?.error?.message || `HTTP ${result.status}`);
             }
 
             const rawContent = data?.choices?.[0]?.message?.content || '';

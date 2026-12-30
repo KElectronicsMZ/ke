@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.28'; // Switch Label Inspector AI OCR to google/gemini-2.5-flash & reject model-like S/N
+const CACHE_NAME = 'ke-tech-cache-v5.29'; // Use live google/gemini-2.5-flash-lite with openai/gpt-4o-mini fallback
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

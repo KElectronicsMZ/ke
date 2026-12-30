@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.24'; // Compact side-by-side modal widths & remove dead height space
+const CACHE_NAME = 'ke-tech-cache-v5.25'; // Fix setStatus ReferenceError in AI Label Scan, 30s timeout, cache-busting reload
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [
@@ -51,8 +51,14 @@ self.addEventListener('install', (event) => {
     self.skipWaiting();
     
     event.waitUntil(
-        caches.open(CACHE_NAME).then((cache) => {
-            return cache.addAll(ASSETS_TO_CACHE);
+        caches.open(CACHE_NAME).then(async (cache) => {
+            await Promise.all(
+                ASSETS_TO_CACHE.map((url) =>
+                    fetch(new Request(url, { cache: 'reload' }))
+                        .then((resp) => (resp.ok ? cache.put(url, resp) : null))
+                        .catch(() => null)
+                )
+            );
         })
     );
 });

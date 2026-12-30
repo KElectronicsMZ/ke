@@ -632,6 +632,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function applyTransform() {
         const { img, zoomPct } = getEls();
         if (img) {
+            img.style.transformOrigin = 'center center';
             img.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom}) rotate(${rotation}deg)`;
         }
         if (zoomPct) {
@@ -942,13 +943,13 @@ Rules:
 
     async function runLabelAiScan() {
         if (!canUseLabelAiScan()) {
-            setStatus('You do not have permission to use AI Scan Label.', 'error');
+            showStatus('You do not have permission to use AI Scan Label.', 'error');
             return;
         }
         const els = getEls();
         const imgUrl = els.img ? String(els.img.src || '').trim() : '';
         if (!imgUrl) {
-            setStatus('No image loaded to scan.', 'error');
+            showStatus('No image loaded to scan.', 'error');
             return;
         }
 
@@ -981,11 +982,14 @@ Rules:
             els.btnAiScan.disabled = true;
             els.btnAiScan.textContent = 'Scanning...';
         }
-        setStatus(`Scanning label with Vision AI (${model})...`, 'info');
+        showStatus(`Scanning label with Vision AI (${model})...`, 'info');
 
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 30000);
         try {
             const resp = await fetch(LABEL_AI_OPENROUTER_URL, {
                 method: 'POST',
+                signal: controller.signal,
                 headers: {
                     'Authorization': `Bearer ${apiKey}`,
                     'Content-Type': 'application/json',
@@ -1032,19 +1036,23 @@ Rules:
             if (scannedSerial && els.serialInput) els.serialInput.value = scannedSerial;
 
             if (imgType !== 'label' && !scannedModel && !scannedSerial) {
-                setStatus(`Image detected as "${imgType}" — no Model or Serial found.${note ? ' ' + note : ''}`, 'error');
+                showStatus(`Image detected as "${imgType}" — no Model or Serial found.${note ? ' ' + note : ''}`, 'error');
             } else if (!scannedModel && !scannedSerial) {
-                setStatus(`Scan complete, but no readable Model or Serial was found.${note ? ' ' + note : ''}`, 'error');
+                showStatus(`Scan complete, but no readable Model or Serial was found.${note ? ' ' + note : ''}`, 'error');
             } else {
                 const parts = [];
                 if (scannedModel) parts.push(`Model: ${scannedModel}`);
                 if (scannedSerial) parts.push(`S/N: ${scannedSerial}`);
                 if (note) parts.push(`Note: ${note}`);
-                setStatus(`AI filled ${parts.join(' · ')} — review before saving.`, 'ok');
+                showStatus(`AI filled ${parts.join(' · ')} — review before saving.`, 'ok');
             }
         } catch (err) {
-            setStatus(`AI Scan failed: ${err.message}`, 'error');
+            const msg = err && err.name === 'AbortError'
+                ? 'OpenRouter request timed out after 30s. Try again.'
+                : (err && err.message) || String(err);
+            showStatus(`AI Scan failed: ${msg}`, 'error');
         } finally {
+            clearTimeout(timeoutId);
             if (els.btnAiScan) {
                 els.btnAiScan.disabled = false;
                 els.btnAiScan.textContent = prevText || '🤖 AI Scan Label';

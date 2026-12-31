@@ -20,6 +20,10 @@
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
     window.supabaseClient = sb;
 
+    window.normalizeDbUsername = window.normalizeDbUsername || function (name) {
+        return name ? String(name).trim().toLowerCase() : '';
+    };
+
     window.escapeHtml = window.escapeHtml || function (value) {
         return String(value == null ? '' : value)
             .replace(/&/g, '&amp;')
@@ -72,24 +76,47 @@
         return allRows;
     };
 
-    // Bridge "Open Full Order Modal" back to the parent KE System tab if available
+    // Bridge "Open Full Order Modal" back to the parent KE System tab (exact hub search flow)
     window.openViewOnlyModal = function (order) {
         if (!order) return;
+        const so = String(order.so || '').trim();
         try {
-            if (window.opener && !window.opener.closed && typeof window.opener.openViewOnlyModal === 'function') {
-                window.opener.openViewOnlyModal(order);
-                window.opener.focus();
-                return;
+            if (window.opener && !window.opener.closed) {
+                const hubType = window.opener.document.getElementById('hubSearchType');
+                const hubInput = window.opener.document.getElementById('hubSearchSoInput');
+                const hubBtn = window.opener.document.getElementById('btnHubSearchOrder');
+                if (hubInput && hubBtn && so) {
+                    if (hubType) hubType.value = 'so';
+                    hubInput.value = so;
+                    hubBtn.click();
+                    window.opener.focus();
+                    return;
+                }
+                if (typeof window.opener.openViewOnlyModal === 'function') {
+                    window.opener.openViewOnlyModal(order);
+                    window.opener.focus();
+                    return;
+                }
             }
         } catch (_err) {
             // Fall through to alert fallback
         }
+        const parts = [];
+        for (let i = 1; i <= 5; i++) {
+            const p = String(order[`part_${i}`] || '').trim();
+            const q = String(order[`qty_${i}`] || '').trim();
+            if (p) parts.push(`${p}${q ? ` (x${q})` : ''}`);
+        }
         alert(
-            `Order SO: ${order.so || 'N/A'}\n` +
+            `Order SO: ${so || 'N/A'}\n` +
+            `Date: ${order.date || 'N/A'}\n` +
             `Customer: ${order.name || 'N/A'}\n` +
             `Model: ${order.model || 'N/A'} | Serial: ${order.serial || 'N/A'}\n` +
-            `Status: ${order.status || 'N/A'} | Tech: ${order.assigned_tech || 'N/A'}\n\n` +
-            `Tip: Keep the main KE System tab open to launch the full Order Modal directly.`
+            `I/O: ${order.io || 'N/A'}\n` +
+            `Status: ${order.status || 'N/A'} | Tech: ${order.assigned_tech || 'N/A'}\n` +
+            `Ordered Parts: ${parts.length ? parts.join(', ') : 'None'}\n` +
+            `Comment: ${order.status_comment || '—'}\n\n` +
+            `Tip: Open Tracking Hub from the main KE System tab to launch the full interactive Order Modal.`
         );
     };
 
@@ -136,6 +163,7 @@
         const commentDock = document.getElementById('trackingCommentAuditDock');
         const imageDock = document.getElementById('trackingImageAuditDock');
         const catalogDock = document.getElementById('partsCatalogSyncDock');
+        const ordersLogDock = document.getElementById('trackingOrdersLogDock');
 
         const canViewComment = allow('comment_audit_view');
         const canRunCommentAi = allow('comment_audit_run_ai');
@@ -143,10 +171,13 @@
         const canRunImageAi = allow('image_audit_run_ai');
         const canViewCatalog = allow('catalog_sync_view');
         const canQueueCatalog = allow('catalog_sync_queue');
+        const canViewOrdersLog = allow('orders_log_view');
+        const canCommitOrdersLog = allow('orders_log_commit');
 
         if (commentDock) commentDock.style.display = canViewComment ? '' : 'none';
         if (imageDock) imageDock.style.display = canViewImage ? '' : 'none';
         if (catalogDock) catalogDock.style.display = canViewCatalog ? '' : 'none';
+        if (ordersLogDock) ordersLogDock.style.display = canViewOrdersLog ? '' : 'none';
 
         // Hide & hard-disable paid AI buttons when user does NOT have run permission
         const commentAiIds = ['btnAiRunSingle', 'btnAiRunBatch', 'btnAuditRetryOne'];
@@ -191,7 +222,7 @@
 
         const emptyState = document.getElementById('trackingEmptyState');
         if (emptyState) {
-            emptyState.style.display = (!canViewComment && !canViewImage && !canViewCatalog) ? 'block' : 'none';
+            emptyState.style.display = (!canViewComment && !canViewImage && !canViewCatalog && !canViewOrdersLog) ? 'block' : 'none';
         }
 
         window.trackingPermissions = {
@@ -201,7 +232,9 @@
             image_audit_view: canViewImage,
             image_audit_run_ai: canRunImageAi,
             catalog_sync_view: canViewCatalog,
-            catalog_sync_queue: canQueueCatalog
+            catalog_sync_queue: canQueueCatalog,
+            orders_log_view: canViewOrdersLog,
+            orders_log_commit: canCommitOrdersLog
         };
     }
 

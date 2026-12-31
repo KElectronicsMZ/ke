@@ -731,13 +731,13 @@
     const TRACKING_PERM_ITEMS = [
         {
             key: 'comment_audit_view',
-            group: 'Technician Comment Audit Dock',
-            label: 'Show Comment Audit Dock',
-            tip: 'Allows this user to see and expand the Technician Comment Audit dock inside tracking/tracking.html (preview logs, search, filter, export CSV).'
+            group: 'AI Technician Comment Audit Dock',
+            label: 'Show AI Comment Audit Dock',
+            tip: 'Allows this user to see and expand the AI Technician Comment Audit dock inside tracking/tracking.html (preview logs, search, filter, export CSV).'
         },
         {
             key: 'comment_audit_run_ai',
-            group: 'Technician Comment Audit Dock',
+            group: 'AI Technician Comment Audit Dock',
             label: 'Allow AI Buttons (Comment Audit — Costs Tokens)',
             tip: 'Shows and enables the "Load & Evaluate SO", "2. Evaluate with AI", and "Re-evaluate This Item" buttons. Turn OFF to prevent this user from triggering paid OpenRouter AI calls.'
         },
@@ -770,6 +770,18 @@
             group: 'Order Modal — Label Inspector AI',
             label: 'Allow "AI Scan Label" Button inside Order Details Modal',
             tip: 'Shows and enables the "AI Scan Label" button inside the Image Label Inspector modal when viewing an order image. When clicked, it calls OpenRouter Vision AI (costs tokens) to read the Model Code and Serial Number directly from the image and fill the two fields.'
+        },
+        {
+            key: 'orders_log_view',
+            group: 'Tracking Orders Log Dock',
+            label: 'Show Tracking Orders Log Dock',
+            tip: 'Allows this user to see and expand the Tracking Orders Log dock to browse daily unreviewed/reviewed repair_log records grouped by technician and coordinator.'
+        },
+        {
+            key: 'orders_log_commit',
+            group: 'Tracking Orders Log Dock',
+            label: 'Allow "Commit Review" (Edit & Approve repair_log)',
+            tip: 'Allows this user to edit fields (money, choices, comment, HASS, SmartThings, status) on repair_log rows and save reviews with old/new audit snapshots.'
         }
     ];
 

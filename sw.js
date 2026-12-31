@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.32'; // Remove testing wording from Tracking Hub page
+const CACHE_NAME = 'ke-tech-cache-v5.37'; // Smooth async card expand animation & animated edge reflection
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [
@@ -30,6 +30,7 @@ const ASSETS_TO_CACHE = [
     './tracking/tracking.js',
     './tracking/tracking_image_audit.js',
     './tracking/parts_catalog_sync.js',
+    './tracking/tracking_orders_log.js',
     './js/assignation.js',
     './js/myteam.js',
     './js/drivers_fleet.js',

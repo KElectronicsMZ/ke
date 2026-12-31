@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.37'; // Smooth async card expand animation & animated edge reflection
+const CACHE_NAME = 'ke-tech-cache-v5.38'; // Deep-link ?view_so= so Open Full Order opens View-Only modal directly
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

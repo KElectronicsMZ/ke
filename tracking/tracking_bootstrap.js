@@ -76,48 +76,21 @@
         return allRows;
     };
 
-    // Bridge "Open Full Order Modal" back to the parent KE System tab (exact hub search flow)
+    // Open the real KE System View-Only Order Modal in a reusable viewer tab (?view_so=SO)
     window.openViewOnlyModal = function (order) {
         if (!order) return;
         const so = String(order.so || '').trim();
-        try {
-            if (window.opener && !window.opener.closed) {
-                const hubType = window.opener.document.getElementById('hubSearchType');
-                const hubInput = window.opener.document.getElementById('hubSearchSoInput');
-                const hubBtn = window.opener.document.getElementById('btnHubSearchOrder');
-                if (hubInput && hubBtn && so) {
-                    if (hubType) hubType.value = 'so';
-                    hubInput.value = so;
-                    hubBtn.click();
-                    window.opener.focus();
-                    return;
-                }
-                if (typeof window.opener.openViewOnlyModal === 'function') {
-                    window.opener.openViewOnlyModal(order);
-                    window.opener.focus();
-                    return;
-                }
-            }
-        } catch (_err) {
-            // Fall through to alert fallback
+        if (!so) {
+            alert('Missing SO number for this order.');
+            return;
         }
-        const parts = [];
-        for (let i = 1; i <= 5; i++) {
-            const p = String(order[`part_${i}`] || '').trim();
-            const q = String(order[`qty_${i}`] || '').trim();
-            if (p) parts.push(`${p}${q ? ` (x${q})` : ''}`);
+        const viewerUrl = `../index.html?view_so=${encodeURIComponent(so)}`;
+        const win = window.open(viewerUrl, 'ke_order_viewer');
+        if (win) {
+            try { win.focus(); } catch (_err) {}
+            return;
         }
-        alert(
-            `Order SO: ${so || 'N/A'}\n` +
-            `Date: ${order.date || 'N/A'}\n` +
-            `Customer: ${order.name || 'N/A'}\n` +
-            `Model: ${order.model || 'N/A'} | Serial: ${order.serial || 'N/A'}\n` +
-            `I/O: ${order.io || 'N/A'}\n` +
-            `Status: ${order.status || 'N/A'} | Tech: ${order.assigned_tech || 'N/A'}\n` +
-            `Ordered Parts: ${parts.length ? parts.join(', ') : 'None'}\n` +
-            `Comment: ${order.status_comment || '—'}\n\n` +
-            `Tip: Open Tracking Hub from the main KE System tab to launch the full interactive Order Modal.`
-        );
+        alert(`Popup blocked. Please allow popups or search SO ${so} in the main KE System tab.`);
     };
 
     // Lightweight GSPN worker toast/queue fallback for parts_catalog_sync.js

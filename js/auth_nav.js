@@ -193,6 +193,24 @@ async function checkExistingSession() {
             // Hide the login screen and show the HUB menu
             loginPage.classList.remove('active');
             menuPage.classList.add('active');
+
+            // Deep-link support: open View-Only Order Modal when launched with ?view_so=<SO>
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const viewSo = (params.get('view_so') || '').trim();
+                if (viewSo) {
+                    const cleanUrl = window.location.pathname + window.location.hash;
+                    window.history.replaceState({}, document.title, cleanUrl);
+                    setTimeout(() => {
+                        const hubType = document.getElementById('hubSearchType');
+                        const hubInput = document.getElementById('hubSearchSoInput');
+                        const hubBtn = document.getElementById('btnHubSearchOrder');
+                        if (hubType) hubType.value = 'so';
+                        if (hubInput) hubInput.value = viewSo;
+                        if (hubBtn) hubBtn.click();
+                    }, 180);
+                }
+            } catch (_e) {}
             console.log("Session restored automatically.");
         } else {
             // The 6 hours are up! Wipe the old session.

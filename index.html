@@ -219,6 +219,13 @@
                 </span>
                 <span class="hub-button-label">Rout Schedule</span>
             </button>
+            <!-- =========This code for "HR Vacations & Days Off Portal Button"========= -->
+            <button class="menu-btn" id="btnHR" onclick="window.open('hr/hr.html', '_blank')">
+                <span class="hub-icon hub-icon--hr" aria-hidden="true">
+                    <svg viewBox="0 0 48 48"><rect x="8" y="10" width="32" height="30" rx="4"/><path d="M16 6v8M32 6v8M8 19h32"/><circle cx="24" cy="29" r="5"/><path d="M24 26v3l2 1.5"/></svg>
+                </span>
+                <span class="hub-button-label">HR &amp; Leave</span>
+            </button>
         </div>
         <div class="center-cancel">
             <button id="menuCancelBtn">Cancel (Logout)</button>
@@ -1239,13 +1246,27 @@
 
                     <!-- Team Members List -->
                     <div style="background: rgba(0,0,0,0.05); padding: 15px; border-radius: 4px; border: 1px dashed var(--border-color);">
-                        <label style="font-weight: bold; font-size: 14px; margin-bottom: 10px; display: block; color: var(--text-color);">Select Team Members:</label>
-                        <div id="matrixTeamContainer" style="display: flex; flex-direction: column; gap: 12px; max-height: 250px; overflow-y: auto;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                            <label style="font-weight: bold; font-size: 14px; color: var(--text-color); margin:0;">Select Team Members:</label>
+                            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                <input id="matrixTeamSearch" type="text" placeholder="Search user..." style="padding:6px 8px; font-size:12px; width:150px; border:1px solid var(--border-color); background:var(--bg-color); color:var(--text-color); border-radius:4px;">
+                                <select id="matrixTeamRoleFilter" style="padding:6px 8px; font-size:12px; border:1px solid var(--border-color); background:var(--bg-color); color:var(--text-color); border-radius:4px;">
+                                    <option value="all">All Roles</option>
+                                    <option value="cs">CS</option>
+                                    <option value="technician">Technician</option>
+                                    <option value="coordinator">Coordinator</option>
+                                    <option value="driver">Driver</option>
+                                    <option value="tracking">Tracking</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div id="matrixTeamContainer" style="display: flex; flex-direction: column; gap: 10px; max-height: 270px; overflow-y: auto;">
                             <!-- Checkboxes injected by JS -->
                         </div>
                     </div>
                 </div>
 
+                <div id="matrixUnassignedSummary" style="display:none; font-size:12px; margin-bottom:12px; padding:10px 12px; border-radius:6px; border:1px dashed var(--border-color); background:rgba(251,192,45,0.08);"></div>
                 <button id="save-matrix-team-btn" class="primary-btn" style="width: 100%; display: none; background: #fbc02d; color: black;">💾 Save Team & Role</button>
                 <div id="matrixTeamSavedMsg" style="display: none; color: #4caf50; font-weight: bold; margin-top: 10px; text-align: center;">Configuration Saved Successfully!</div>
             </div>
@@ -1353,6 +1374,24 @@
 
                 <button id="save-tracking-perms-btn" type="button" class="primary-btn" style="width: 100%; display: none; background: #1976d2; border-color: #1565c0;">💾 Save Tracking Permissions</button>
                 <div id="trackingPermsSavedMsg" style="display: none; color: #16a34a; font-weight: bold; margin-top: 10px; text-align: center;">Tracking Permissions Saved!</div>
+            </div>
+
+            <!-- SECTION 5E: HR Portal Permissions (Per-User JSONB ACL) -->
+            <div style="background: var(--card-bg); border: 1px solid #06b6d4; padding: 20px; border-radius: 8px;">
+                <h3 style="margin-top: 0; color: #06b6d4; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">🗓️ HR Portal Permissions</h3>
+                <p style="font-size: 13px; opacity: 0.8; margin-bottom: 15px;">Grant individual users access to the HR Analytics Dashboard, company-wide leave approvals, or employee quota management. (Every employee can always view &amp; request their own leave; supervisors can always approve their own team.)</p>
+
+                <div class="input-group" style="margin-bottom: 15px;">
+                    <label>Select User:</label>
+                    <select id="hrUserSelectDropdown" style="padding: 10px; font-size: 16px; width: 100%; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); border-radius: 4px;">
+                        <option value="">-- Choose User --</option>
+                    </select>
+                </div>
+
+                <div id="hrPermsContainer" style="display: none; flex-direction: column; gap: 10px; margin-bottom: 15px; background: rgba(0,0,0,0.05); padding: 15px; border-radius: 4px; border: 1px dashed var(--border-color);"></div>
+
+                <button id="save-hr-perms-btn" type="button" class="primary-btn" style="width: 100%; display: none; background: #0891b2; border-color: #0e7490;">💾 Save HR Permissions</button>
+                <div id="hrPermsSavedMsg" style="display: none; color: #16a34a; font-weight: bold; margin-top: 10px; text-align: center;">HR Permissions Saved!</div>
             </div>
 
             <!-- SECTION 6: Clean-up (Admin Only) -->

@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KE HR Portal — Vacations &amp; Days Off</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="hr.css">
+</head>
+<body>
+  <!-- Auth Gate -->
+  <div id="authGate">
+    <div class="gate-card">
+      <div style="font-size:34px;margin-bottom:8px;">🔐</div>
+      <h3 id="authGateTitle" style="margin-bottom:6px;">Checking Access...</h3>
+      <p id="authGateMsg" style="font-size:12px;color:var(--mut);">Verifying your KE System session and HR permissions.</p>
+      <div id="authGateActions" style="margin-top:16px;display:none;">
+        <button class="btn" onclick="window.location.href='../index.html'">← Go to KE System Login</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tooltip & Toast -->
+  <div id="tip"></div>
+  <div id="toast"></div>
+
+  <!-- Generic Drill-Down Modal -->
+  <div class="modal" id="mod" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="mbox" style="width:680px;">
+      <div class="mhead">
+        <b id="mTitle">Details</b>
+        <button class="xbtn" onclick="document.getElementById('mod').classList.remove('open')">&times;</button>
+      </div>
+      <div class="m-wrap">
+        <table>
+          <thead id="mHead"></thead>
+          <tbody id="mBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Submit Vacation / Leave Request Modal (From -> To Date Range) -->
+  <div class="modal" id="reqModal" onclick="if(event.target===this)closeReqModal()">
+    <div class="mbox mbox-accent" style="width:600px;">
+      <div class="mhead">
+        <b>&#43; Submit Leave Request</b>
+        <button class="xbtn" onclick="closeReqModal()">&times;</button>
+      </div>
+
+      <div id="reqEmpWrap" style="margin-bottom:12px;display:none;">
+        <label>Employee (On Behalf Of)</label>
+        <select id="reqEmpSelect" onchange="updateReqPreview()"></select>
+      </div>
+
+      <div class="bal-preview">
+        <div class="bal-preview-top">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="avatar" id="reqAvatar">KE</span>
+            <div>
+              <div id="reqEmpLabel" style="font-size:13px;font-weight:800;">Employee</div>
+              <div id="reqRoleLabel" style="font-size:10px;color:var(--mut);">Role</div>
+            </div>
+          </div>
+          <div class="bal-nums">
+            <span>Annual: <strong id="reqAnnual">21</strong>d</span>
+            <span>Used: <strong id="reqUsed">0</strong>d</span>
+            <span>Left: <strong id="reqLeft" style="color:var(--grn);">21</strong>d</span>
+          </div>
+        </div>
+        <div class="bal-track"><div class="bal-fill" id="reqBalBar"></div></div>
+      </div>
+
+      <div>
+        <label>Select Leave / Activity Type</label>
+        <div class="type-grid" id="typeGrid"></div>
+      </div>
+
+      <div class="form-grid-2">
+        <div>
+          <label>From Date</label>
+          <input type="date" id="reqFromDate" onchange="syncReqDates()">
+        </div>
+        <div>
+          <label>To Date</label>
+          <input type="date" id="reqToDate" onchange="updateReqPreview()">
+        </div>
+      </div>
+
+      <div class="route-chip">
+        <span>Routing to: <strong id="reqSupDisplay" style="color:var(--cyan);">Direct Supervisor</strong></span>
+        <span class="days-pill" id="reqDaysPill">1 day</span>
+      </div>
+
+      <div id="reqSupFallbackWrap" class="form-row" style="display:none;">
+        <label>No Supervisor Assigned Yet — Choose Supervisor</label>
+        <select id="reqSupSelect"></select>
+      </div>
+
+      <div id="reqWarnBanner" class="warn-banner"></div>
+
+      <div class="form-row">
+        <label>Notes (Optional)</label>
+        <textarea id="reqNotes" rows="2" placeholder="Add a short reason or handover note..."></textarea>
+      </div>
+
+      <div class="form-actions">
+        <button class="btn sec" style="flex:0.4;" onclick="closeReqModal()">Cancel</button>
+        <button class="btn grn" id="btnSubmitReq" style="flex:1;" onclick="submitLeaveRequest()">Submit Request</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manage Employees / Annual Days Modal (Admin / Manager) -->
+  <div class="modal" id="empMgrModal" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="mbox mbox-accent" style="width:760px;">
+      <div class="mhead">
+        <b>Manage Staff Quotas &amp; Supervisors</b>
+        <button class="xbtn" onclick="document.getElementById('empMgrModal').classList.remove('open')">&times;</button>
+      </div>
+      <div class="toolbar" style="margin-bottom:10px;">
+        <input id="empMgrSearch" placeholder="Search employee..." oninput="renderEmpManager()">
+      </div>
+      <div class="m-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Employee</th>
+              <th>Username</th>
+              <th>Role</th>
+              <th>Annual Days</th>
+              <th>Direct Supervisor</th>
+              <th>Save</th>
+            </tr>
+          </thead>
+          <tbody id="empMgrBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sidebar (Exact Original Look & Width) -->
+  <aside class="side">
+    <div>
+      <div class="brand">HR <span>ANALYTICS</span></div>
+      <div class="brand-sub" id="sideUserInfo">Loading user...</div>
+    </div>
+
+    <!-- Role-Aware View Switcher -->
+    <div class="nav-tabs" id="navTabs">
+      <button class="nav-tab" id="tabDashboard" data-view="dashboard" onclick="switchView('dashboard')" style="display:none;">
+        <span>&#128202; Dashboard</span>
+      </button>
+      <button class="nav-tab" id="tabApprovals" data-view="approvals" onclick="switchView('approvals')" style="display:none;">
+        <span>&#9989; Approvals</span>
+        <span class="nav-badge" id="navPndBadge">0</span>
+      </button>
+      <button class="nav-tab act" id="tabMyLeave" data-view="myLeave" onclick="switchView('myLeave')">
+        <span>&#128197; My Leave</span>
+      </button>
+    </div>
+
+    <!-- Dashboard Filters (visible when viewing Dashboard) -->
+    <div id="dashFilters" style="display:none;flex-direction:column;gap:12px;">
+      <div>
+        <label>Search Employee</label>
+        <input id="q" placeholder="Type name..." oninput="renderDashboard()">
+      </div>
+      <div>
+        <label>Year</label>
+        <select id="yr" onchange="renderDashboard()"></select>
+      </div>
+      <div>
+        <label>Month</label>
+        <select id="mo" onchange="renderDashboard()">
+          <option value="All">All Months</option>
+          <option>January</option><option>February</option><option>March</option>
+          <option>April</option><option>May</option><option>June</option>
+          <option>July</option><option>August</option><option>September</option>
+          <option>October</option><option>November</option><option>December</option>
+        </select>
+      </div>
+      <div>
+        <label>Department / Role</label>
+        <div class="pills" id="dPills">
+          <div class="pill act" onclick="setDept('All',this)">ALL</div>
+          <div class="pill" onclick="setDept('CS',this)">CS</div>
+          <div class="pill" onclick="setDept('OTHER',this)">OTHER</div>
+        </div>
+      </div>
+      <div>
+        <label>Quick Filter</label>
+        <div class="pill red" id="lowPill" onclick="toggleLow(this)">Low Balance (&le;3d)</div>
+      </div>
+    </div>
+
+    <div class="side-actions">
+      <button class="btn grn" onclick="openReqModal()">&#43; Submit Request</button>
+      <button class="btn amb" id="sideApprovalsBtn" style="display:none;" onclick="switchView('approvals')">
+        &#9989; Approvals (<span id="pndCnt">0</span>)
+      </button>
+      <button class="btn sec" id="btnManageQuotas" style="display:none;" onclick="openEmpManager()">&#9881; Manage Quotas</button>
+      <button class="btn sec" id="btnExportCsv" style="display:none;" onclick="exportCSV()">&#8681; Export CSV</button>
+      <button class="btn" id="btnSync" onclick="loadAll()">&#8635; Sync Tracker</button>
+      <button class="btn sec" onclick="window.close()">&#10005; Close Portal</button>
+    </div>
+  </aside>
+
+  <!-- Main Area -->
+  <main class="main" id="appMain" style="display:none;">
+    <!-- ============ VIEW 1: EXACT ORIGINAL ANALYTICS DASHBOARD ============ -->
+    <section id="viewDashboard" class="view-panel">
+      <div class="kpis">
+        <div class="kpi b anim-enter" style="--i:0" onclick="openVacSummary()">
+          <div class="kt">Total Vacations</div>
+          <div class="kv" id="k1">0</div>
+          <div class="ks">Click for staff sum</div>
+        </div>
+        <div class="kpi g anim-enter" style="--i:1" onclick="openQuotaSummary()">
+          <div class="kt">Remaining Quota</div>
+          <div class="kv" id="k2">0</div>
+          <div class="ks" id="k2s">0% quota used</div>
+        </div>
+        <div class="kpi anim-enter" style="--i:2" onclick="openKpiSlice('Exceptions')">
+          <div class="kt">Exceptions</div>
+          <div class="kv" id="k3" style="color:var(--cyan)">0</div>
+          <div class="ks">Click for list</div>
+        </div>
+        <div class="kpi anim-enter" style="--i:3" onclick="openKpiSlice('Audits')">
+          <div class="kt">Audits</div>
+          <div class="kv" id="k4" style="color:#818cf8">0</div>
+          <div class="ks">Click for list</div>
+        </div>
+        <div class="kpi anim-enter" style="--i:4" onclick="openKpiSlice('ApprUnpaid')">
+          <div class="kt">Approveless &amp; Unpaid</div>
+          <div class="kv" id="k5" style="color:var(--amb)">0</div>
+          <div class="ks" id="k5s">0 Appr / 0 Unpd</div>
+        </div>
+        <div class="kpi anim-enter" style="--i:5" onclick="toggleLow(document.getElementById('lowPill'))">
+          <div class="kt">Low Balance (&le;3d)</div>
+          <div class="kv" id="k6" style="color:var(--red)">0</div>
+          <div class="ks">Click to filter</div>
+        </div>
+      </div>
+
+      <div class="charts">
+        <div class="card anim-enter" style="--i:6">
+          <h3><span>Monthly Trend</span><span style="color:var(--cyan);font-size:10px">Click points</span></h3>
+          <canvas id="cLine"></canvas>
+        </div>
+        <div class="card anim-enter" style="--i:7">
+          <h3><span>CS vs Other Comparison</span><span style="font-size:10px"><span style="color:#3b82f6">&#9632; CS</span> <span style="color:#10b981">&#9632; Other</span></span></h3>
+          <canvas id="cBar"></canvas>
+        </div>
+        <div class="card anim-enter" style="--i:8">
+          <h3><span>Activity Mix</span><span style="color:var(--cyan);font-size:10px">Click slice</span></h3>
+          <canvas id="cDonut"></canvas>
+        </div>
+      </div>
+
+      <div class="bottom">
+        <div class="card anim-enter" style="--i:9">
+          <h3>Top 5 Highest Balance</h3>
+          <table>
+            <thead><tr><th>Employee</th><th>Group</th><th>Left</th></tr></thead>
+            <tbody id="t5"></tbody>
+          </table>
+        </div>
+        <div class="card anim-enter" style="--i:10">
+          <h3><span>Employee Breakdown (Click row for history)</span><span id="cntLbl" style="color:var(--cyan);font-size:11px"></span></h3>
+          <div class="auto-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th onclick="sortBy('name')">Name &#8597;</th>
+                  <th onclick="sortBy('dept')">Group</th>
+                  <th onclick="sortBy('vc')">Vac &#8597;</th>
+                  <th onclick="sortBy('an')">Ann &#8597;</th>
+                  <th onclick="sortBy('em')">Emg &#8597;</th>
+                  <th onclick="sortBy('fm')">Formal &#8597;</th>
+                  <th onclick="sortBy('sk')">Sick &#8597;</th>
+                  <th onclick="sortBy('wk')">Wk &#8597;</th>
+                  <th onclick="sortBy('wo')">Approveless &#8597;</th>
+                  <th onclick="sortBy('up')">Unpaid &#8597;</th>
+                  <th onclick="sortBy('ex')">Exc &#8597;</th>
+                  <th onclick="sortBy('au')">Audit &#8597;</th>
+                  <th onclick="sortBy('rem')">Left &#8597;</th>
+                </tr>
+              </thead>
+              <tbody id="tb"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ VIEW 2: APPROVALS & REQUESTS TABLE (ADMIN / SUPERVISOR) ============ -->
+    <section id="viewApprovals" class="view-panel">
+      <div class="panel-head anim-enter" style="--i:0">
+        <div>
+          <h2>Approvals &amp; Leave Requests</h2>
+          <p id="apprScopeSub">Review and action vacation requests</p>
+        </div>
+        <div class="toolbar">
+          <div class="pills" id="apprStatusPills">
+            <div class="pill act" onclick="setApprStatus('Pending',this)">Pending</div>
+            <div class="pill" onclick="setApprStatus('Approved',this)">Approved</div>
+            <div class="pill" onclick="setApprStatus('Rejected',this)">Rejected</div>
+            <div class="pill" onclick="setApprStatus('All',this)">All</div>
+          </div>
+          <input id="apprSearch" placeholder="Search employee / type..." oninput="renderApprovals()">
+        </div>
+      </div>
+
+      <div class="card anim-enter" style="--i:1">
+        <div class="auto-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Employee</th>
+                <th>Group</th>
+                <th>Type</th>
+                <th>Leave Date</th>
+                <th>Supervisor</th>
+                <th>Notes</th>
+                <th>Status</th>
+                <th>Submitted</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="apprBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ VIEW 3: MY LEAVE (ALL EMPLOYEES / TECHNICIANS) ============ -->
+    <section id="viewMyLeave" class="view-panel">
+      <div class="panel-head anim-enter" style="--i:0">
+        <div>
+          <h2 id="myLeaveTitle">My Leave Overview</h2>
+          <p id="myLeaveSub">Your personal vacation balance and request history</p>
+        </div>
+        <button class="btn grn" style="width:auto;padding:9px 16px;" onclick="openReqModal()">&#43; Request Vacation / Day Off</button>
+      </div>
+
+      <div class="kpis kpis-4">
+        <div class="kpi b anim-enter" style="--i:1">
+          <div class="kt">Annual Days</div>
+          <div class="kv" id="myKQuota">21</div>
+          <div class="ks">Yearly entitlement</div>
+        </div>
+        <div class="kpi g anim-enter" style="--i:2">
+          <div class="kt">Days Remaining</div>
+          <div class="kv" id="myKLeft">21</div>
+          <div class="ks" id="myKLeftSub">0% used</div>
+        </div>
+        <div class="kpi anim-enter" style="--i:3">
+          <div class="kt">Used (Ann + Emg)</div>
+          <div class="kv" id="myKUsed" style="color:var(--cyan)">0</div>
+          <div class="ks">Approved this year</div>
+        </div>
+        <div class="kpi anim-enter" style="--i:4">
+          <div class="kt">Pending Requests</div>
+          <div class="kv" id="myKPnd" style="color:var(--amb)">0</div>
+          <div class="ks">Awaiting approval</div>
+        </div>
+      </div>
+
+      <div class="card anim-enter" style="--i:5">
+        <h3><span>Balance Utilization</span><span id="mySupBadge" style="color:var(--cyan);font-size:11px">Supervisor: -</span></h3>
+        <div class="bal-track" style="height:12px;">
+          <div class="bal-fill" id="myMainBalBar"></div>
+        </div>
+      </div>
+
+      <div class="card anim-enter" style="--i:6">
+        <h3><span>My Request History</span><span id="myHistCount" style="color:var(--cyan);font-size:11px">0 records</span></h3>
+        <div class="auto-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Leave Date</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Supervisor</th>
+                <th>Notes</th>
+                <th>Reviewed By</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="myReqBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="hr.js"></script>
+</body>
+</html>

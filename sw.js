@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.38'; // Deep-link ?view_so= so Open Full Order opens View-Only modal directly
+const CACHE_NAME = 'ke-tech-cache-v5.39'; // Add HR Vacations & Days Off standalone portal + supervisor hierarchy sync
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [
@@ -38,6 +38,9 @@ const ASSETS_TO_CACHE = [
     './js/telephony.js',
     './js/worker_status.js',
     './js/wallet_modal.js',
+    './hr/hr.html',
+    './hr/hr.css',
+    './hr/hr.js',
     './js/gspn_sync.js',
     './js/gspn_parts.js',
     './js/shared_from_CollectorExtension/pricing_equations.js',

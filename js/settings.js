@@ -360,32 +360,105 @@
             }
         });
     }
-    // 8. Matrix Team & Supervisor Assignment Logic
+    // 8. Matrix Team & Supervisor Assignment Logic (with search, role filter, conflict badge & direct_supervisor sync)
     const matrixUserSelectDropdown = document.getElementById('matrixUserSelectDropdown');
     const matrixConfigContainer = document.getElementById('matrixConfigContainer');
     const isSupervisorCheckbox = document.getElementById('isSupervisorCheckbox');
     const matrixTeamContainer = document.getElementById('matrixTeamContainer');
+    const matrixTeamSearch = document.getElementById('matrixTeamSearch');
+    const matrixTeamRoleFilter = document.getElementById('matrixTeamRoleFilter');
+    const matrixUnassignedSummary = document.getElementById('matrixUnassignedSummary');
     const saveMatrixTeamBtn = document.getElementById('save-matrix-team-btn');
     const matrixTeamSavedMsg = document.getElementById('matrixTeamSavedMsg');
 
+    let _matrixAllProfiles = [];
+    let _matrixCheckedSet = new Set();
+
+    function renderMatrixCheckboxes(selectedUser) {
+        if (!matrixTeamContainer) return;
+        const searchQ = (matrixTeamSearch?.value || '').trim().toLowerCase();
+        const roleFilter = (matrixTeamRoleFilter?.value || 'all').toLowerCase();
+        const selLower = String(selectedUser || '').toLowerCase();
+
+        const candidates = _matrixAllProfiles.filter(u => {
+            if (String(u.username || '').toLowerCase() === selLower) return false;
+            const hay = `${u.username || ''} ${u.display_name || ''}`.toLowerCase();
+            if (searchQ && !hay.includes(searchQ)) return false;
+            if (roleFilter !== 'all' && !String(u.role || '').toLowerCase().includes(roleFilter)) return false;
+            return true;
+        });
+
+        matrixTeamContainer.innerHTML = '';
+        if (!candidates.length) {
+            matrixTeamContainer.innerHTML = '<span style="color: gray; font-size: 13px;">No matching users found.</span>';
+            return;
+        }
+
+        candidates.forEach(tech => {
+            const label = document.createElement('label');
+            label.style.cssText = 'display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; border-bottom: 1px dashed var(--border-color); padding-bottom: 8px;';
+            const isChecked = _matrixCheckedSet.has(tech.username);
+            const existingSup = tech.direct_supervisor && tech.direct_supervisor.toLowerCase() !== selLower
+                ? `<span style="font-size:11px; padding:2px 6px; border-radius:4px; background:rgba(245,158,11,0.18); color:#d97706;">Under: ${tech.direct_supervisor}</span>`
+                : '';
+            const dn = tech.display_name && tech.display_name.toLowerCase() !== tech.username.toLowerCase()
+                ? ` <span style="opacity:0.65;font-weight:normal;">(${tech.display_name})</span>`
+                : '';
+
+            label.innerHTML = `
+                <span style="display:flex;align-items:center;gap:10px;">
+                    <input type="checkbox" data-tech="${tech.username}" style="width: 18px; height: 18px;" ${isChecked ? 'checked' : ''}>
+                    <span style="font-weight: bold;">${tech.username}${dn} <em style="font-size:11px;opacity:0.6;">[${tech.role || '-'}]</em></span>
+                </span>
+                ${existingSup}
+            `;
+            const cb = label.querySelector('input[type="checkbox"]');
+            cb.addEventListener('change', () => {
+                if (cb.checked) _matrixCheckedSet.add(tech.username);
+                else _matrixCheckedSet.delete(tech.username);
+            });
+            matrixTeamContainer.appendChild(label);
+        });
+    }
+
+    function updateMatrixUnassignedBanner() {
+        if (!matrixUnassignedSummary) return;
+        const unassigned = _matrixAllProfiles.filter(u =>
+            (!u.direct_supervisor || !String(u.direct_supervisor).trim()) &&
+            !/admin|manager/i.test(u.role || '')
+        );
+        if (unassigned.length > 0) {
+            matrixUnassignedSummary.style.display = 'block';
+            matrixUnassignedSummary.innerHTML = `<strong>${unassigned.length} user(s) without a direct supervisor:</strong> ${unassigned.map(u => u.username).join(', ')}`;
+        } else {
+            matrixUnassignedSummary.style.display = 'none';
+        }
+    }
+
     if (matrixUserSelectDropdown && btnSettings) {
         btnSettings.addEventListener('click', async () => {
-            // Populate the main user dropdown with all profiles
             const { data: allUsers } = await supabaseClient
                 .from('profiles')
-                .select('username')
+                .select('username, display_name, role, team_members, direct_supervisor')
                 .order('username');
 
-            if (allUsers) {
-                matrixUserSelectDropdown.innerHTML = '<option value="">-- Choose User --</option>';
-                allUsers.forEach(u => {
-                    const opt = document.createElement('option');
-                    opt.value = u.username;
-                    opt.textContent = u.username;
-                    matrixUserSelectDropdown.appendChild(opt);
-                });
-            }
+            _matrixAllProfiles = allUsers || [];
+            matrixUserSelectDropdown.innerHTML = '<option value="">-- Choose User --</option>';
+            _matrixAllProfiles.forEach(u => {
+                const opt = document.createElement('option');
+                opt.value = u.username;
+                opt.textContent = u.display_name ? `${u.username} (${u.display_name})` : u.username;
+                matrixUserSelectDropdown.appendChild(opt);
+            });
+            updateMatrixUnassignedBanner();
         });
+
+        if (matrixTeamSearch) {
+            matrixTeamSearch.addEventListener('input', () => renderMatrixCheckboxes(matrixUserSelectDropdown.value));
+        }
+        if (matrixTeamRoleFilter) {
+            matrixTeamRoleFilter.addEventListener('change', () => renderMatrixCheckboxes(matrixUserSelectDropdown.value));
+        }
 
         // Show config and load team members when a user is selected
         matrixUserSelectDropdown.addEventListener('change', async (e) => {
@@ -399,58 +472,37 @@
             matrixTeamContainer.innerHTML = '<span style="color: gray;">Loading configuration...</span>';
             matrixConfigContainer.style.display = 'flex';
 
-            // Fetch the selected user's profile and JSON array
-            const { data: userProfile } = await supabaseClient
+            const { data: allUsers } = await supabaseClient
                 .from('profiles')
-                .select('role, team_members')
-                .eq('username', selectedUser)
-                .single();
+                .select('username, display_name, role, team_members, direct_supervisor')
+                .order('username');
+            _matrixAllProfiles = allUsers || [];
 
+            const userProfile = _matrixAllProfiles.find(u => u.username === selectedUser);
             const currentRole = (userProfile?.role || '').toLowerCase();
             isSupervisorCheckbox.checked = currentRole.includes('supervisor');
-            
-            // Parse JSON array safely
+
             let currentTeam = [];
             try {
                 if (userProfile?.team_members) {
-                    currentTeam = typeof userProfile.team_members === 'string' 
-                        ? JSON.parse(userProfile.team_members) 
+                    currentTeam = typeof userProfile.team_members === 'string'
+                        ? JSON.parse(userProfile.team_members)
                         : userProfile.team_members;
                 }
             } catch (err) {
                 currentTeam = [];
             }
+            const byDirect = _matrixAllProfiles
+                .filter(u => String(u.direct_supervisor || '').toLowerCase() === selectedUser.toLowerCase())
+                .map(u => u.username);
+            _matrixCheckedSet = new Set([...currentTeam, ...byDirect]);
 
-            // Fetch ALL system users to display as team checkboxes
-            const { data: allTechs } = await supabaseClient
-                .from('profiles')
-                .select('username')
-                .neq('username', selectedUser) // Exclude themselves
-                .order('username');
-
-            matrixTeamContainer.innerHTML = '';
-
-            if (allTechs && allTechs.length > 0) {
-                allTechs.forEach(tech => {
-                    const label = document.createElement('label');
-                    label.style.cssText = 'display: flex; align-items: center; gap: 10px; cursor: pointer; border-bottom: 1px dashed var(--border-color); padding-bottom: 8px;';
-                    
-                    const isChecked = currentTeam.includes(tech.username) ? 'checked' : '';
-                    
-                    label.innerHTML = `
-                        <input type="checkbox" data-tech="${tech.username}" style="width: 18px; height: 18px;" ${isChecked}>
-                        <span style="font-weight: bold;">${tech.username}</span>
-                    `;
-                    matrixTeamContainer.appendChild(label);
-                });
-                saveMatrixTeamBtn.style.display = 'block';
-            } else {
-                matrixTeamContainer.innerHTML = '<span style="color: gray;">No other users found.</span>';
-                saveMatrixTeamBtn.style.display = 'none';
-            }
+            renderMatrixCheckboxes(selectedUser);
+            updateMatrixUnassignedBanner();
+            saveMatrixTeamBtn.style.display = 'block';
         });
 
-        // Save Matrix Configuration
+        // Save Matrix Configuration (syncs both team_members & direct_supervisor)
         saveMatrixTeamBtn.addEventListener('click', async () => {
             const selectedUser = matrixUserSelectDropdown.value;
             if (!selectedUser) return;
@@ -459,38 +511,56 @@
             saveMatrixTeamBtn.textContent = 'Saving...';
             matrixTeamSavedMsg.style.display = 'none';
 
-            // 1. Fetch current role to safely append/remove "supervisor"
             const { data: userProfile } = await supabaseClient
                 .from('profiles')
                 .select('role')
                 .eq('username', selectedUser)
                 .single();
-            
+
             let updatedRole = (userProfile?.role || '').trim();
             const hasSupervisorRole = updatedRole.toLowerCase().includes('supervisor');
 
             if (isSupervisorCheckbox.checked && !hasSupervisorRole) {
                 updatedRole = updatedRole ? updatedRole + ', supervisor' : 'supervisor';
             } else if (!isSupervisorCheckbox.checked && hasSupervisorRole) {
-                // Remove "supervisor" from the role string cleanly
                 updatedRole = updatedRole.split(',').map(r => r.trim()).filter(r => r.toLowerCase() !== 'supervisor').join(', ');
             }
 
-            // 2. Build the JSON Array of checked team members
-            const checkboxes = matrixTeamContainer.querySelectorAll('input[type="checkbox"]');
-            const newTeamArray = [];
-            checkboxes.forEach(box => {
-                if (box.checked) newTeamArray.push(box.dataset.tech);
-            });
+            const newTeamArray = Array.from(_matrixCheckedSet);
 
-            // 3. Execute Database Update
+            // 1. Update supervisor's role + team_members (keeps myteam.js working)
             const { error } = await supabaseClient
                 .from('profiles')
-                .update({ 
-                    role: updatedRole,
-                    team_members: newTeamArray 
-                })
+                .update({ role: updatedRole, team_members: newTeamArray })
                 .eq('username', selectedUser);
+
+            // 2. Sync direct_supervisor on assigned & removed members
+            if (!error) {
+                if (newTeamArray.length > 0) {
+                    await supabaseClient
+                        .from('profiles')
+                        .update({ direct_supervisor: selectedUser })
+                        .in('username', newTeamArray);
+                }
+                const removedUsers = _matrixAllProfiles
+                    .filter(u => String(u.direct_supervisor || '').toLowerCase() === selectedUser.toLowerCase() && !newTeamArray.includes(u.username))
+                    .map(u => u.username);
+                if (removedUsers.length > 0) {
+                    await supabaseClient
+                        .from('profiles')
+                        .update({ direct_supervisor: null })
+                        .in('username', removedUsers);
+                }
+
+                // Refresh local cache & unassigned summary
+                const { data: refreshed } = await supabaseClient
+                    .from('profiles')
+                    .select('username, display_name, role, team_members, direct_supervisor')
+                    .order('username');
+                _matrixAllProfiles = refreshed || [];
+                renderMatrixCheckboxes(selectedUser);
+                updateMatrixUnassignedBanner();
+            }
 
             saveMatrixTeamBtn.disabled = false;
             saveMatrixTeamBtn.textContent = '💾 Save Team & Role';
@@ -903,6 +973,92 @@
                 if (trackingPermsSavedMsg) {
                     trackingPermsSavedMsg.style.display = 'block';
                     setTimeout(() => trackingPermsSavedMsg.style.display = 'none', 2500);
+                }
+            }
+        });
+    }
+
+    // --- SECTION 5E: HR PORTAL ACL (profiles.hr_permissions) ---
+    const hrUserSelect = document.getElementById('hrUserSelectDropdown');
+    const hrPermsContainer = document.getElementById('hrPermsContainer');
+    const saveHrPermsBtn = document.getElementById('save-hr-perms-btn');
+    const hrPermsSavedMsg = document.getElementById('hrPermsSavedMsg');
+
+    const HR_PERM_ITEMS = [
+        { key: 'can_view_dashboard', label: 'View HR Analytics Dashboard (All Staff)' },
+        { key: 'can_approve_all', label: 'Approve / Reject Any Leave Request (All Teams)' },
+        { key: 'can_manage_employees', label: 'Manage Annual Days & Direct Supervisors' }
+    ];
+
+    if (hrUserSelect && btnSettings) {
+        btnSettings.addEventListener('click', async () => {
+            const { data: users } = await supabaseClient.from('profiles').select('username, role').order('username');
+            hrUserSelect.innerHTML = '<option value="">-- Choose User --</option>';
+            (users || []).forEach(u => {
+                const opt = document.createElement('option');
+                opt.value = u.username;
+                opt.textContent = `${u.username} (${u.role || '-'})`;
+                hrUserSelect.appendChild(opt);
+            });
+        });
+
+        hrUserSelect.addEventListener('change', async (e) => {
+            const selectedUser = e.target.value;
+            if (hrPermsSavedMsg) hrPermsSavedMsg.style.display = 'none';
+            if (!selectedUser) {
+                hrPermsContainer.style.display = 'none';
+                saveHrPermsBtn.style.display = 'none';
+                return;
+            }
+            hrPermsContainer.innerHTML = '<span style="opacity:0.7;">Loading...</span>';
+            hrPermsContainer.style.display = 'flex';
+            saveHrPermsBtn.style.display = 'block';
+
+            const { data: userProfile, error } = await supabaseClient
+                .from('profiles')
+                .select('hr_permissions')
+                .eq('username', selectedUser)
+                .maybeSingle();
+
+            if (error) {
+                hrPermsContainer.innerHTML = `<span style="color:#ef5350; font-size:12px;">Could not load hr_permissions (${error.message}).</span>`;
+                saveHrPermsBtn.style.display = 'none';
+                return;
+            }
+
+            const perms = (userProfile && userProfile.hr_permissions) || {};
+            hrPermsContainer.innerHTML = HR_PERM_ITEMS.map(item => `
+                <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:13px;">
+                    <input type="checkbox" data-hrperm="${item.key}" ${perms[item.key] === true ? 'checked' : ''} style="width:17px; height:17px;">
+                    <span>${item.label}</span>
+                </label>
+            `).join('');
+        });
+
+        saveHrPermsBtn.addEventListener('click', async () => {
+            const selectedUser = hrUserSelect.value;
+            if (!selectedUser) return;
+            saveHrPermsBtn.disabled = true;
+            saveHrPermsBtn.textContent = 'Saving...';
+            const newPerms = {};
+            hrPermsContainer.querySelectorAll('input[data-hrperm]').forEach(cb => {
+                newPerms[cb.dataset.hrperm] = cb.checked;
+            });
+            const { error } = await supabaseClient
+                .from('profiles')
+                .update({ hr_permissions: newPerms })
+                .eq('username', selectedUser);
+            saveHrPermsBtn.disabled = false;
+            saveHrPermsBtn.textContent = '💾 Save HR Permissions';
+            if (error) {
+                alert('Error saving HR permissions: ' + error.message);
+            } else {
+                if (window.currentUser && window.currentUser.username === selectedUser) {
+                    window.currentUser.hr_permissions = newPerms;
+                }
+                if (hrPermsSavedMsg) {
+                    hrPermsSavedMsg.style.display = 'block';
+                    setTimeout(() => hrPermsSavedMsg.style.display = 'none', 2500);
                 }
             }
         });

@@ -452,6 +452,7 @@ async function applyRoleBasedMenuVisibility() {
     const btnMyTeam = document.getElementById('btnMyTeam');
     const btnFleetManager = document.getElementById('btnFleetManager');
     const btnAccounting = document.getElementById('btnAccounting');
+    const btnHR = document.getElementById('btnHR');
 
     // 2. Hide EVERYTHING by default to be safe
     if (btnMyOrders) btnMyOrders.style.display = 'none';
@@ -466,6 +467,8 @@ async function applyRoleBasedMenuVisibility() {
     if (btnMyTeam) btnMyTeam.style.display = 'none';
     if (btnFleetManager) btnFleetManager.style.display = 'none';
     if (btnAccounting) btnAccounting.style.display = 'none';
+    // HR & Leave is visible to every signed-in employee so they can check balance & submit requests
+    if (btnHR) btnHR.style.display = 'flex';
 
     // Show Accounting strictly from per-person wallet_permissions (or admin)
     const isAdminUser = userRole.includes('admin');

@@ -20,14 +20,14 @@
     document.body.appendChild(overlay);
 
     const roles = {
-        tech: { label: 'Technicians', metrics: [['assigned','Assigned orders'],['acted','Actions submitted'],['finished','Finished orders'],['pending','Left out'],['collected','Total collected']] },
+        tech: { label: 'Technicians', metrics: [['assigned','Assigned orders'],['acted','Actions submitted'],['finished','Finished orders'],['pending','Left out'],['techFault','Tech fault'],['collected','Total collected']] },
         coord: { label: 'Coordinators', metrics: [['agree','Agreed orders'],['complete','Completed orders']] },
         driver: { label: 'Drivers', metrics: [['scheduledDays','Scheduled days'],['orderVisits','Unique orders visited'],['branchVisits','Total branch visits'],['branches','Branches visited']] }
     };
     const colors = ['#168b72','#2466c0','#8553b8','#b76513','#b13d62','#367c8c','#70523d','#4e7631','#b34e3d','#655cac'];
     const metricStyles = {
         assigned: ['#3478c6','▣'], acted: ['#14866d','↗'], finished: ['#8252bb','✓'],
-        pending: ['#c15d2a','!'], collected: ['#a8790c','$'], agree: ['#bc661d','✓'],
+        pending: ['#c15d2a','!'], techFault: ['#c62828','⚠'], collected: ['#a8790c','$'], agree: ['#bc661d','✓'],
         complete: ['#14866d','✓'], scheduledDays: ['#3478c6','▦'], orderVisits: ['#14866d','⌖'],
         branchVisits: ['#bc661d','↗'], branches: ['#8252bb','◆']
     };
@@ -191,7 +191,8 @@
         const pool=currentFilteredMonitorRows, field={assigned:'assigned_tech',acted:'assigned_by',finished:'end_tech',agree:'agree_coord',complete:'complete_coord',collected:'assigned_by'}[key];
         const assigned=new Map(),acted=new Set(),result=new Map();
         pool.forEach(row=>{ if((row.assigned_tech||'').trim()===name) assigned.set(row.so,row); if((row.assigned_by||'').trim()===name) acted.add(row.so);
-            if(field&&(row[field]||'').trim()===name) { if(key==='collected') { const amount=Number(row.collected)||0, old=result.get(row.so); if(amount>0&&(!old||amount>Number(old.collected)))result.set(row.so,row); } else result.set(row.so,row); }
+            if(key==='techFault') { const rnv=row.review_new_values&&typeof row.review_new_values==='object'?row.review_new_values:null; if(rnv&&rnv.tech_fault===true&&((row.assigned_tech||'').trim()||(row.assigned_by||'').trim())===name) result.set(row.so,row); }
+            else if(field&&(row[field]||'').trim()===name) { if(key==='collected') { const amount=Number(row.collected)||0, old=result.get(row.so); if(amount>0&&(!old||amount>Number(old.collected)))result.set(row.so,row); } else result.set(row.so,row); }
         });
         if(key==='pending') assigned.forEach((row,so)=>{if(!acted.has(so)) result.set(so,row)});
         return [...result.values()].map(row=>({person:name,row,kind:'order'}));

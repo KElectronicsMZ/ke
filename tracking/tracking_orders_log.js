@@ -48,7 +48,13 @@
         collected: 'Money Collected',
         collected_reason: 'Choice / Reason',
         comment: 'Comment',
-        status: 'Status'
+        status: 'Status',
+        tech_fault: "Technician's Fault",
+        tech_fault_reason: 'Fault Status / Reason',
+        wallet_adjustment_delta: 'Wallet Adjustment',
+        wallet_cash_adjusted: 'Wallet Cash Adjusted',
+        wallet_credit_added: 'Tech Credit Added',
+        wallet_adjustment_tx_id: 'Wallet Tx ID'
     };
 
     const SELECT_COLS = [
@@ -84,6 +90,7 @@
     const roleMap = new Map();        // normalized username -> role string (lowercase)
     const allUsersList = [];          // sorted unique normalized usernames from profiles
     const orderCache = new Map();     // so -> order row
+    const historyCache = new Map();   // so -> array of repair_log history rows (newest-first)
     const latestIdCache = new Map();  // so -> max assignation_id in repair_log
 
     let selectedStatuses = new Set(STATUS_OPTIONS);
@@ -581,6 +588,8 @@
             filteredRows = allRows.slice();
         } else {
             filteredRows = allRows.filter((r) => {
+                const rnv = (r.review_new_values && typeof r.review_new_values === 'object') ? r.review_new_values : {};
+                const faultTokens = rnv.tech_fault === true ? `tech fault faulted ${rnv.tech_fault_reason || ''}` : '';
                 const hay = [
                     r.so,
                     r.assigned_by,
@@ -588,7 +597,8 @@
                     r.status,
                     r.collected_reason,
                     r.comment,
-                    r.assign_date
+                    r.assign_date,
+                    faultTokens
                 ].join(' ').toLowerCase();
                 return hay.includes(q);
             });
@@ -753,14 +763,26 @@
         });
     }
 
+    function getFaultStateFromRow(row) {
+        const rnv = (row.review_new_values && typeof row.review_new_values === 'object') ? row.review_new_values : {};
+        return {
+            tech_fault: rnv.tech_fault === true,
+            tech_fault_reason: String(rnv.tech_fault_reason || '').trim()
+        };
+    }
+
     function buildReviewBadgeHtml(row) {
+        const fault = getFaultStateFromRow(row);
+        const faultBadge = fault.tech_fault
+            ? ` <span class="tlog-badge tlog-badge--fault" title="${esc(fault.tech_fault_reason || "Marked as technician's fault")}">⚠️ Tech Fault</span>`
+            : '';
         if (!row.reviewed_at) {
-            return `<span class="tlog-badge tlog-badge--unreviewed">Unreviewed</span>`;
+            return `<span class="tlog-badge tlog-badge--unreviewed">Unreviewed</span>${faultBadge}`;
         }
         if (row.review_status === 'edited') {
-            return `<span class="tlog-badge tlog-badge--edited">Edited by ${esc(row.reviewed_by || '?')}</span>`;
+            return `<span class="tlog-badge tlog-badge--edited">Edited by ${esc(row.reviewed_by || '?')}</span>${faultBadge}`;
         }
-        return `<span class="tlog-badge tlog-badge--approved">Approved by ${esc(row.reviewed_by || '?')}</span>`;
+        return `<span class="tlog-badge tlog-badge--approved">Approved by ${esc(row.reviewed_by || '?')}</span>${faultBadge}`;
     }
 
     function buildRecordCardHtml(row) {
@@ -819,6 +841,121 @@
         return maxId;
     }
 
+    const HISTORY_COLS = [
+        'assignation_id',
+        'assign_date',
+        'assign_time',
+        'assigned_by',
+        'assigned_tech',
+        'status',
+        'comment',
+        'reassignment_history',
+        'review_new_values'
+    ].join(',');
+
+    async function fetchOrderHistory(so) {
+        if (historyCache.has(so)) return historyCache.get(so);
+        const { data, error } = await window.supabaseClient
+            .from('repair_log')
+            .select(HISTORY_COLS)
+            .eq('so', so)
+            .order('assignation_id', { ascending: false });
+        if (error) {
+            console.warn('Could not fetch order history for SO', so, error.message);
+            return [];
+        }
+        const logs = Array.isArray(data) ? data : [];
+        if (logs.length > 0 && logs[0].assignation_id != null) {
+            latestIdCache.set(so, Number(logs[0].assignation_id));
+        }
+        // Sort newest-first by assign_date + assign_time (tie-break assignation_id desc)
+        logs.sort((a, b) => {
+            const parseDate = (d) => d ? String(d).split('-').reverse().join('-') : '1970-01-01';
+            const timeA = new Date(`${parseDate(a.assign_date)}T${a.assign_time || '00:00'}`).getTime() || 0;
+            const timeB = new Date(`${parseDate(b.assign_date)}T${b.assign_time || '00:00'}`).getTime() || 0;
+            if (timeB !== timeA) return timeB - timeA;
+            return (Number(b.assignation_id) || 0) - (Number(a.assignation_id) || 0);
+        });
+        historyCache.set(so, logs);
+        return logs;
+    }
+
+    function buildFullHistoryPanelHtml(logs, currentAssignationId) {
+        if (!Array.isArray(logs) || logs.length === 0) {
+            return {
+                lastPushText: 'Unknown',
+                bodyHtml: '<span style="opacity:0.7;">No history found for this order.</span>'
+            };
+        }
+
+        const backOfficeLogs = logs.filter((l) => l.status === 'back_office');
+        const lastPushText = backOfficeLogs.length > 0
+            ? `${backOfficeLogs[0].assigned_by || 'Unknown'} (${backOfficeLogs[0].assign_date || ''} ${backOfficeLogs[0].assign_time || ''})`
+            : 'N/A';
+
+        const displayLogs = logs.filter((l) => (l.comment && String(l.comment).trim() !== '') || l.status === 'Technician');
+        if (displayLogs.length === 0) {
+            return {
+                lastPushText,
+                bodyHtml: '<span style="opacity:0.7;">No comments or assignments recorded yet.</span>'
+            };
+        }
+
+        const bodyHtml = displayLogs.map((log) => {
+            const isCurrent = Number(log.assignation_id) === Number(currentAssignationId);
+            const rnv = (log.review_new_values && typeof log.review_new_values === 'object') ? log.review_new_values : {};
+            let contentHtml = '';
+
+            if (log.status === 'Technician' && log.assigned_tech) {
+                contentHtml += `<div class="tlog-hist-chip tlog-hist-chip--assign">🔄 Assigned to: ${esc(log.assigned_tech)}</div>`;
+            }
+            if (Array.isArray(log.reassignment_history) && log.reassignment_history.length > 0) {
+                const trail = log.reassignment_history
+                    .map((r) => `${r.from || '?'} → ${r.to || '?'}${r.time ? ' (' + r.time + ')' : ''}`)
+                    .join(' • ');
+                contentHtml += `<div class="tlog-hist-chip tlog-hist-chip--reassign">↻ ${esc(trail)}</div>`;
+            }
+            if (rnv.tech_fault === true) {
+                const fNote = rnv.tech_fault_reason ? `: ${esc(rnv.tech_fault_reason)}` : '';
+                contentHtml += `<div class="tlog-hist-chip tlog-hist-chip--fault">⚠️ Tech Fault${fNote}</div>`;
+            }
+            if (log.comment && String(log.comment).trim() !== '') {
+                contentHtml += `<div class="tlog-hist-comment">${esc(log.comment)}</div>`;
+            }
+
+            return `
+                <div class="tlog-hist-item ${isCurrent ? 'tlog-hist-item--current' : ''}">
+                    <div class="tlog-hist-meta">
+                        <strong style="color:#2e7d32;">${esc(log.assigned_by || 'System')}</strong>
+                        <span>(${esc(log.assign_date || '')} ${esc(log.assign_time || '')})</span>
+                        ${isCurrent ? '<span class="tlog-hist-current-tag">This log</span>' : ''}
+                    </div>
+                    ${contentHtml}
+                </div>
+            `;
+        }).join('');
+
+        return { lastPushText, bodyHtml };
+    }
+
+    function ddMmYyyyToIso(dmy) {
+        const s = String(dmy || '').trim();
+        const m = s.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+        if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+        const now = new Date();
+        return toIsoDate(now);
+    }
+
+    function formatAuditVal(key, val) {
+        if (key === 'tech_fault') return val === true ? 'Yes' : 'No';
+        if (key === 'wallet_adjustment_delta') {
+            const n = Number(val);
+            if (Number.isFinite(n)) return `${n > 0 ? '+' : ''}${n} EGP`;
+        }
+        return displayVal(val);
+    }
+
     function buildAuditSnapshotHtml(row) {
         if (!row.reviewed_at) return '';
         const oldObj = row.review_old_values && typeof row.review_old_values === 'object' ? row.review_old_values : {};
@@ -831,9 +968,9 @@
             diffRows = keys.map((k) => `
                 <div class="tlog-diff-row">
                     <strong>${esc(FIELD_LABELS[k] || k)}:</strong>
-                    <span class="tlog-old-val">${esc(displayVal(oldObj[k]))}</span>
+                    <span class="tlog-old-val">${esc(formatAuditVal(k, oldObj[k]))}</span>
                     <span>→</span>
-                    <span class="tlog-new-val">${esc(displayVal(newObj[k]))}</span>
+                    <span class="tlog-new-val">${esc(formatAuditVal(k, newObj[k]))}</span>
                 </div>
             `).join('');
         } else {
@@ -886,7 +1023,7 @@
         };
     }
 
-    function renderRecordEditor(detailsEl, row, order, isLatestForSo) {
+    function renderRecordEditor(detailsEl, row, order, isLatestForSo, historyLogs = []) {
         const body = detailsEl.querySelector('.tlog-record-body');
         if (!body) return;
         const startHeight = detailsEl.open ? detailsEl.getBoundingClientRect().height : 0;
@@ -894,6 +1031,7 @@
         const editable = canCommit();
         const disabledAttr = editable ? '' : 'disabled';
         const reasonParts = splitReason(row.collected_reason);
+        const faultState = getFaultStateFromRow(row);
         const statusSet = new Set(STATUS_OPTIONS);
         if (row.status) statusSet.add(row.status);
 
@@ -912,6 +1050,7 @@
             .join('');
 
         const partsText = formatOrderPartsLocal(order);
+        const historyPanel = buildFullHistoryPanelHtml(historyLogs, row.assignation_id);
 
         const orderCtxHtml = order
             ? `
@@ -954,9 +1093,29 @@
                     <label>Status</label>
                     <select class="tlog-in-status" ${disabledAttr}>${statusOpts}</select>
                 </div>
-                <div class="tlog-field tlog-field--full">
-                    <label>Comment</label>
+            </div>
+
+            <div class="tlog-fault-box ${faultState.tech_fault ? 'is-checked' : ''}">
+                <label class="tlog-fault-toggle">
+                    <input type="checkbox" class="tlog-in-fault" ${faultState.tech_fault ? 'checked' : ''} ${disabledAttr}>
+                    <span>⚠️ Technician's Fault</span>
+                </label>
+                <div class="tlog-fault-reason-wrap" style="display:${faultState.tech_fault ? 'flex' : 'none'};">
+                    <input type="text" class="tlog-in-fault-reason" value="${esc(faultState.tech_fault_reason)}" placeholder="Type fault status / reason (optional)..." ${disabledAttr}>
+                </div>
+            </div>
+
+            <div class="tlog-comment-history-row">
+                <div class="tlog-field tlog-comment-col">
+                    <label>Comment (This Log Record)</label>
                     <textarea class="tlog-in-comment" ${disabledAttr}>${esc(row.comment || '')}</textarea>
+                </div>
+                <div class="tlog-field tlog-history-col">
+                    <label class="tlog-history-label">
+                        <span>Full Comment History</span>
+                        <span class="tlog-history-lastpush">Last Back Office: <strong>${esc(historyPanel.lastPushText)}</strong></span>
+                    </label>
+                    <div class="tlog-history-box">${historyPanel.bodyHtml}</div>
                 </div>
             </div>
 
@@ -965,6 +1124,14 @@
             </div>
 
             <div class="tlog-live-diff tlog-diff-box" style="display:none;"></div>
+
+            <div class="tlog-wallet-sync-box" style="display:none;">
+                <label class="tlog-wallet-sync-toggle">
+                    <input type="checkbox" class="tlog-in-wallet-sync" checked ${disabledAttr}>
+                    <span class="tlog-wallet-sync-label">Sync money change to Wallet / Accounting</span>
+                </label>
+                <div class="tlog-wallet-sync-hint"></div>
+            </div>
 
             <div class="tlog-actions-row">
                 <div class="tlog-audit-meta">
@@ -997,44 +1164,107 @@
         const customEl = body.querySelector('.tlog-in-custom');
         const collectedEl = body.querySelector('.tlog-in-collected');
         const statusEl = body.querySelector('.tlog-in-status');
+        const faultBoxEl = body.querySelector('.tlog-fault-box');
+        const faultChkEl = body.querySelector('.tlog-in-fault');
+        const faultReasonWrap = body.querySelector('.tlog-fault-reason-wrap');
+        const faultReasonEl = body.querySelector('.tlog-in-fault-reason');
         const commentEl = body.querySelector('.tlog-in-comment');
         const warnEl = body.querySelector('.tlog-status-warn');
         const diffEl = body.querySelector('.tlog-live-diff');
+        const walletSyncBoxEl = body.querySelector('.tlog-wallet-sync-box');
+        const walletSyncChkEl = body.querySelector('.tlog-in-wallet-sync');
+        const walletSyncHintEl = body.querySelector('.tlog-wallet-sync-hint');
         const saveMsgEl = body.querySelector('.tlog-save-msg');
         const btnReset = body.querySelector('.tlog-btn-reset');
         const btnCommit = body.querySelector('.tlog-btn-commit');
 
+        const oldCollectedNum = Number(row.collected) || 0;
+        const walletTargetUser = normUser(row.assigned_by);
+
         function readFormValues() {
+            const isFault = Boolean(faultChkEl?.checked);
             return {
                 collected: normFieldVal('collected', collectedEl?.value),
                 collected_reason: combineReason(mainEl?.value, subEl?.value, customEl?.value),
                 comment: normFieldVal('comment', commentEl?.value),
-                status: normFieldVal('status', statusEl?.value)
+                status: normFieldVal('status', statusEl?.value),
+                tech_fault: isFault,
+                tech_fault_reason: isFault ? String(faultReasonEl?.value || '').trim() : ''
             };
+        }
+
+        function getChangedEntries(cur) {
+            const changedFields = EDITABLE_FIELDS.filter((f) => valuesDiffer(f, row[f], cur[f]));
+            const faultChanged = cur.tech_fault !== faultState.tech_fault;
+            const faultReasonChanged = cur.tech_fault_reason !== faultState.tech_fault_reason;
+            return { changedFields, faultChanged, faultReasonChanged };
         }
 
         function refreshDiffPreview() {
             const cur = readFormValues();
-            const changed = EDITABLE_FIELDS.filter((f) => valuesDiffer(f, row[f], cur[f]));
+            const { changedFields, faultChanged, faultReasonChanged } = getChangedEntries(cur);
 
             if (warnEl) {
                 warnEl.style.display = (isLatestForSo && valuesDiffer('status', row.status, cur.status)) ? 'block' : 'none';
             }
+
+            const newCollectedNum = Number(cur.collected) || 0;
+            const moneyDelta = Math.round((newCollectedNum - oldCollectedNum) * 100) / 100;
+            if (walletSyncBoxEl && walletSyncHintEl) {
+                if (moneyDelta !== 0 && walletTargetUser) {
+                    walletSyncBoxEl.style.display = 'flex';
+                    const sign = moneyDelta > 0 ? '+' : '';
+                    if (moneyDelta > 0) {
+                        walletSyncHintEl.innerHTML = `Will add <strong>${sign}${moneyDelta} EGP</strong> owed cash to <strong>${esc(walletTargetUser)}</strong> (SO ${esc(row.so)}).`;
+                    } else {
+                        walletSyncHintEl.innerHTML = `Will reduce <strong>${Math.abs(moneyDelta)} EGP</strong> from <strong>${esc(walletTargetUser)}</strong>'s unsettled cash for SO ${esc(row.so)} (any remainder already handed over or locked in Visa/InstaPay becomes <strong>Tech Credit</strong>).`;
+                    }
+                } else {
+                    walletSyncBoxEl.style.display = 'none';
+                }
+            }
+
             if (!diffEl) return;
-            if (changed.length === 0) {
+
+            const rowsHtml = [];
+            changedFields.forEach((f) => {
+                rowsHtml.push(`
+                    <div class="tlog-diff-row">
+                        <strong>${esc(FIELD_LABELS[f])}:</strong>
+                        <span class="tlog-old-val">${esc(displayVal(row[f]))}</span>
+                        <span>→</span>
+                        <span class="tlog-new-val">${esc(displayVal(cur[f]))}</span>
+                    </div>
+                `);
+            });
+            if (faultChanged) {
+                rowsHtml.push(`
+                    <div class="tlog-diff-row">
+                        <strong>${esc(FIELD_LABELS.tech_fault)}:</strong>
+                        <span class="tlog-old-val">${esc(formatAuditVal('tech_fault', faultState.tech_fault))}</span>
+                        <span>→</span>
+                        <span class="tlog-new-val">${esc(formatAuditVal('tech_fault', cur.tech_fault))}</span>
+                    </div>
+                `);
+            }
+            if (faultReasonChanged) {
+                rowsHtml.push(`
+                    <div class="tlog-diff-row">
+                        <strong>${esc(FIELD_LABELS.tech_fault_reason)}:</strong>
+                        <span class="tlog-old-val">${esc(displayVal(faultState.tech_fault_reason))}</span>
+                        <span>→</span>
+                        <span class="tlog-new-val">${esc(displayVal(cur.tech_fault_reason))}</span>
+                    </div>
+                `);
+            }
+
+            if (rowsHtml.length === 0) {
                 diffEl.style.display = 'none';
                 diffEl.innerHTML = '';
                 return;
             }
             diffEl.style.display = 'flex';
-            diffEl.innerHTML = `<div><strong>Pending Changes (${changed.length}):</strong></div>` + changed.map((f) => `
-                <div class="tlog-diff-row">
-                    <strong>${esc(FIELD_LABELS[f])}:</strong>
-                    <span class="tlog-old-val">${esc(displayVal(row[f]))}</span>
-                    <span>→</span>
-                    <span class="tlog-new-val">${esc(displayVal(cur[f]))}</span>
-                </div>
-            `).join('');
+            diffEl.innerHTML = `<div><strong>Pending Changes (${rowsHtml.length}):</strong></div>` + rowsHtml.join('');
         }
 
         mainEl?.addEventListener('change', () => {
@@ -1048,19 +1278,28 @@
             refreshDiffPreview();
         });
 
-        [subEl, customEl, collectedEl, statusEl, commentEl].forEach((el) => {
+        faultChkEl?.addEventListener('change', () => {
+            const checked = Boolean(faultChkEl.checked);
+            if (faultBoxEl) faultBoxEl.classList.toggle('is-checked', checked);
+            if (faultReasonWrap) faultReasonWrap.style.display = checked ? 'flex' : 'none';
+            if (checked && faultReasonEl) faultReasonEl.focus();
+            refreshDiffPreview();
+        });
+
+        [subEl, customEl, collectedEl, statusEl, commentEl, faultReasonEl].forEach((el) => {
             el?.addEventListener('input', refreshDiffPreview);
             el?.addEventListener('change', refreshDiffPreview);
         });
 
         btnReset?.addEventListener('click', () => {
-            renderRecordEditor(detailsEl, row, order, isLatestForSo);
+            renderRecordEditor(detailsEl, row, order, isLatestForSo, historyLogs);
         });
 
         btnCommit?.addEventListener('click', async () => {
             if (!canCommit()) return;
             const next = readFormValues();
-            const changed = EDITABLE_FIELDS.filter((f) => valuesDiffer(f, row[f], next[f]));
+            const { changedFields, faultChanged, faultReasonChanged } = getChangedEntries(next);
+            const hasAnyChange = changedFields.length > 0 || faultChanged || faultReasonChanged;
             const reviewer = normUser(window.currentUser?.username);
             const nowIso = new Date().toISOString();
 
@@ -1072,14 +1311,26 @@
                 reviewed_at: nowIso
             };
 
-            if (changed.length > 0) {
-                changed.forEach((f) => {
+            if (hasAnyChange) {
+                changedFields.forEach((f) => {
                     updatePayload[f] = next[f];
                     if (!(f in existingOld)) {
                         existingOld[f] = normFieldVal(f, row[f]);
                     }
                     existingNew[f] = next[f];
                 });
+                if (faultChanged) {
+                    if (!('tech_fault' in existingOld)) {
+                        existingOld.tech_fault = faultState.tech_fault;
+                    }
+                    existingNew.tech_fault = next.tech_fault;
+                }
+                if (faultReasonChanged) {
+                    if (!('tech_fault_reason' in existingOld)) {
+                        existingOld.tech_fault_reason = faultState.tech_fault_reason;
+                    }
+                    existingNew.tech_fault_reason = next.tech_fault_reason;
+                }
                 updatePayload.review_old_values = existingOld;
                 updatePayload.review_new_values = existingNew;
                 updatePayload.review_status = 'edited';
@@ -1094,6 +1345,40 @@
             }
 
             try {
+                // Optional Wallet / Accounting sync when Money Collected changes
+                const newCollectedNum = Number(next.collected) || 0;
+                const moneyDelta = Math.round((newCollectedNum - oldCollectedNum) * 100) / 100;
+                const shouldSyncWallet = changedFields.includes('collected')
+                    && moneyDelta !== 0
+                    && walletTargetUser
+                    && Boolean(walletSyncChkEl?.checked);
+
+                if (shouldSyncWallet) {
+                    const txIso = ddMmYyyyToIso(row.assign_date);
+                    const adjComment = `Tracking review #${row.assignation_id} by ${reviewer}: ${oldCollectedNum} → ${newCollectedNum} EGP (${moneyDelta > 0 ? '+' : ''}${moneyDelta})`;
+                    const { data: adjRes, error: adjErr } = await window.supabaseClient.rpc('apply_wallet_review_adjustment', {
+                        p_assignation_id: Number(row.assignation_id),
+                        p_so: String(row.so),
+                        p_person_username: walletTargetUser,
+                        p_reviewer: reviewer,
+                        p_tx_date: txIso,
+                        p_delta: moneyDelta,
+                        p_comment: adjComment
+                    });
+                    if (adjErr) throw new Error(`Wallet sync failed: ${adjErr.message}`);
+                    if (adjRes && adjRes.ok && !adjRes.skipped) {
+                        existingNew.wallet_adjustment_delta = moneyDelta;
+                        existingNew.wallet_cash_adjusted = adjRes.cash_adjusted;
+                        if (Number(adjRes.credit_added) > 0) existingNew.wallet_credit_added = adjRes.credit_added;
+                        if (adjRes.tx_id) existingNew.wallet_adjustment_tx_id = adjRes.tx_id;
+                        updatePayload.review_new_values = existingNew;
+                        if (!('review_old_values' in updatePayload)) updatePayload.review_old_values = existingOld;
+                        if (Number(adjRes.pending_non_cash) > 0 && Number(adjRes.credit_added) > 0) {
+                            alert(`Note: ${adjRes.pending_non_cash} EGP is pending/verified Visa or Bank Transfer on SO ${row.so}. ${adjRes.cash_adjusted} EGP was reduced from cash and ${adjRes.credit_added} EGP was added as Tech Credit for ${walletTargetUser}.`);
+                        }
+                    }
+                }
+
                 const { error } = await window.supabaseClient
                     .from('repair_log')
                     .update(updatePayload)
@@ -1102,8 +1387,18 @@
                 if (error) throw error;
 
                 Object.assign(row, updatePayload);
-                if (changed.includes('status') && isLatestForSo && order) {
+                if (changedFields.includes('status') && isLatestForSo && order) {
                     order.status = next.status;
+                }
+
+                // Keep cached history panel in sync immediately
+                if (Array.isArray(historyLogs)) {
+                    const cachedEntry = historyLogs.find((h) => Number(h.assignation_id) === Number(row.assignation_id));
+                    if (cachedEntry) {
+                        if (changedFields.includes('comment')) cachedEntry.comment = next.comment;
+                        if (changedFields.includes('status')) cachedEntry.status = next.status;
+                        if (updatePayload.review_new_values) cachedEntry.review_new_values = updatePayload.review_new_values;
+                    }
                 }
 
                 const currentFilter = reviewFilterEl?.value || 'unreviewed';
@@ -1111,7 +1406,7 @@
                     allRows = allRows.filter((r) => Number(r.assignation_id) !== Number(row.assignation_id));
                     applySearchAndRender(true);
                 } else {
-                    renderRecordEditor(detailsEl, row, order, isLatestForSo);
+                    renderRecordEditor(detailsEl, row, order, isLatestForSo, historyLogs);
                     const sumBadgeWrap = detailsEl.querySelector('summary > span:last-child');
                     if (sumBadgeWrap) sumBadgeWrap.innerHTML = buildReviewBadgeHtml(row);
                     detailsEl.classList.remove('tlog-record--unreviewed', 'tlog-record--reviewed', 'tlog-record--edited');
@@ -1134,12 +1429,15 @@
             const body = detailsEl.querySelector('.tlog-record-body');
             if (!body || body.dataset.rendered === '1') return;
             try {
-                const [order, latestId] = await Promise.all([
+                const [order, historyLogs] = await Promise.all([
                     fetchOrderContext(row.so),
-                    fetchLatestAssignationId(row.so)
+                    fetchOrderHistory(row.so)
                 ]);
+                const latestId = latestIdCache.has(row.so)
+                    ? latestIdCache.get(row.so)
+                    : await fetchLatestAssignationId(row.so);
                 const isLatestForSo = latestId !== null && Number(row.assignation_id) === Number(latestId);
-                renderRecordEditor(detailsEl, row, order, isLatestForSo);
+                renderRecordEditor(detailsEl, row, order, isLatestForSo, historyLogs);
             } catch (err) {
                 body.innerHTML = `<div class="tlog-warn">Could not load order context: ${esc(err.message)}</div>`;
             }

@@ -433,6 +433,7 @@ body.tracking-body {
 .tlog-badge--unreviewed { color: #64748b; background: rgba(100, 116, 139, 0.12); border-color: rgba(100, 116, 139, 0.35); }
 .tlog-badge--approved { color: #2e7d32; background: rgba(46, 125, 50, 0.14); border-color: rgba(46, 125, 50, 0.4); }
 .tlog-badge--edited { color: #e65100; background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.45); }
+.tlog-badge--fault { color: #c62828; background: rgba(198, 40, 40, 0.14); border-color: rgba(198, 40, 40, 0.45); }
 .tlog-badge--status { color: #1976d2; background: rgba(25, 118, 210, 0.12); border-color: rgba(25, 118, 210, 0.35); }
 .tlog-badge--money { color: #00897b; background: rgba(0, 137, 123, 0.12); border-color: rgba(0, 137, 123, 0.35); }
 
@@ -492,9 +493,212 @@ body.tracking-body {
 }
 
 .tlog-field textarea {
-    min-height: 78px;
+    min-height: 118px;
     resize: vertical;
     line-height: 1.45;
+}
+
+/* Technician's Fault Checkbox + Reason Bar */
+.tlog-fault-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 9px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    background: var(--card-bg);
+    transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.tlog-fault-box.is-checked {
+    border-color: rgba(198, 40, 40, 0.55);
+    background: rgba(198, 40, 40, 0.08);
+}
+
+.tlog-fault-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+
+.tlog-fault-toggle input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: #c62828;
+    cursor: pointer;
+}
+
+.tlog-fault-reason-wrap {
+    flex: 1;
+    min-width: 240px;
+}
+
+.tlog-in-fault-reason {
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid rgba(198, 40, 40, 0.45);
+    border-radius: 5px;
+    background: var(--bg-color);
+    color: var(--text-color);
+    font-size: 12.5px;
+    font-family: inherit;
+}
+
+/* Side-by-side Comment (left 50%) & Full Comment History (right 50%) */
+.tlog-comment-history-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    align-items: stretch;
+}
+
+.tlog-comment-col textarea {
+    flex: 1;
+    min-height: 135px;
+}
+
+.tlog-history-label {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px 10px;
+}
+
+.tlog-history-lastpush {
+    font-size: 10.5px;
+    font-weight: 400;
+    opacity: 0.78;
+}
+
+.tlog-history-box {
+    flex: 1;
+    min-height: 135px;
+    max-height: 220px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 5px;
+    background: var(--card-bg);
+    font-size: 12px;
+}
+
+.tlog-hist-item {
+    padding: 7px 9px;
+    border-radius: 4px;
+    background: var(--bg-color);
+    border: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tlog-hist-item--current {
+    border-color: #00897b;
+    box-shadow: inset 3px 0 0 #00897b;
+}
+
+.tlog-hist-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    opacity: 0.88;
+}
+
+.tlog-hist-current-tag {
+    margin-left: auto;
+    font-size: 10px;
+    font-weight: 700;
+    color: #00897b;
+    background: rgba(0, 137, 123, 0.14);
+    border: 1px solid rgba(0, 137, 123, 0.35);
+    padding: 1px 6px;
+    border-radius: 999px;
+}
+
+.tlog-hist-chip {
+    display: inline-block;
+    align-self: flex-start;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.tlog-hist-chip--assign {
+    background: #e3f2fd;
+    color: #1976d2;
+    border: 1px solid #90caf9;
+}
+
+.tlog-hist-chip--reassign {
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.tlog-hist-chip--fault {
+    background: rgba(198, 40, 40, 0.14);
+    color: #c62828;
+    border: 1px solid rgba(198, 40, 40, 0.4);
+}
+
+.tlog-hist-comment {
+    white-space: pre-wrap;
+    word-break: break-word;
+    line-height: 1.4;
+    color: var(--text-color);
+}
+
+@media (max-width: 768px) {
+    .tlog-comment-history-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Wallet / Accounting Sync Checkbox Box */
+.tlog-wallet-sync-box {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 9px 12px;
+    border-radius: 6px;
+    border: 1px solid rgba(0, 137, 123, 0.48);
+    background: rgba(0, 137, 123, 0.09);
+    font-size: 12px;
+}
+
+.tlog-wallet-sync-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+}
+
+.tlog-wallet-sync-toggle input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: #00897b;
+    cursor: pointer;
+}
+
+.tlog-wallet-sync-hint {
+    opacity: 0.9;
+    padding-left: 24px;
+    line-height: 1.4;
 }
 
 .tlog-warn {

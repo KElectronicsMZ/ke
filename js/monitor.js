@@ -27,7 +27,7 @@ function buildMonitorLeaderboards(dataPool, driverPool = monitorDriverRows, pair
     const initTech = (name) => {
         if (name && !techStats[name]) {
             // Keying Sets by SO ensures an order is only counted once per technician in this date range
-            techStats[name] = { name: name, assigned: new Set(), acted: new Set(), finished: new Set(), collectedMap: new Map() };
+            techStats[name] = { name: name, assigned: new Set(), acted: new Set(), techFault: new Set(), finished: new Set(), collectedMap: new Map() };
         }
     };
 
@@ -67,6 +67,15 @@ function buildMonitorLeaderboards(dataPool, driverPool = monitorDriverRows, pair
             }
         }
         if (endTech) techStats[endTech].finished.add(so);
+
+        const rnv = (row.review_new_values && typeof row.review_new_values === 'object') ? row.review_new_values : null;
+        if (rnv && rnv.tech_fault === true) {
+            const faultTech = assignedTech || actedTech;
+            if (faultTech) {
+                initTech(faultTech);
+                techStats[faultTech].techFault.add(so);
+            }
+        }
     });
 
     // Step 4: Calculate Pending based on overlapping unique SOs
@@ -85,6 +94,7 @@ function buildMonitorLeaderboards(dataPool, driverPool = monitorDriverRows, pair
                 assigned: stats.assigned.size,
                 acted: stats.acted.size,
                 pending: stats.assigned.size - overlapCount,
+                techFault: stats.techFault.size,
                 finished: stats.finished.size,
                 collected: totalCollected
             });
@@ -382,6 +392,7 @@ function drawTechLeaderboard(animate = false) {
         { label: 'Assigned Orders', key: 'assigned' },
         { label: 'Actions Submitted', key: 'acted' },
         { label: 'Pending (Left Out)', key: 'pending' },
+        { label: 'Tech Fault', key: 'techFault' },
         { label: 'Finished', key: 'finished' },
         { label: 'Total Collected', key: 'collected' }
     ];
@@ -405,6 +416,7 @@ function drawTechLeaderboard(animate = false) {
             <td style="padding: 10px;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'assigned')">${monitorMetricMarkup(stats.assigned, animate)}</span></td>
             <td style="padding: 10px; color: #2e7d32;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'acted')">${monitorMetricMarkup(stats.acted, animate)}</span></td>
             <td style="padding: 10px; color: #d32f2f;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'pending')">${monitorMetricMarkup(stats.pending, animate)}</span></td>
+            <td style="padding: 10px; color: ${stats.techFault > 0 ? '#c62828' : 'inherit'}; font-weight: ${stats.techFault > 0 ? 'bold' : 'normal'};"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'techFault')">${monitorMetricMarkup(stats.techFault, animate)}</span></td>
             <td style="padding: 10px;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'finished')">${monitorMetricMarkup(stats.finished, animate)}</span></td>
             <td style="padding: 10px; color: #1976d2;"><span class="metric-clickable" onclick="openMetricDetails('monitor', '${stats.name}', 'collected')">${monitorMetricMarkup(stats.collected, animate)}</span></td>
         `;
@@ -577,6 +589,7 @@ function renderMonitorTable(viewType, targetValue, dataPool = monitorTrackingRow
         { key: 'end_coord', label: 'End Coord', source: 'track' },
         { key: 'collected', label: 'Collected', source: 'track' },
         { key: 'collected_reason', label: 'Reason', source: 'track' }, 
+        { key: 'tech_fault', label: 'Tech Fault', source: 'track' },
         { key: 'comment', label: 'Comment', source: 'track' }
     ];
 
@@ -617,6 +630,7 @@ function renderMonitorTable(viewType, targetValue, dataPool = monitorTrackingRow
 
     let assignedSOs = new Set();
     let actedSOs = new Set();
+    let techFaultSOs = new Set();
 
     rowsToRender.forEach((trackingMatch, index) => { 
         const tr = document.createElement('tr');
@@ -633,6 +647,17 @@ function renderMonitorTable(viewType, targetValue, dataPool = monitorTrackingRow
         columnsConfig.forEach(cfg => {
             const td = document.createElement('td');
             let val = cfg.source === 'main' ? orderMatch[cfg.key] : trackingMatch[cfg.key];
+            if (cfg.key === 'tech_fault') {
+                const rnv = (trackingMatch.review_new_values && typeof trackingMatch.review_new_values === 'object') ? trackingMatch.review_new_values : null;
+                if (rnv && rnv.tech_fault === true) {
+                    const reason = String(rnv.tech_fault_reason || '').trim();
+                    val = reason ? `Yes — ${reason}` : 'Yes';
+                    td.style.color = '#c62828';
+                    td.style.fontWeight = 'bold';
+                } else {
+                    val = '';
+                }
+            }
             td.textContent = val || '';
             td.style.padding = "10px";
             tr.appendChild(td);
@@ -651,6 +676,11 @@ function renderMonitorTable(viewType, targetValue, dataPool = monitorTrackingRow
                     totalWithReason++;
                     reasonBreakdown[reason] = (reasonBreakdown[reason] || 0) + 1;
                 }
+            }
+            const rnv = (trackingMatch.review_new_values && typeof trackingMatch.review_new_values === 'object') ? trackingMatch.review_new_values : null;
+            if (rnv && rnv.tech_fault === true) {
+                const faultTech = (trackingMatch.assigned_tech || '').trim() || (trackingMatch.assigned_by || '').trim();
+                if (faultTech === targetValue) techFaultSOs.add(currentSO);
             }
             if (trackingMatch.hass && String(trackingMatch.hass).trim() !== '') countHass++;
             if (trackingMatch.smart_things && String(trackingMatch.smart_things).toLowerCase() === 'yes') countSmartThings++;
@@ -685,6 +715,7 @@ function renderMonitorTable(viewType, targetValue, dataPool = monitorTrackingRow
                 <div style="margin-top: 10px; background: var(--bg-color); padding: 8px; border-radius: 4px; border: 1px solid var(--border-color); font-size: 13px;">
                     ▶ Actions: <span style="color: #2e7d32;" class="metric-clickable" onclick="openMetricDetails('monitor', '${targetValue}', 'acted')">${totalActionsSubmitted}</span><br>
                     ▶ Pending: <span style="color: #d32f2f;" class="metric-clickable" onclick="openMetricDetails('monitor', '${targetValue}', 'pending')">${leftOutCount}</span><br>
+                    ▶ Tech Fault: <span style="color: #c62828; font-weight: bold;" class="metric-clickable" onclick="openMetricDetails('monitor', '${targetValue}', 'techFault')">${techFaultSOs.size}</span><br>
                 </div>
             </div>
             <div style="background: var(--btn-bg); padding: 10px 15px; border-radius: 5px; border: 1px solid var(--border-color); flex: 1; min-width: 250px;">
@@ -933,13 +964,17 @@ window.openMetricDetails = function(context, user, type, extraArg = null) {
             if (type === 'agreed' && agreeCoord === safeUser) isMatch = true;
             if (type === 'completed' && completeCoord === safeUser) isMatch = true;
             if (type === 'reason' && assignedBy === safeUser && (row.collected_reason || '').trim() === extraArg) isMatch = true;
+            if (type === 'techFault') {
+                const rnv = (row.review_new_values && typeof row.review_new_values === 'object') ? row.review_new_values : null;
+                if (rnv && rnv.tech_fault === true && (assignedTech || assignedBy) === safeUser) isMatch = true;
+            }
         }
 
         if (isMatch) {
             // Deduplicate Set-based metrics by SO to match Leaderboard. 
             // Preserve all rows for specific count-based metrics (like reasons) by modifying the key.
             let mapKey = so + '_' + index; // Default to listing every single row
-            if (context === 'monitor' && ['assigned', 'acted', 'finished', 'agreed', 'completed'].includes(type)) mapKey = so;
+            if (context === 'monitor' && ['assigned', 'acted', 'finished', 'agreed', 'completed', 'techFault'].includes(type)) mapKey = so;
             if (context === 'driver' && type === 'orderVisits') mapKey = so; // Deduplicate orders so the count matches exactly
             
             finalResults.set(mapKey, row);
@@ -984,6 +1019,10 @@ window.openMetricDetails = function(context, user, type, extraArg = null) {
                 detailString = `Completed Date: ${row.assign_date || 'N/A'} at ${row.assign_time || 'N/A'} <br><strong>End Coord:</strong> ${row.complete_coord || 'N/A'}`;
             } else if (type === 'collected') {
                 detailString = `Collection Date: ${row.assign_date || 'N/A'} at ${row.assign_time || 'N/A'} <br><strong>Amount:</strong> ${row.collected || 0}`;
+            } else if (type === 'techFault') {
+                const rnv = (row.review_new_values && typeof row.review_new_values === 'object') ? row.review_new_values : {};
+                const faultReason = rnv.tech_fault_reason ? String(rnv.tech_fault_reason).trim() : 'No reason specified';
+                detailString = `Reviewed Date: ${row.assign_date || 'N/A'} at ${row.assign_time || 'N/A'} <br><strong>Fault Status / Reason:</strong> ${faultReason} <br><strong>Reviewed By:</strong> ${row.reviewed_by || 'N/A'}`;
             } else {
                 detailString = `Recorded Date: ${row.assign_date || 'N/A'} at ${row.assign_time || 'N/A'}`;
             }

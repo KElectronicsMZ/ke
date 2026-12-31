@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.40'; // HR bilingual EN/AR UI, real role badges, mobile polish, future-year hint & HR_GUIDE.md
+const CACHE_NAME = 'ke-tech-cache-v5.42'; // Wallet merge_wallet_split + Tracking Review money sync (apply_wallet_review_adjustment)
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

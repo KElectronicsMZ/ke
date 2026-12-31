@@ -545,11 +545,13 @@
                     return;
                 }
                 if (!chk.checked) {
-                    const { error } = await supabaseClient
-                        .from('wallet_transactions')
-                        .update({ payment_method: 'cash', verification_status: 'not_needed' })
-                        .eq('id', id);
-                    if (error) alert('Could not revert to cash: ' + error.message);
+                    const { data: mergeRes, error } = await supabaseClient
+                        .rpc('merge_wallet_split', { p_tx_id: Number(id) });
+                    if (error) {
+                        alert('Could not revert/merge transfer back to cash: ' + error.message);
+                    } else if (mergeRes && mergeRes.merged) {
+                        window.refreshMyWalletBadge?.();
+                    }
                     renderWalletContents(user);
                 }
             });

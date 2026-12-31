@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.43'; // Tracking Orders Log: add Yesterday date preset button
+const CACHE_NAME = 'ke-tech-cache-v5.44'; // Login: support username, display name, or email
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

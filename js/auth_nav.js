@@ -232,7 +232,7 @@ document.getElementById('loginOkBtn').addEventListener('click', async () => {
     const passIn = document.getElementById('passwordInput').value.trim();
 
     if (!rawUserIn) {
-        alert("Please enter a username.");
+        alert("Please enter your username, display name, or email.");
         return;
     }
     if (!passIn) {
@@ -240,26 +240,49 @@ document.getElementById('loginOkBtn').addEventListener('click', async () => {
         return;
     }
 
-    // 1. SECURE VAULT FORMATTING (Solves the Case-Insensitive requirement)
-    // Turns "Shady" or "shady" into "shady@kesystem.com"
-    const dummyEmail = `${rawUserIn.toLowerCase()}@kesystem.com`;
+    // 1. RESOLVE IDENTIFIER: Support username, display_name, or email (case-insensitive)
+    let resolvedUsername = rawUserIn;
+    let loginEmail = rawUserIn.includes('@')
+        ? rawUserIn.toLowerCase()
+        : `${rawUserIn.toLowerCase()}@kesystem.com`;
+
+    try {
+        const { data: resolvedRows, error: resolveError } = await supabaseClient
+            .rpc('resolve_login_identifier', { p_identifier: rawUserIn });
+
+        if (!resolveError && Array.isArray(resolvedRows)) {
+            if (resolvedRows.length === 0) {
+                alert("Incorrect username, display name, email, or password.");
+                return;
+            }
+            const match = resolvedRows[0];
+            if (match.is_ambiguous) {
+                alert("Multiple accounts share this display name. Please sign in using your username or email.");
+                return;
+            }
+            if (match.login_email) loginEmail = match.login_email;
+            if (match.username) resolvedUsername = match.username;
+        }
+    } catch (err) {
+        console.warn("Login identifier resolver fallback used:", err);
+    }
 
     // 2. SECURE AUTHENTICATION: Check the Supabase Vault directly
     const { data: authData, error: authError } = await supabaseClient.auth.signInWithPassword({
-        email: dummyEmail,
+        email: loginEmail,
         password: passIn
     });
 
     if (authError || !authData.user) {
-        alert("Incorrect username or password.");
+        alert("Incorrect username, display name, email, or password.");
         return;
     }
 
-    // 3. FETCH PROFILE: Grab their role from the table using case-insensitive search (.ilike)
+    // 3. FETCH PROFILE: Grab their role from the table using resolved username (.ilike)
     const { data: profileData, error: profileError } = await supabaseClient
         .from('profiles')
         .select('*')
-        .ilike('username', rawUserIn)
+        .ilike('username', resolvedUsername)
         .single();
 
     if (profileError || !profileData) {

@@ -105,6 +105,7 @@
     const btnRefresh = document.getElementById('btnTlogRefresh');
     const btnPreset30d = document.getElementById('btnTlogPreset30d');
     const btnPreset7d = document.getElementById('btnTlogPreset7d');
+    const btnPresetYesterday = document.getElementById('btnTlogPresetYesterday');
     const btnPresetToday = document.getElementById('btnTlogPresetToday');
     const statusTextEl = document.getElementById('tlogStatusText');
     const readOnlyNoteEl = document.getElementById('tlogReadOnlyNote');
@@ -152,6 +153,14 @@
         const from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - Math.max(0, daysBack - 1));
         if (dateFromEl) dateFromEl.value = toIsoDate(from);
         if (dateToEl) dateToEl.value = toIsoDate(today);
+    }
+
+    function setRangeYesterday() {
+        const now = new Date();
+        const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+        const yIso = toIsoDate(y);
+        if (dateFromEl) dateFromEl.value = yIso;
+        if (dateToEl) dateToEl.value = yIso;
     }
 
     function buildAssignDateStrings(fromIso, toIso) {
@@ -1573,6 +1582,7 @@
     // Presets update dates only (no auto-load)
     btnPreset30d?.addEventListener('click', () => { setRangeDays(30); setStatus('Date range set to Last 30d. Click "Load / Refresh" to fetch.'); });
     btnPreset7d?.addEventListener('click', () => { setRangeDays(7); setStatus('Date range set to Last 7d. Click "Load / Refresh" to fetch.'); });
+    btnPresetYesterday?.addEventListener('click', () => { setRangeYesterday(); setStatus('Date range set to Yesterday. Click "Load / Refresh" to fetch.'); });
     btnPresetToday?.addEventListener('click', () => { setRangeDays(1); setStatus('Date range set to Today. Click "Load / Refresh" to fetch.'); });
 
     let searchTimer = null;

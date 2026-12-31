@@ -72,8 +72,8 @@ body {
 
 /* ---------- Sidebar (Exact Original Look) ---------- */
 .side {
-  width: 215px;
-  min-width: 215px;
+  width: 240px;
+  min-width: 240px;
   background: var(--side);
   border-right: 1px solid var(--bdr);
   padding: 18px 14px;
@@ -454,10 +454,28 @@ tbody tr:hover {
   gap: 4px;
 }
 
-.bdg.cs { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
-.bdg.ce { background: rgba(16, 185, 129, 0.2); color: #34d399; }
-.bdg.mgr { background: rgba(99, 102, 241, 0.22); color: #a5b4fc; }
-.bdg.tech { background: rgba(6, 182, 212, 0.2); color: #22d3ee; }
+.bdg.cs { background: rgba(59, 130, 246, 0.22); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.35); }
+.bdg.ce, .bdg.coordinator { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+.bdg.mgr, .bdg.manager { background: rgba(99, 102, 241, 0.22); color: #a5b4fc; border: 1px solid rgba(99, 102, 241, 0.35); }
+.bdg.admin { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.38); }
+.bdg.tech, .bdg.technician { background: rgba(6, 182, 212, 0.2); color: #22d3ee; border: 1px solid rgba(6, 182, 212, 0.35); }
+.bdg.driver { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.38); }
+.bdg.accountant { background: rgba(236, 72, 153, 0.2); color: #f472b6; border: 1px solid rgba(236, 72, 153, 0.38); }
+.bdg.warehouse { background: rgba(249, 115, 22, 0.2); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.38); }
+.bdg.tracking { background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.38); }
+.bdg.supervisor { background: rgba(250, 204, 21, 0.18); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.38); }
+.bdg.cc { background: rgba(20, 184, 166, 0.2); color: #2dd4bf; border: 1px solid rgba(20, 184, 166, 0.35); }
+.bdg.other { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3); }
+
+/* Approvals table compact fit so Approve + Reject stay visible at ~1050px */
+#viewApprovals th, #viewApprovals td {
+  padding: 7px 5px;
+  font-size: 11.5px;
+}
+#viewApprovals .act-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+}
 
 .low {
   background: rgba(239, 68, 68, 0.2);
@@ -778,14 +796,16 @@ tbody tr:hover {
 }
 
 .type-card .tc-title {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   color: #fff;
+  line-height: 1.3;
 }
 
 .type-card .tc-sub {
-  font-size: 10px;
+  font-size: 9.5px;
   color: var(--mut);
+  line-height: 1.25;
 }
 
 .type-card.tc-deduct .tc-sub { color: #60a5fa; }
@@ -902,11 +922,52 @@ tbody tr:hover {
 
 @media (max-width: 780px) {
   body { flex-direction: column; }
-  .side { width: 100%; height: auto; position: static; border-right: none; border-bottom: 1px solid var(--bdr); }
-  .kpis, .kpis-4 { grid-template-columns: repeat(2, 1fr); }
+  .side {
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    position: sticky;
+    top: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--bdr);
+    padding: 12px;
+    gap: 10px;
+  }
+  .brand { font-size: 16px; }
+  .nav-tabs {
+    flex-direction: row;
+    padding-bottom: 0;
+    border-bottom: none;
+    gap: 6px;
+  }
+  .nav-tab {
+    flex: 1;
+    justify-content: center;
+    padding: 9px 8px;
+    font-size: 11.5px;
+  }
+  .side-actions {
+    margin-top: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .side-actions .btn {
+    flex: 1 1 46%;
+    padding: 10px 8px;
+    font-size: 12px;
+  }
+  .main { padding: 12px; gap: 12px; }
+  .kpis, .kpis-4 { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .kpi { padding: 10px; }
+  .kv { font-size: 20px; }
   .charts { grid-template-columns: 1fr; }
   .type-grid { grid-template-columns: repeat(2, 1fr); }
   .form-grid-2 { grid-template-columns: 1fr; }
+  .mbox { padding: 16px; max-height: 94vh; }
+  .toolbar input { max-width: 100%; width: 100%; }
+  .toolbar .pills { flex-wrap: wrap; width: 100%; }
+  .panel-head h2 { font-size: 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -19,19 +19,21 @@
   const SMOS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   const LEAVE_TYPES = [
-    { key: 'Annual', sub: 'Deducts quota', cls: 'tc-deduct', chip: 't-annual', deducts: true },
-    { key: 'Emergency', sub: 'Deducts quota', cls: 'tc-deduct', chip: 't-emergency', deducts: true },
-    { key: 'Formal', sub: 'No deduction', cls: 'tc-free', chip: 't-formal', deducts: false },
-    { key: 'Sick', sub: 'No deduction', cls: 'tc-free', chip: 't-sick', deducts: false },
-    { key: 'Weekly Ex', sub: 'No deduction', cls: 'tc-free', chip: 't-weekly', deducts: false },
-    { key: 'Approveless', sub: 'Warning / Unauth', cls: 'tc-warn', chip: 't-approveless', deducts: false },
-    { key: 'Unpaid', sub: 'No pay / No deduct', cls: 'tc-warn', chip: 't-unpaid', deducts: false },
-    { key: 'Exception', sub: 'Field / Exception', cls: 'tc-admin', chip: 't-exception', deducts: false },
-    { key: 'Audit', sub: 'Field / Audit', cls: 'tc-admin', chip: 't-audit', deducts: false }
+    { key: 'Annual', ar: 'سنوية', label: 'Annual / سنوية', sub: 'Deducts quota · يخصم من الرصيد', cls: 'tc-deduct', chip: 't-annual', deducts: true },
+    { key: 'Emergency', ar: 'عارضة', label: 'Emergency / عارضة', sub: 'Deducts quota · يخصم من الرصيد', cls: 'tc-deduct', chip: 't-emergency', deducts: true },
+    { key: 'Formal', ar: 'رسمية', label: 'Formal / رسمية', sub: 'No deduction · بدون خصم', cls: 'tc-free', chip: 't-formal', deducts: false },
+    { key: 'Sick', ar: 'مرضي', label: 'Sick / مرضي', sub: 'No deduction · بدون خصم', cls: 'tc-free', chip: 't-sick', deducts: false },
+    { key: 'Weekly Ex', ar: 'بدل أسبوعية', label: 'Weekly Ex / بدل أسبوعية', sub: 'No deduction · بدون خصم', cls: 'tc-free', chip: 't-weekly', deducts: false },
+    { key: 'Approveless', ar: 'بدون إذن', label: 'Approveless / بدون إذن', sub: 'Unauth · بدون موافقة', cls: 'tc-warn', chip: 't-approveless', deducts: false },
+    { key: 'Unpaid', ar: 'بدون أجر', label: 'Unpaid / بدون أجر', sub: 'No pay · بدون خصم رصيد', cls: 'tc-warn', chip: 't-unpaid', deducts: false },
+    { key: 'Exception', ar: 'استثناء', label: 'Exception / استثناء', sub: 'Field · مأمورية / استثناء', cls: 'tc-admin', chip: 't-exception', deducts: false },
+    { key: 'Audit', ar: 'مراجعة', label: 'Audit / مراجعة', sub: 'Field · تفتيش / مراجعة', cls: 'tc-admin', chip: 't-audit', deducts: false }
   ];
 
   const TYPE_MAP = {};
   LEAVE_TYPES.forEach(t => { TYPE_MAP[t.key] = t; });
+  const typeLabel = (k) => (TYPE_MAP[k] ? TYPE_MAP[k].label : k);
+  const statusLabel = (s) => s === 'Approved' ? 'Approved / مقبول' : (s === 'Rejected' ? 'Rejected / مرفوض' : 'Pending / معلق');
 
   const state = {
     me: null,
@@ -67,6 +69,29 @@
     const r = norm(roleStr);
     if (r.split(',').map(x => x.trim()).includes('cs')) return 'CS';
     return 'OTHER';
+  }
+
+  function primaryRoleClass(roleStr) {
+    const first = norm(roleStr).split(',')[0].trim();
+    const known = ['cs', 'coordinator', 'technician', 'driver', 'manager', 'admin', 'accountant', 'warehouse', 'tracking', 'supervisor', 'cc'];
+    return known.includes(first) ? first : 'other';
+  }
+
+  function formatRoleLabel(roleStr) {
+    const raw = String(roleStr || 'Staff').trim();
+    if (!raw) return 'Staff';
+    return raw.split(',').map(part => {
+      const t = part.trim();
+      if (t.toLowerCase() === 'cs') return 'CS';
+      if (t.toLowerCase() === 'cc') return 'CC';
+      return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
+    }).join(', ');
+  }
+
+  function roleMatchesFilter(roleStr, filterVal) {
+    if (!filterVal || filterVal === 'All') return true;
+    const f = norm(filterVal);
+    return norm(roleStr).split(',').map(x => x.trim()).includes(f);
   }
 
   function displayNameOf(p) {
@@ -269,6 +294,7 @@
           ...r,
           type: typeClean,
           name: displayNameOf(empP) || String(r.employee_name || r.employee_username || '').trim(),
+          role: empP ? (empP.role || 'Staff') : (r.department || 'Staff'),
           dept: empP ? roleGroup(empP.role) : (norm(r.department) === 'cs' ? 'CS' : 'OTHER'),
           year: m ? m[1] : '',
           month: d ? MOS[d.getMonth()] : '',
@@ -285,7 +311,7 @@
         const yrSel = document.getElementById('yr');
         yrSel.innerHTML = '';
         const optAll = document.createElement('option');
-        optAll.value = 'All'; optAll.text = 'All Years';
+        optAll.value = 'All'; optAll.text = 'All Years / كل السنوات';
         yrSel.appendChild(optAll);
         sorted.forEach(y => {
           const o = document.createElement('option');
@@ -319,7 +345,7 @@
     } catch (err) {
       toast('Sync failed: ' + err.message, true);
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = '↻ Sync Tracker'; }
+      if (btn) { btn.disabled = false; btn.textContent = '↻ Sync / تحديث'; }
     }
   };
 
@@ -345,10 +371,8 @@
   }
 
   // ==================== VIEW 1: EXACT ANALYTICS DASHBOARD ====================
-  window.setDept = function (d, el) {
-    state.dept = d;
-    document.querySelectorAll('#dPills .pill').forEach(p => p.classList.remove('act'));
-    if (el) el.classList.add('act');
+  window.setDept = function (d) {
+    state.dept = d || 'All';
     renderDashboard();
   };
 
@@ -389,17 +413,17 @@
 
     const approved = state.requests.filter(r => r.status === 'Approved');
     const emps = dashboardEmployees().filter(e =>
-      (state.dept === 'All' || e.dept === state.dept) &&
+      roleMatchesFilter(e.role, state.dept) &&
       (e.name.toLowerCase().includes(q) || e.username.toLowerCase().includes(q))
     );
     const recs = approved.filter(r =>
       (y === 'All' || r.year === y) &&
       (m === 'All' || r.month === m) &&
-      (state.dept === 'All' || r.dept === state.dept)
+      roleMatchesFilter(r.role, state.dept)
     );
     const ytd = approved.filter(r =>
       (y === 'All' || r.year === y) &&
-      (state.dept === 'All' || r.dept === state.dept)
+      roleMatchesFilter(r.role, state.dept)
     );
     state.fRecs = recs;
 
@@ -423,7 +447,7 @@
       v1 += vc; v2 += rem; v3 += ex; v4 += au; v5 += (wo + up);
       totQ += e.quota; totU += used; wC += wo; uC += up;
       if (rem <= 3) v6++;
-      return { username: e.username, name: e.name, dept: e.dept, quota: e.quota, used, vc, an, em, fm, sk, wk, wo, up, ex, au, rem };
+      return { username: e.username, name: e.name, dept: e.dept, role: e.role, quota: e.quota, used, vc, an, em, fm, sk, wk, wo, up, ex, au, rem };
     });
 
     if (state.onlyLow) rows = rows.filter(r => r.rem <= 3);
@@ -432,13 +456,13 @@
 
     animateNumber(document.getElementById('k1'), v1);
     animateNumber(document.getElementById('k2'), v2);
-    document.getElementById('k2s').textContent = (totQ ? Math.round(totU / totQ * 100) : 0) + '% quota used';
+    document.getElementById('k2s').textContent = (totQ ? Math.round(totU / totQ * 100) : 0) + '% used / مستهلك';
     animateNumber(document.getElementById('k3'), v3);
     animateNumber(document.getElementById('k4'), v4);
     animateNumber(document.getElementById('k5'), v5);
-    document.getElementById('k5s').textContent = `${wC} Appr / ${uC} Unpd`;
+    document.getElementById('k5s').textContent = `${wC} بدون إذن / ${uC} بدون أجر`;
     animateNumber(document.getElementById('k6'), v6);
-    document.getElementById('cntLbl').textContent = `${rows.length} staff`;
+    document.getElementById('cntLbl').textContent = `${rows.length} staff / موظف`;
 
     const t5 = document.getElementById('t5');
     const tb = document.getElementById('tb');
@@ -448,7 +472,7 @@
     rows.slice().sort((a, b) => b.rem - a.rem).slice(0, 5).forEach(e => {
       addTr(t5, [
         { v: e.name },
-        { v: e.dept === 'CS' ? 'CS' : 'Other', c: 'bdg ' + (e.dept === 'CS' ? 'cs' : 'ce') },
+        { v: formatRoleLabel(e.role), c: 'bdg ' + primaryRoleClass(e.role) },
         { v: e.rem + 'd', c: e.rem <= 3 ? 'low' : 'ok' }
       ], () => openEmp(e.username));
     });
@@ -456,7 +480,7 @@
     rows.forEach(e => {
       addTr(tb, [
         { v: e.name, b: 1 },
-        { v: e.dept === 'CS' ? 'CS' : 'Other', c: 'bdg ' + (e.dept === 'CS' ? 'cs' : 'ce') },
+        { v: formatRoleLabel(e.role), c: 'bdg ' + primaryRoleClass(e.role) },
         { v: e.vc }, { v: e.an }, { v: e.em }, { v: e.fm }, { v: e.sk }, { v: e.wk },
         { v: e.wo, c: e.wo > 0 ? 'warn' : '' },
         { v: e.up, c: e.up > 0 ? 'warn' : '' },
@@ -685,41 +709,41 @@
     const y = document.getElementById('yr').value || 'All';
     const list = state.requests.filter(r => r.status === 'Approved' && norm(r.employee_username) === u && (y === 'All' || r.year === y));
     showModal(
-      `${displayNameOf(p) || username} — History (${y})`,
-      ['Date', 'Type', 'Group', 'Notes'],
+      `${displayNameOf(p) || username} — History / السجل (${y})`,
+      ['Date / التاريخ', 'Type / النوع', 'Role / الدور', 'Notes / ملاحظات'],
       list,
-      r => [{ v: r.fullDate }, { v: r.type, b: 1 }, { v: r.dept === 'CS' ? 'CS' : 'Other', c: 'bdg ' + (r.dept === 'CS' ? 'cs' : 'ce') }, { v: r.notes || '-' }]
+      r => [{ v: r.fullDate }, { v: typeLabel(r.type), b: 1 }, { v: formatRoleLabel(r.role), c: 'bdg ' + primaryRoleClass(r.role) }, { v: r.notes || '-' }]
     );
   };
 
   function openSlice(title, list) {
     showModal(
       title,
-      ['Date', 'Employee', 'Group', 'Type'],
+      ['Date / التاريخ', 'Employee / الموظف', 'Role / الدور', 'Type / النوع'],
       list,
-      r => [{ v: r.fullDate }, { v: r.name, b: 1 }, { v: r.dept === 'CS' ? 'CS' : 'Other', c: 'bdg ' + (r.dept === 'CS' ? 'cs' : 'ce') }, { v: r.type }],
+      r => [{ v: r.fullDate }, { v: r.name, b: 1 }, { v: formatRoleLabel(r.role), c: 'bdg ' + primaryRoleClass(r.role) }, { v: typeLabel(r.type) }],
       r => openEmp(r.employee_username)
     );
   }
 
   window.openVacSummary = function () {
     const list = state.curRows.filter(r => r.vc > 0).sort((a, b) => b.vc - a.vc);
-    showModal('Total Vacations by Employee', ['Employee', 'Group', 'Total Days Taken'], list,
-      r => [{ v: r.name, b: 1 }, { v: r.dept === 'CS' ? 'CS' : 'Other', c: 'bdg ' + (r.dept === 'CS' ? 'cs' : 'ce') }, { v: r.vc + 'd', c: 'warn' }],
+    showModal('Total Vacations / إجمالي الإجازات', ['Employee / الموظف', 'Role / الدور', 'Days / الأيام'], list,
+      r => [{ v: r.name, b: 1 }, { v: formatRoleLabel(r.role), c: 'bdg ' + primaryRoleClass(r.role) }, { v: r.vc + 'd', c: 'warn' }],
       r => openEmp(r.username), true);
   };
 
   window.openQuotaSummary = function () {
     const list = state.curRows.slice().sort((a, b) => a.rem - b.rem);
-    showModal('Remaining Quota Breakdown', ['Employee', 'Group', 'Annual Days', 'Used', 'Remaining'], list,
-      r => [{ v: r.name, b: 1 }, { v: r.dept === 'CS' ? 'CS' : 'Other', c: 'bdg ' + (r.dept === 'CS' ? 'cs' : 'ce') }, { v: r.quota + 'd' }, { v: r.used + 'd' }, { v: r.rem + 'd', c: r.rem <= 3 ? 'low' : 'ok' }],
+    showModal('Remaining Quota / الرصيد المتبقي', ['Employee / الموظف', 'Role / الدور', 'Annual / السنوي', 'Used / المستخدم', 'Remaining / المتبقي'], list,
+      r => [{ v: r.name, b: 1 }, { v: formatRoleLabel(r.role), c: 'bdg ' + primaryRoleClass(r.role) }, { v: r.quota + 'd' }, { v: r.used + 'd' }, { v: r.rem + 'd', c: r.rem <= 3 ? 'low' : 'ok' }],
       r => openEmp(r.username), true);
   };
 
   window.openKpiSlice = function (k) {
-    if (k === 'Exceptions') openSlice('Exceptions — Details', state.fRecs.filter(r => r.type === 'Exception'));
-    else if (k === 'Audits') openSlice('Audits — Details', state.fRecs.filter(r => r.type === 'Audit'));
-    else openSlice('Approveless & Unpaid — Details', state.fRecs.filter(r => r.type === 'Approveless' || r.type === 'Unpaid'));
+    if (k === 'Exceptions') openSlice('Exceptions / الاستثناءات', state.fRecs.filter(r => r.type === 'Exception'));
+    else if (k === 'Audits') openSlice('Audits / المراجعات', state.fRecs.filter(r => r.type === 'Audit'));
+    else openSlice('Approveless & Unpaid / بدون إذن وبدون أجر', state.fRecs.filter(r => r.type === 'Approveless' || r.type === 'Unpaid'));
   };
 
   window.exportCSV = function () {
@@ -753,20 +777,21 @@
     });
 
     document.getElementById('apprScopeSub').textContent = state.canApproveAll
-      ? 'Full access — you can approve or reject any request across all teams'
-      : `Team view — showing requests for your ${state.myTeam.length} direct report(s)`;
+      ? 'Full access — Approve or reject any request / صلاحية كاملة لجميع الفرق'
+      : `Team view — ${state.myTeam.length} direct report(s) / طلبات فريقك فقط`;
 
     if (state.apprStatus !== 'All') list = list.filter(r => r.status === state.apprStatus);
     if (q) list = list.filter(r =>
       r.name.toLowerCase().includes(q) ||
       norm(r.employee_username).includes(q) ||
-      r.type.toLowerCase().includes(q)
+      r.type.toLowerCase().includes(q) ||
+      typeLabel(r.type).toLowerCase().includes(q)
     );
 
     const tbody = document.getElementById('apprBody');
     tbody.innerHTML = '';
     if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--mut);padding:26px;">No ${state.apprStatus === 'All' ? '' : state.apprStatus.toLowerCase() + ' '}requests found.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--mut);padding:26px;">No requests found / لا توجد طلبات.</td></tr>`;
       return;
     }
 
@@ -780,17 +805,17 @@
 
       tr.innerHTML = `
         <td><div class="emp-cell"><span class="avatar">${esc(initials(r.name))}</span><strong>${esc(r.name)}</strong></div></td>
-        <td><span class="bdg ${r.dept === 'CS' ? 'cs' : 'ce'}">${r.dept === 'CS' ? 'CS' : 'Other'}</span></td>
-        <td><span class="type-chip ${tMeta.chip}">${esc(r.type)}</span></td>
+        <td><span class="bdg ${primaryRoleClass(r.role)}">${esc(formatRoleLabel(r.role))}</span></td>
+        <td><span class="type-chip ${tMeta.chip}">${esc(typeLabel(r.type))}</span></td>
         <td><strong>${esc(r.fullDate)}</strong></td>
         <td style="color:var(--mut);">${esc(supName)}</td>
-        <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;color:var(--mut);" title="${esc(r.notes || '')}">${esc(r.notes || '-')}</td>
-        <td><span class="st-badge ${stCls}">${esc(r.status)}</span></td>
+        <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;color:var(--mut);" title="${esc(r.notes || '')}">${esc(r.notes || '-')}</td>
+        <td><span class="st-badge ${stCls}">${esc(statusLabel(r.status))}</span></td>
         <td style="color:var(--mut);font-size:11px;">${esc(fmtDateTime(r.created_at))}</td>
         <td>${canAct
           ? `<div class="act-btns">
-               <button class="act-btn approve" onclick="event.stopPropagation();actionRequest(${r.id},'Approved')">&#10003; Approve</button>
-               <button class="act-btn reject" onclick="event.stopPropagation();actionRequest(${r.id},'Rejected')">&#10005; Reject</button>
+               <button class="act-btn approve" onclick="event.stopPropagation();actionRequest(${r.id},'Approved')">&#10003; موافقة</button>
+               <button class="act-btn reject" onclick="event.stopPropagation();actionRequest(${r.id},'Rejected')">&#10005; رفض</button>
              </div>`
           : `<span style="font-size:11px;color:var(--mut);">${r.reviewed_by ? esc(r.reviewed_by) : '-'}</span>`
         }</td>
@@ -802,7 +827,7 @@
   window.actionRequest = async function (id, action) {
     let reviewNote = null;
     if (action === 'Rejected') {
-      const reason = prompt('Optional reason for rejecting this request:');
+      const reason = prompt('Optional reason for rejecting / سبب الرفض (اختياري):');
       if (reason === null) return;
       reviewNote = reason.trim();
     }
@@ -832,7 +857,9 @@
     } else {
       loadAll(false);
     }
-    toast(`Request ${action.toLowerCase()}!`);
+    toast(action === 'Approved'
+      ? 'Approved — moved to Approved tab / تم القبول وانتقل لقسم مقبول'
+      : 'Rejected — moved to Rejected tab / تم الرفض وانتقل لقسم مرفوض');
   };
 
   // ==================== VIEW 3: MY LEAVE ====================
@@ -841,6 +868,12 @@
     const meP = state.profileByUser[meU] || state.me;
     const quota = Number(meP.annual_days) || 21;
     const used = getEmployeeUsed(meU, state.currentYear);
+    const futureApproved = state.requests.filter(r =>
+      r.status === 'Approved' &&
+      norm(r.employee_username) === meU &&
+      (r.type === 'Annual' || r.type === 'Emergency') &&
+      r.year && r.year > state.currentYear
+    ).length;
     const left = quota - used;
     const pct = quota ? Math.min(100, Math.round((used / quota) * 100)) : 0;
 
@@ -849,14 +882,20 @@
     const supUser = resolveSupervisor(meU);
     const supLabel = supUser ? (displayNameOf(state.profileByUser[supUser]) || supUser) : 'Not Assigned';
 
-    document.getElementById('myLeaveTitle').textContent = `My Leave — ${displayNameOf(meP)}`;
+    document.getElementById('myLeaveTitle').textContent = `My Leave / إجازاتي — ${displayNameOf(meP)}`;
     animateNumber(document.getElementById('myKQuota'), quota);
     animateNumber(document.getElementById('myKLeft'), left);
-    document.getElementById('myKLeftSub').textContent = `${pct}% utilized`;
+    document.getElementById('myKLeftSub').textContent = `${pct}% used / مستهلك (${state.currentYear})`;
     animateNumber(document.getElementById('myKUsed'), used);
+    const myKUsedSub = document.querySelector('#myKUsed + .ks');
+    if (myKUsedSub) {
+      myKUsedSub.textContent = futureApproved > 0
+        ? `${state.currentYear} · (+${futureApproved}d future / قادمة)`
+        : `Approved in ${state.currentYear} / مقبول`;
+    }
     animateNumber(document.getElementById('myKPnd'), myPending);
-    document.getElementById('mySupBadge').textContent = `Direct Supervisor: ${supLabel}`;
-    document.getElementById('myHistCount').textContent = `${myReqs.length} records`;
+    document.getElementById('mySupBadge').textContent = `Supervisor / المشرف: ${supLabel}`;
+    document.getElementById('myHistCount').textContent = `${myReqs.length} records / سجل`;
 
     const bar = document.getElementById('myMainBalBar');
     bar.classList.toggle('warn-bar', left <= 3);
@@ -865,7 +904,7 @@
     const tbody = document.getElementById('myReqBody');
     tbody.innerHTML = '';
     if (!myReqs.length) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--mut);padding:24px;">No leave requests yet. Click "+ Request Vacation / Day Off" to submit one!</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--mut);padding:24px;">No leave requests yet / لا توجد طلبات حتى الآن.</td></tr>';
       return;
     }
 
@@ -876,25 +915,25 @@
       const supName = r.supervisor_username ? (displayNameOf(state.profileByUser[norm(r.supervisor_username)]) || r.supervisor_username) : '-';
       tr.innerHTML = `
         <td><strong>${esc(r.fullDate)}</strong></td>
-        <td><span class="type-chip ${tMeta.chip}">${esc(r.type)}</span></td>
-        <td><span class="st-badge ${stCls}">${esc(r.status)}</span></td>
+        <td><span class="type-chip ${tMeta.chip}">${esc(typeLabel(r.type))}</span></td>
+        <td><span class="st-badge ${stCls}">${esc(statusLabel(r.status))}</span></td>
         <td style="color:var(--mut);">${esc(supName)}</td>
         <td style="color:var(--mut);max-width:200px;overflow:hidden;text-overflow:ellipsis;">${esc(r.notes || '-')}</td>
         <td style="color:var(--mut);">${esc(r.reviewed_by || '-')}</td>
         <td>${r.status === 'Pending'
-          ? `<button class="act-btn reject" onclick="cancelMyRequest(${r.id})">Cancel</button>`
+          ? `<button class="act-btn reject" onclick="cancelMyRequest(${r.id})">Cancel / إلغاء</button>`
           : '-'
         }</td>
       `;
       tbody.appendChild(tr);
     });
-  }
+  };
 
   window.cancelMyRequest = async function (id) {
-    if (!confirm('Cancel this pending request?')) return;
+    if (!confirm('Cancel this pending request? / إلغاء هذا الطلب المعلق؟')) return;
     const { error } = await sb.from('hr_requests').delete().eq('id', id);
     if (error) { toast('Could not cancel: ' + error.message, true); return; }
-    toast('Request cancelled.');
+    toast('Request cancelled / تم إلغاء الطلب');
     loadAll(false);
   };
 
@@ -906,7 +945,7 @@
       const el = document.createElement('button');
       el.type = 'button';
       el.className = `type-card ${t.cls}` + (t.key === state.selectedType ? ' sel' : '');
-      el.innerHTML = `<span class="tc-title">${esc(t.key)}</span><span class="tc-sub">${esc(t.sub)}</span>`;
+      el.innerHTML = `<span class="tc-title">${esc(t.label)}</span><span class="tc-sub">${esc(t.sub)}</span>`;
       el.onclick = () => {
         state.selectedType = t.key;
         grid.querySelectorAll('.type-card').forEach(c => c.classList.remove('sel'));
@@ -997,7 +1036,7 @@
     bar.style.width = `${pct}%`;
 
     const dates = getDateRangeList(document.getElementById('reqFromDate').value, document.getElementById('reqToDate').value);
-    document.getElementById('reqDaysPill').textContent = `${dates.length} day${dates.length === 1 ? '' : 's'}`;
+    document.getElementById('reqDaysPill').textContent = `${dates.length} day${dates.length === 1 ? '' : 's'} / يوم`;
 
     const supUser = resolveSupervisor(targetUser);
     const supDisp = document.getElementById('reqSupDisplay');
@@ -1006,7 +1045,7 @@
       supDisp.textContent = displayNameOf(state.profileByUser[supUser]) || supUser;
       supFallback.style.display = 'none';
     } else {
-      supDisp.textContent = 'Select Supervisor below';
+      supDisp.textContent = 'Select below / اختر بالأسفل';
       supFallback.style.display = 'block';
     }
 
@@ -1019,7 +1058,7 @@
     const warn = document.getElementById('reqWarnBanner');
     if (dups.length) {
       warn.style.display = 'block';
-      warn.textContent = `Heads up: ${name} already has a Pending/Approved request on ${dups.map(fmtDate).join(', ')}.`;
+      warn.textContent = `Heads up / تنبيه: ${name} already has a request on / لديه طلب بالفعل يوم ${dups.map(fmtDate).join(', ')}.`;
     } else {
       warn.style.display = 'none';
     }
@@ -1054,15 +1093,15 @@
     }));
 
     const { error } = await sb.from('hr_requests').insert(rows);
-    btn.disabled = false; btn.textContent = 'Submit Request';
+    btn.disabled = false; btn.textContent = 'Submit Request / إرسال الطلب';
 
     if (error) {
-      toast('Error submitting: ' + error.message, true);
+      toast('Error / خطأ: ' + error.message, true);
       return;
     }
 
     closeReqModal();
-    toast(`Submitted ${rows.length} day(s) for approval!`);
+    toast(`Submitted ${rows.length} day(s) / تم إرسال ${rows.length} يوم للموافقة`);
     loadAll(false);
   };
 
@@ -1093,10 +1132,10 @@
       tr.innerHTML = `
         <td><input data-dn="${esc(p.username)}" value="${esc(displayNameOf(p))}" style="min-width:130px;padding:5px 7px;"></td>
         <td style="color:var(--mut);">${esc(p.username)}</td>
-        <td><span class="bdg ${roleGroup(p.role) === 'CS' ? 'cs' : 'mgr'}">${esc(p.role || '-')}</span></td>
+        <td><span class="bdg ${primaryRoleClass(p.role)}">${esc(formatRoleLabel(p.role))}</span></td>
         <td><input type="number" data-ad="${esc(p.username)}" value="${Number(p.annual_days) || 21}" min="0" max="90" style="width:70px;padding:5px 7px;"></td>
         <td><select data-sup="${esc(p.username)}" style="min-width:140px;padding:5px 7px;">${opts}</select></td>
-        <td><button class="act-btn approve" onclick="saveEmpRow('${esc(p.username)}', this)">Save</button></td>
+        <td><button class="act-btn approve" onclick="saveEmpRow('${esc(p.username)}', this)">Save / حفظ</button></td>
       `;
       body.appendChild(tr);
     });
@@ -1113,9 +1152,9 @@
       .update({ display_name: dn, annual_days: ad, direct_supervisor: sup })
       .eq('username', username);
 
-    btn.disabled = false; btn.textContent = 'Save';
+    btn.disabled = false; btn.textContent = 'Save / حفظ';
     if (error) { toast('Save error: ' + error.message, true); return; }
-    toast(`Saved ${dn || username}`);
+    toast(`Saved / تم حفظ ${dn || username}`);
     loadAll(false);
   };
 

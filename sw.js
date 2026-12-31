@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.31'; // Extract-all-properties AI Label Inspector with Model/Serial buttons & ×3 DB cost logging
+const CACHE_NAME = 'ke-tech-cache-v5.32'; // Remove testing wording from Tracking Hub page
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

@@ -21,13 +21,13 @@
     </div>
 
     <div id="trackingShell" class="tracking-shell" style="display: none;">
-    <!-- TRACKING PAGE (Read-Only AI Audit Test Modules) -->
+    <!-- TRACKING PAGE (AI Audit & Operations Modules) -->
     <div id="trackingPage" class="page active">
         <div class="system-header" style="width: 100%; max-width: 1320px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;">
             <div>
-                <h2 style="margin: 0;">Tracking — AI Audit Test Modules (Read-Only)</h2>
+                <h2 style="margin: 0;">Tracking — AI Audit &amp; Operations Hub</h2>
                 <div style="font-size: 12px; opacity: 0.78; margin-top: 3px;">
-                    Strictly read-only test workbenches • Open either expandable dock below to test Technician Comment Review or Order Image / Label Scanning.
+                    Open an expandable dock below for Technician Comment Audit, Order Image / Label Scanning, or Weekly GSPN Parts Catalog Sync.
                 </div>
             </div>
             <div style="display: flex; gap: 8px; align-items: center;">
@@ -44,7 +44,7 @@
             <!-- DOCK 1: TECHNICIAN COMMENT AUDIT (Closed by default) -->
             <details id="trackingCommentAuditDock" style="background: var(--card-bg); border: 1px solid var(--border-color); border-left: 5px solid #1976d2; border-radius: 8px; overflow: hidden;">
                 <summary style="cursor: pointer; padding: 14px 18px; font-size: 15px; font-weight: bold; user-select: none; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; list-style: revert;">
-                    <span>💬 Technician Comment Audit (Read-Only Test)</span>
+                    <span>💬 Technician Comment Audit</span>
                     <span style="font-size: 11px; font-weight: normal; opacity: 0.8;">Compares tech comments against selected choices, collected money &amp; warranty status</span>
                 </summary>
                 <div style="padding: 14px 16px; border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 14px; background: var(--bg-color);">
@@ -88,7 +88,7 @@
                 <!-- Editable Rules Prompt -->
                 <details style="margin-top: 12px; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 12px; background: var(--bg-color);">
                     <summary style="cursor: pointer; font-size: 12px; font-weight: bold; user-select: none;">
-                        ⚙️ Evaluation Rules / System Prompt (editable for testing)
+                        ⚙️ Evaluation Rules / System Prompt (editable)
                     </summary>
                     <div style="margin-top: 8px;">
                         <textarea id="aiAuditSystemRules" rows="10" style="width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--card-bg); color: var(--text-color); font-family: monospace; font-size: 12px; line-height: 1.45;"></textarea>
@@ -99,13 +99,13 @@
                 </details>
             </div>
 
-            <!-- 2. Test Modes: Single SO vs Date-Range Batch -->
+            <!-- 2. Review Modes: Single SO vs Date-Range Batch -->
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px;">
-                <!-- Single Order Tester -->
+                <!-- Single Order Review -->
                 <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 16px;">
-                    <h3 style="margin: 0 0 8px 0; font-size: 15px;">🔎 Single Order Test</h3>
+                    <h3 style="margin: 0 0 8px 0; font-size: 15px;">🔎 Single Order Review</h3>
                     <div style="font-size: 12px; opacity: 0.78; margin-bottom: 10px;">
-                        Paste one SO number to fetch its order data &amp; technician submissions from Supabase and test the AI evaluation.
+                        Paste one SO number to fetch its order data &amp; technician submissions from Supabase and run the AI evaluation.
                     </div>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                         <input type="text" id="aiAuditSingleSo" placeholder="e.g. 4299152362" style="flex: 1; min-width: 160px; padding: 9px 10px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--bg-color); color: var(--text-color); font-size: 13px;">
@@ -113,9 +113,9 @@
                     </div>
                 </div>
 
-                <!-- Batch Date-Range Tester -->
+                <!-- Batch Date-Range Review -->
                 <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 16px;">
-                    <h3 style="margin: 0 0 8px 0; font-size: 15px;">📅 Batch Review (Multi-Day Sample)</h3>
+                    <h3 style="margin: 0 0 8px 0; font-size: 15px;">📅 Batch Review (Date Range)</h3>
                     <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end;">
                         <div>
                             <label for="aiAuditDateFrom" style="display: block; font-size: 11px; font-weight: bold; margin-bottom: 3px;">From</label>
@@ -194,7 +194,7 @@
                         <tbody id="aiAuditResultsBody">
                             <tr>
                                 <td colspan="11" style="padding: 28px; text-align: center; opacity: 0.7;">
-                                    Enter your OpenRouter API key above, then test a single SO or load a multi-day batch sample.
+                                    Enter your OpenRouter API key above, then review a single SO or load a date range.
                                 </td>
                             </tr>
                         </tbody>
@@ -207,7 +207,7 @@
             <!-- DOCK 2: ORDER IMAGE / LABEL SCANNER (Closed by default) -->
             <details id="trackingImageAuditDock" style="background: var(--card-bg); border: 1px solid var(--border-color); border-left: 5px solid #2e7d32; border-radius: 8px; overflow: hidden;">
                 <summary style="cursor: pointer; padding: 14px 18px; font-size: 15px; font-weight: bold; user-select: none; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; list-style: revert;">
-                    <span>📷 Order Image / Label Scanner (Read-Only Test)</span>
+                    <span>📷 Order Image / Label Scanner</span>
                     <span style="font-size: 11px; font-weight: normal; opacity: 0.8;">Detects device labels vs invoices/errors, transcribes Model &amp; Serial, tracks cost per image</span>
                 </summary>
                 <div style="padding: 14px 16px; border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 14px; background: var(--bg-color);">
@@ -249,7 +249,7 @@
                         <!-- Editable Vision Rules Prompt -->
                         <details style="margin-top: 12px; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 12px; background: var(--bg-color);">
                             <summary style="cursor: pointer; font-size: 12px; font-weight: bold; user-select: none;">
-                                ⚙️ Label &amp; Serial Recognition Rules / System Prompt (editable for testing)
+                                ⚙️ Label &amp; Serial Recognition Rules / System Prompt (editable)
                             </summary>
                             <div style="margin-top: 8px;">
                                 <textarea id="aiImgSystemRules" rows="10" style="width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--border-color); border-radius: 4px; background: var(--card-bg); color: var(--text-color); font-family: monospace; font-size: 12px; line-height: 1.45;"></textarea>
@@ -260,11 +260,11 @@
                         </details>
                     </div>
 
-                    <!-- 2. Test Modes: Single SO / Multiple SOs / Date Range Batch -->
+                    <!-- 2. Scan Modes: Single SO / Multiple SOs / Date Range Batch -->
                     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px;">
-                        <!-- Single Order Image Test -->
+                        <!-- Single Order Image Scan -->
                         <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 16px;">
-                            <h3 style="margin: 0 0 8px 0; font-size: 15px;">🔎 Single Order Test</h3>
+                            <h3 style="margin: 0 0 8px 0; font-size: 15px;">🔎 Single Order Scan</h3>
                             <div style="font-size: 12px; opacity: 0.78; margin-bottom: 10px;">
                                 Paste one SO number to load all its uploaded images (<code>orders.img1</code>) and scan them with Vision AI.
                             </div>
@@ -274,9 +274,9 @@
                             </div>
                         </div>
 
-                        <!-- Multiple Orders Image Test -->
+                        <!-- Multiple Orders Image Scan -->
                         <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 16px;">
-                            <h3 style="margin: 0 0 8px 0; font-size: 15px;">📋 Multiple Orders Test</h3>
+                            <h3 style="margin: 0 0 8px 0; font-size: 15px;">📋 Multiple Orders Scan</h3>
                             <div style="font-size: 12px; opacity: 0.78; margin-bottom: 6px;">
                                 Paste SO numbers separated by new lines, spaces, or commas.
                             </div>
@@ -287,7 +287,7 @@
                             </div>
                         </div>
 
-                        <!-- Batch Date-Range Image Test -->
+                        <!-- Batch Date-Range Image Scan -->
                         <div style="background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px 16px;">
                             <h3 style="margin: 0 0 8px 0; font-size: 15px;">📅 Batch Review (Date Range)</h3>
                             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end;">
@@ -365,7 +365,7 @@
                                 <tbody id="aiImgResultsBody">
                                     <tr>
                                         <td colspan="11" style="padding: 28px; text-align: center; opacity: 0.7;">
-                                            Enter your OpenRouter API key above, then test a single SO, a list of SOs, or a date range.
+                                            Enter your OpenRouter API key above, then scan a single SO, a list of SOs, or a date range.
                                         </td>
                                     </tr>
                                 </tbody>

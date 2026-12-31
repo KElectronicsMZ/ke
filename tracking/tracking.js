@@ -1,5 +1,5 @@
 // =====================================================================
-// --- TRACKING PAGE: AI TECH FEEDBACK AUDIT (STRICTLY READ-ONLY TEST) ---
+// --- TRACKING PAGE: AI TECH FEEDBACK AUDIT (READ-ONLY) ---
 // =====================================================================
 // Zero database writes. Reads profiles, repair_log, and orders only.
 // Sends compact per-submission context to OpenRouter (default: meta-llama/llama-4-scout).
@@ -783,7 +783,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
                 'Authorization': `Bearer ${apiKey}`,
                 'Content-Type': 'application/json',
                 'HTTP-Referer': window.location.origin || 'https://kesystem.local',
-                'X-Title': 'KE System AI Tech Audit Test'
+                'X-Title': 'KE System AI Tech Audit'
             },
             body: JSON.stringify(body)
         });
@@ -1051,7 +1051,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     function renderTable() {
         const filtered = getFilteredItems();
         if (filtered.length === 0) {
-            resultsBody.innerHTML = `<tr><td colspan="11" style="padding: 26px; text-align: center; opacity: 0.7;">${auditItems.length === 0 ? 'No data loaded yet. Test a single SO or load a multi-day batch sample.' : 'No items match the current filter/search.'}</td></tr>`;
+            resultsBody.innerHTML = `<tr><td colspan="11" style="padding: 26px; text-align: center; opacity: 0.7;">${auditItems.length === 0 ? 'No data loaded yet. Review a single SO or load a date range.' : 'No items match the current filter/search.'}</td></tr>`;
             return;
         }
 
@@ -1293,7 +1293,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `ke_ai_tech_audit_${dateFromInput.value || 'test'}_to_${dateToInput.value || 'test'}.csv`;
+        a.download = `ke_ai_tech_audit_${dateFromInput.value || 'single'}_to_${dateToInput.value || 'single'}.csv`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -1423,7 +1423,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         } catch (err) {
             setRunningState(false);
             updateProgress(0, 100, 'Error: ' + err.message);
-            alert('Single SO Test Error: ' + err.message);
+            alert('Single SO Error: ' + err.message);
         }
     });
 

@@ -1,5 +1,5 @@
 // =====================================================================
-// --- TRACKING PAGE: ORDER IMAGE / LABEL SCANNER (READ-ONLY TEST) ---
+// --- TRACKING PAGE: ORDER IMAGE / LABEL SCANNER (READ-ONLY) ---
 // =====================================================================
 // Zero database writes. Reads orders and repair_log only.
 // Sends each uploaded image URL to an OpenRouter Vision model
@@ -623,7 +623,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
                 'Authorization': `Bearer ${apiKey}`,
                 'Content-Type': 'application/json',
                 'HTTP-Referer': window.location.origin || 'https://kesystem.local',
-                'X-Title': 'KE System AI Image Label Scanner Test'
+                'X-Title': 'KE System AI Image Label Scanner'
             },
             body: JSON.stringify(body)
         });
@@ -856,7 +856,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
     function renderTable() {
         const filtered = getFilteredItems();
         if (filtered.length === 0) {
-            resultsBody.innerHTML = `<tr><td colspan="11" style="padding: 26px; text-align: center; opacity: 0.7;">${imgItems.length === 0 ? 'No images loaded yet. Test a single SO, a list of SOs, or a date range.' : 'No images match the current filter/search.'}</td></tr>`;
+            resultsBody.innerHTML = `<tr><td colspan="11" style="padding: 26px; text-align: center; opacity: 0.7;">${imgItems.length === 0 ? 'No images loaded yet. Scan a single SO, a list of SOs, or a date range.' : 'No images match the current filter/search.'}</td></tr>`;
             return;
         }
 
@@ -1071,7 +1071,7 @@ Respond with STRICT JSON ONLY (no markdown fences, no extra text):
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `ke_ai_image_label_scan_${dateFromInput?.value || 'test'}_to_${dateToInput?.value || 'test'}.csv`;
+        a.download = `ke_ai_image_label_scan_${dateFromInput?.value || 'single'}_to_${dateToInput?.value || 'single'}.csv`;
         document.body.appendChild(a);
         a.click();
         a.remove();

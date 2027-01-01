@@ -625,12 +625,12 @@
                 ? window.PROTECTED_ORDER_FIELDS
                 : ["status", "rout", "assigned_tech", "carried_in_status", "agree_coord", "complete_coord", "complete_tech", "img1", "calls", "location_link", "vid1", "arrived_at", "left_at"];
 
-            // Protect live fields (identical to Upload a .txt via shared core helper) — fetch only SO + protected columns
+            // Protect live fields (identical to Upload a .txt via shared core helper) — fetch SO + protected + gspn_status columns
             const incomingSOs = allRows.map((r) => String(r.so));
             let liveDbOrders = [];
             if (incomingSOs.length > 0 && typeof fetchAllRecords === "function") {
                 liveDbOrders = await fetchAllRecords("orders", "so", incomingSOs, {
-                    select: ["so", ...protectedFields].join(","),
+                    select: ["so", "gspn_status", "gspn_status_updated_at", ...protectedFields].join(","),
                 });
             }
 
@@ -641,21 +641,48 @@
             let updated = 0;
 
             const mergedRows = allRows.map((rowObj) => {
+                // Legacy job compatibility: if gspn_status column was absent, capture index 5 (status) as gspn_status
+                if (!rowObj.gspn_status && rowObj.status) {
+                    rowObj.gspn_status = rowObj.status;
+                }
+                // Never let GSPN status populate KE's internal status column
+                rowObj.status = null;
                 const liveMatch = liveBySo.get(String(rowObj.so));
+                let merged;
                 if (liveMatch) {
                     updated++;
-                    return typeof window.mergeProtectedOrderFields === "function"
+                    merged = typeof window.mergeProtectedOrderFields === "function"
                         ? window.mergeProtectedOrderFields(rowObj, liveMatch)
                         : (() => {
-                            const merged = { ...rowObj };
+                            const m = { ...rowObj };
                             protectedFields.forEach((f) => {
-                                if (liveMatch[f] && String(liveMatch[f]).trim() !== "") merged[f] = liveMatch[f];
+                                if (liveMatch[f] && String(liveMatch[f]).trim() !== "") m[f] = liveMatch[f];
                             });
-                            return merged;
+                            return m;
                         })();
+                } else {
+                    inserted++;
+                    merged = { ...rowObj };
                 }
-                inserted++;
-                return rowObj;
+
+                // Always keep gspn_status_updated_at fresh only when gspn_status changes (or was never timestamped)
+                const incomingGspn = merged.gspn_status ? String(merged.gspn_status).trim() : "";
+                const liveGspn = liveMatch && liveMatch.gspn_status ? String(liveMatch.gspn_status).trim() : "";
+                if (incomingGspn) {
+                    merged.gspn_status = incomingGspn;
+                    if (!liveMatch || incomingGspn !== liveGspn || !liveMatch.gspn_status_updated_at) {
+                        merged.gspn_status_updated_at = new Date().toISOString();
+                    } else {
+                        merged.gspn_status_updated_at = liveMatch.gspn_status_updated_at;
+                    }
+                } else if (liveMatch) {
+                    merged.gspn_status = liveMatch.gspn_status || null;
+                    merged.gspn_status_updated_at = liveMatch.gspn_status_updated_at || null;
+                } else {
+                    merged.gspn_status = null;
+                    merged.gspn_status_updated_at = null;
+                }
+                return merged;
             });
 
             const startIdx = Math.min(startOffset, mergedRows.length);

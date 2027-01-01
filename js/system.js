@@ -688,9 +688,10 @@ function runFilters() {
 document.getElementById('systemSubmitBtn').addEventListener('click', async () => {
     const recordsToUpdate = Object.values(window.editedOrders).map(record => {
         let cleanRecord = { ...record };
-        // Sanitize integer columns to prevent PostgreSQL 400 Bad Request on inline edits
+        // Sanitize integer/timestamp columns to prevent PostgreSQL 400 Bad Request on inline edits
         if (cleanRecord.visit_sequence === "") cleanRecord.visit_sequence = null;
         if (cleanRecord.priority === "") cleanRecord.priority = false;
+        if (cleanRecord.gspn_status_updated_at === "") cleanRecord.gspn_status_updated_at = null;
         // Trim whitespace from status before saving (keep casing consistent with DB)
         if (typeof cleanRecord.status === 'string') {
             cleanRecord.status = cleanRecord.status.trim();
@@ -912,10 +913,35 @@ document.getElementById('txtFileInput').addEventListener('change', (e) => {
                     });
 
                     if (rowObj.so) {
+                        // Legacy .txt compatibility: if gspn_status column was absent, capture index 5 (status) as gspn_status
+                        if (!rowObj.gspn_status && rowObj.status) {
+                            rowObj.gspn_status = rowObj.status;
+                        }
+                        // Never let GSPN status populate KE's internal status column
+                        rowObj.status = null;
+
                         // LIVE STATUS & ROUTE PROTECTION: Consult Supabase via shared core helper (DUP-1)
                         const liveMatch = liveDbOrders.find(o => String(o.so) === String(rowObj.so));
                         if (liveMatch && typeof window.mergeProtectedOrderFields === 'function') {
                             rowObj = window.mergeProtectedOrderFields(rowObj, liveMatch);
+                        }
+
+                        // Always keep gspn_status_updated_at fresh only when gspn_status changes (or was never timestamped)
+                        const incomingGspn = rowObj.gspn_status ? String(rowObj.gspn_status).trim() : '';
+                        const liveGspn = liveMatch && liveMatch.gspn_status ? String(liveMatch.gspn_status).trim() : '';
+                        if (incomingGspn) {
+                            rowObj.gspn_status = incomingGspn;
+                            if (!liveMatch || incomingGspn !== liveGspn || !liveMatch.gspn_status_updated_at) {
+                                rowObj.gspn_status_updated_at = new Date().toISOString();
+                            } else {
+                                rowObj.gspn_status_updated_at = liveMatch.gspn_status_updated_at;
+                            }
+                        } else if (liveMatch) {
+                            rowObj.gspn_status = liveMatch.gspn_status || null;
+                            rowObj.gspn_status_updated_at = liveMatch.gspn_status_updated_at || null;
+                        } else {
+                            rowObj.gspn_status = null;
+                            rowObj.gspn_status_updated_at = null;
                         }
 
                         if (!window.editedOrders[rowObj.so]) window.editedOrders[rowObj.so] = {};

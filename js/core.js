@@ -293,7 +293,7 @@ window.ALL_COLUMNS = [
     "part_1", "qty_1", "part_2", "qty_2", "part_3", "qty_3", "part_4", "qty_4", "part_5", "qty_5",
 //=========This code for "Append priority to ALL_COLUMNS"=========
     "call_details", "img1", "calls", "location_link", "vid1", "arrived_at", "left_at", "history", 
-    "assigned_tech", "service_type", "agree_coord", "complete_coord", "complete_tech", "visit_sequence", "priority", "carried_in_status", "model_version", "production_date"
+    "assigned_tech", "service_type", "agree_coord", "complete_coord", "complete_tech", "visit_sequence", "priority", "carried_in_status", "model_version", "production_date", "gspn_status", "gspn_status_updated_at"
 ];
 
 // 2. THE TRANSLATOR (Strictly for External Samsung/IPAAS Export Files)
@@ -303,7 +303,7 @@ window.IMPORT_COLUMNS = [
     "remark", "status_comment", "change_log", "return", 
     "part_1", "qty_1", "part_2", "qty_2", "part_3", "qty_3", "part_4", "qty_4", "part_5", "qty_5",
     "call_details", "img1", "calls", "location_link", "vid1", "arrived_at", "left_at", "history", 
-    "assigned_tech", "agree_coord", "complete_coord", "complete_tech", "model_version"
+    "assigned_tech", "agree_coord", "complete_coord", "complete_tech", "model_version", "gspn_status"
 ];
 
 window.activeColumns = [...ALL_COLUMNS];

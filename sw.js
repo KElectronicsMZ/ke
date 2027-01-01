@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.44'; // Login: support username, display name, or email
+const CACHE_NAME = 'ke-tech-cache-v5.45'; // Orders: add gspn_status + gspn_status_updated_at, leave status to KE workflow
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

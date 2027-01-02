@@ -205,7 +205,7 @@ function renderTicketModalBody(ticket, lockStatus) {
     const canEditPriority = (userRoleStr.includes('admin') || userRoleStr.includes('manager') || userRoleStr.includes('coordinator')) && !lockStatus.isLocked;
     const canReloadFromGspn = userRoleStr.includes('admin') || userRoleStr.includes('manager') || userRoleStr.includes('coordinator');
 
-    document.getElementById('modalReadOnlyDetails').innerHTML = lockStatus.message + returnModalBanner + priorityModalBanner + getCarriedInBadgeHtml(ticket.carried_in_status, true) + `
+    document.getElementById('modalReadOnlyDetails').innerHTML = lockStatus.message + returnModalBanner + priorityModalBanner + getCarriedInBadgeHtml(ticket.carried_in_status, true) + (typeof window.getSmartThingsBadgeHtml === 'function' ? window.getSmartThingsBadgeHtml(ticket, true) : '') + `
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap;">
             <div style="display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: bold; cursor: ${canEditPriority ? 'pointer' : 'not-allowed'}; color: ${isPriorityTicket ? '#fbc02d' : 'var(--text-color)'};">

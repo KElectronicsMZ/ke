@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.51'; // Tracking MX: tooltips on Receive & General tables + side-by-side filter inputs
+const CACHE_NAME = 'ke-tech-cache-v5.52'; // CE PQA KPIs tab + SmartThings ticket badge + GSPN KPI fields
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [
@@ -21,6 +21,7 @@ const ASSETS_TO_CACHE = [
     './js/warehouse.js',
     './js/monitor.js',
     './js/monitor-dashboard.js',
+    './js/monitor-pqa.js',
     './js/callcenter.js',
     './js/settings.js',
     './tracking/tracking.html',

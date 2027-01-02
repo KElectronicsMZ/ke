@@ -772,6 +772,8 @@
             const parsed = Papa.parse(tsv, { header: false, delimiter: "\t", skipEmptyLines: true });
             const data = Array.isArray(parsed.data) ? parsed.data : [];
 
+            const BOOL_COLS = new Set(["gspn_redo_flag", "b2b_flag", "gspn_high_priority", "st_target_model"]);
+            const TS_COLS = new Set(["call_received_at", "customer_preferred_date", "asc_first_app_at", "cc_first_app_at", "unit_received_at", "repair_completed_at", "st_onboarding_time"]);
             const parsedRows = [];
             for (const rowArray of data) {
                 const rowObj = {};
@@ -780,7 +782,14 @@
                     if (col && col !== "") {
                         let v = val ? String(val).trim() : "";
                         if (v.startsWith("'")) v = v.substring(1);
-                        rowObj[col] = v;
+                        if (BOOL_COLS.has(col)) {
+                            const low = v.toLowerCase();
+                            rowObj[col] = (low === "true" || low === "y" || low === "yes") ? true : (low === "false" || low === "n" || low === "no") ? false : null;
+                        } else if (TS_COLS.has(col)) {
+                            rowObj[col] = v ? v : null;
+                        } else {
+                            rowObj[col] = v;
+                        }
                     }
                 });
                 if (!rowObj.so) continue;

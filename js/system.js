@@ -692,6 +692,14 @@ document.getElementById('systemSubmitBtn').addEventListener('click', async () =>
         if (cleanRecord.visit_sequence === "") cleanRecord.visit_sequence = null;
         if (cleanRecord.priority === "") cleanRecord.priority = false;
         if (cleanRecord.gspn_status_updated_at === "") cleanRecord.gspn_status_updated_at = null;
+        ["gspn_redo_flag", "b2b_flag", "gspn_high_priority", "st_target_model"].forEach(col => {
+            if (cleanRecord[col] === "" || cleanRecord[col] === undefined) return;
+            const low = String(cleanRecord[col]).trim().toLowerCase();
+            cleanRecord[col] = (low === "true" || low === "y" || low === "yes") ? true : (low === "false" || low === "n" || low === "no") ? false : null;
+        });
+        ["call_received_at", "customer_preferred_date", "asc_first_app_at", "cc_first_app_at", "unit_received_at", "repair_completed_at", "st_onboarding_time"].forEach(col => {
+            if (cleanRecord[col] === "") cleanRecord[col] = null;
+        });
         // Trim whitespace from status before saving (keep casing consistent with DB)
         if (typeof cleanRecord.status === 'string') {
             cleanRecord.status = cleanRecord.status.trim();

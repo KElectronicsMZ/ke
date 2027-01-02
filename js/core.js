@@ -293,7 +293,10 @@ window.ALL_COLUMNS = [
     "part_1", "qty_1", "part_2", "qty_2", "part_3", "qty_3", "part_4", "qty_4", "part_5", "qty_5",
 //=========This code for "Append priority to ALL_COLUMNS"=========
     "call_details", "img1", "calls", "location_link", "vid1", "arrived_at", "left_at", "history", 
-    "assigned_tech", "service_type", "agree_coord", "complete_coord", "complete_tech", "visit_sequence", "priority", "carried_in_status", "model_version", "production_date", "gspn_status", "gspn_status_updated_at"
+    "assigned_tech", "service_type", "agree_coord", "complete_coord", "complete_tech", "visit_sequence", "priority", "carried_in_status", "model_version", "production_date", "gspn_status", "gspn_status_updated_at",
+    "gspn_redo_flag", "b2b_flag", "gspn_high_priority",
+    "call_received_at", "customer_preferred_date", "asc_first_app_at", "cc_first_app_at", "unit_received_at", "repair_completed_at",
+    "repair_level", "repair_code", "st_target_model", "st_decision_code", "st_onboarding_time"
 ];
 
 // 2. THE TRANSLATOR (Strictly for External Samsung/IPAAS Export Files)
@@ -303,7 +306,10 @@ window.IMPORT_COLUMNS = [
     "remark", "status_comment", "change_log", "return", 
     "part_1", "qty_1", "part_2", "qty_2", "part_3", "qty_3", "part_4", "qty_4", "part_5", "qty_5",
     "call_details", "img1", "calls", "location_link", "vid1", "arrived_at", "left_at", "history", 
-    "assigned_tech", "agree_coord", "complete_coord", "complete_tech", "model_version", "gspn_status"
+    "assigned_tech", "agree_coord", "complete_coord", "complete_tech", "model_version", "gspn_status",
+    "gspn_redo_flag", "b2b_flag", "gspn_high_priority",
+    "call_received_at", "customer_preferred_date", "asc_first_app_at", "cc_first_app_at", "unit_received_at", "repair_completed_at",
+    "repair_level", "repair_code", "st_target_model", "st_decision_code", "st_onboarding_time"
 ];
 
 window.activeColumns = [...ALL_COLUMNS];
@@ -492,4 +498,21 @@ window.formatOrderParts = function(orderData, emptyText = '') {
     const parts = window.parseRequiredParts(orderData);
     if (parts.length === 0) return emptyText;
     return parts.map(p => `${p.part_name} (x${p.required_qty})`).join(', ');
+};
+
+// Shared SmartThings badge for technician ticket cards and order details modal
+window.getSmartThingsBadgeHtml = function(ticket, isModal = false) {
+    if (!ticket) return '';
+    const rawTarget = ticket.st_target_model;
+    const isTarget = rawTarget === true || rawTarget === 'true' || rawTarget === 1 || String(rawTarget).toUpperCase() === 'Y';
+    if (!isTarget) return '';
+    const code = String(ticket.st_decision_code || '').trim();
+    const onTime = ticket.st_onboarding_time ? String(ticket.st_onboarding_time).trim() : '';
+    const connected = Boolean(code || onTime);
+    const esc = window.escapeHtml || String;
+    if (connected) {
+        const extra = code ? ` (${esc(code)})` : '';
+        return `<div style="background: rgba(22, 139, 114, 0.14); color: #0f6b56; border: 1px solid #168b72; border-radius: 6px; padding: ${isModal ? '6px 10px' : '4px 8px'}; margin: ${isModal ? '0 0 10px 0' : '6px 0 0 0'}; font-size: ${isModal ? '13px' : '12px'}; font-weight: bold; display: flex; align-items: center; gap: 6px;"><span>✅ SmartThings Connected${extra}</span></div>`;
+    }
+    return `<div style="background: rgba(0, 151, 167, 0.14); color: #006978; border: 1px solid #0097a7; border-radius: 6px; padding: ${isModal ? '6px 10px' : '4px 8px'}; margin: ${isModal ? '0 0 10px 0' : '6px 0 0 0'}; font-size: ${isModal ? '13px' : '12px'}; font-weight: bold; display: flex; align-items: center; gap: 6px;"><span>📱 SmartThings Target — Connect App (تفعيل SmartThings)</span></div>`;
 };

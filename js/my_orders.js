@@ -627,6 +627,7 @@ function renderTickets(tickets, viewMode = 'technician') {
                     <!-- ------------------------------------------------------------------- -->
 
                     ${scheduledDateHtml}
+                    ${typeof window.getSmartThingsBadgeHtml === 'function' ? window.getSmartThingsBadgeHtml(ticket, false) : ''}
                     <div class="ticket-row" style="margin-top: 5px;"><strong>Status Comment:</strong> ${ticket.status_comment || 'N/A'}</div>
                     <div class="ticket-row" style="margin-top: 5px;"><strong>Assigned Tech:</strong> <span style="color: #1976d2; font-weight: bold;">${ticket.assigned_tech || 'N/A'}</span></div>
                     ${partsHtml}

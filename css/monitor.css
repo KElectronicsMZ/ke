@@ -59,6 +59,29 @@
 #monitorPage .md-metric-icon { display:inline-grid; place-items:center; flex:none; width:22px; height:22px; border-radius:7px; background:color-mix(in srgb,var(--metric-color) 18%,var(--card-bg)); color:var(--metric-color); font-size:15px; font-weight:800; line-height:1; }
 #monitorPage .md-card { border-top:3px solid var(--metric-color); }
 #monitorPage .md-card strong, #monitorPage .md-metric strong { color:var(--metric-color); }
+
+/* 2026 CE PQA KPI Dashboard */
+#monitorPage .pqa-dashboard[hidden] { display:none !important; }
+#monitorPage .pqa-dashboard { color: var(--text-color); padding: 16px 0; }
+#monitorPage .pqa-filters { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+#monitorPage .pqa-filters select, #monitorPage .pqa-filters input, #monitorPage .pqa-filters button { background:var(--card-bg); color:var(--text-color); border:1px solid var(--border-color); border-radius:8px; padding:7px 10px; font-size:12px; cursor:pointer; }
+#monitorPage .pqa-summary-bar { display:flex; flex-wrap:wrap; gap:16px; padding:12px 16px; margin-bottom:14px; background:var(--bg-color); border:1px solid var(--border-color); border-radius:10px; font-size:13px; }
+#monitorPage .pqa-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; }
+#monitorPage .pqa-card { display:flex; flex-direction:column; gap:8px; text-align:left; background:var(--card-bg); color:var(--text-color); border:1px solid var(--border-color); border-top:4px solid #78909c; border-radius:12px; padding:16px; cursor:pointer; transition:transform .18s, box-shadow .18s; }
+#monitorPage .pqa-card:hover { transform:translateY(-2px); box-shadow:0 8px 20px rgb(0 0 0 / 12%); }
+#monitorPage .pqa-card.is-bonus { border-top-color:#00897b; }
+#monitorPage .pqa-card.is-pass { border-top-color:#2e7d32; }
+#monitorPage .pqa-card.is-warn { border-top-color:#f57c00; }
+#monitorPage .pqa-card.is-fail { border-top-color:#c62828; }
+#monitorPage .pqa-card-top { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; width:100%; }
+#monitorPage .pqa-title { font-weight:800; font-size:14px; }
+#monitorPage .pqa-badge { font-size:10px; font-weight:700; padding:2px 6px; border-radius:6px; background:var(--bg-color); border:1px solid var(--border-color); opacity:.85; white-space:nowrap; }
+#monitorPage .pqa-value { font-size:28px; font-weight:900; font-variant-numeric:tabular-nums; }
+#monitorPage .pqa-meta { display:flex; justify-content:space-between; font-size:12px; width:100%; opacity:.9; }
+#monitorPage .pqa-note { font-size:11px; opacity:.72; line-height:1.35; }
+#monitorPage .pqa-excluded { margin-top:16px; padding:10px 14px; border:1px dashed var(--border-color); border-radius:10px; font-size:12px; opacity:.8; }
+#monitorPage .pqa-loading, #monitorPage .pqa-error { padding:24px; text-align:center; font-size:14px; border:1px solid var(--border-color); border-radius:12px; background:var(--bg-color); }
+#monitorPage .pqa-error { color:#c62828; border-color:#c62828; }
 @container (max-width: 680px) { #monitorPage .md-ranking, #monitorPage .md-chart > div { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @container (max-width: 400px) { #monitorPage .md-ranking, #monitorPage .md-chart > div { grid-template-columns:1fr; } }
 @media(max-width:900px) { #monitorPage .md-layout { grid-template-columns:1fr; } }

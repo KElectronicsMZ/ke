@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.54'; // Add live ? tooltips to every PQA KPI card
+const CACHE_NAME = 'ke-tech-cache-v5.55'; // Anchor PQA KPI tooltips cleanly inside card bounds
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

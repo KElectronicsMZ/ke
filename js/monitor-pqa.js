@@ -134,6 +134,7 @@
         let isLoading = false;
         let selectedBranch = '';
         let selectedDiv = 'CE';
+        let gspnOnly = true;
         const now = new Date();
         let selectedMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
         let lastCards = [];
@@ -185,11 +186,13 @@
             const branches = [...new Set(allCeOrders.map(o => String(o.branch || '').trim()).filter(Boolean))].sort();
 
             const scoped = allCeOrders.filter(o => {
+                if (gspnOnly && !String(o.gspn_status || '').trim()) return false;
                 if (selectedBranch && String(o.branch || '').trim() !== selectedBranch) return false;
                 if (selectedDiv === 'VD' && !isVd(o._div)) return false;
                 if (selectedDiv === 'DA' && !isDa(o._div)) return false;
                 return true;
             });
+            const syncedCount = allCeOrders.filter(o => Boolean(String(o.gspn_status || '').trim())).length;
 
             const openCe = scoped.filter(isOpenPendingOrder);
             const completedMonth = scoped.filter(o => {
@@ -341,11 +344,11 @@
             const totalProjected = cards.reduce((s, c) => s + (c.score.points || 0), 0);
             const totalMaxMeasured = cards.filter(c => c.score.points !== null).reduce((s, c) => s + c.maxPts, 0);
 
-            return { branches, openCount: openCe.length, compCount: completedMonth.length, cards, totalProjected, totalMaxMeasured };
+            return { branches, openCount: openCe.length, compCount: completedMonth.length, syncedCount, totalCeCount: allCeOrders.length, cards, totalProjected, totalMaxMeasured };
         }
 
         function render() {
-            const { branches, openCount, compCount, cards, totalProjected, totalMaxMeasured } = computeKpis();
+            const { branches, openCount, compCount, syncedCount, totalCeCount, cards, totalProjected, totalMaxMeasured } = computeKpis();
             lastCards = cards;
 
             panel.innerHTML = `
@@ -366,6 +369,10 @@
                             <option value="DA" ${selectedDiv === 'DA' ? 'selected' : ''}>DA Only</option>
                         </select>
                         <input id="pqaMonthFilter" type="month" value="${esc(selectedMonth)}" aria-label="Month filter" />
+                        <select id="pqaScopeFilter" aria-label="Data scope filter">
+                            <option value="gspn" ${gspnOnly ? 'selected' : ''}>GSPN-Synced Only (${syncedCount})</option>
+                            <option value="all" ${!gspnOnly ? 'selected' : ''}>All KE CE Orders (${totalCeCount})</option>
+                        </select>
                         <button id="pqaRefreshBtn" type="button">🔄 Refresh</button>
                     </div>
                 </div>
@@ -406,6 +413,7 @@
             panel.querySelector('#pqaBranchFilter').addEventListener('change', e => { selectedBranch = e.target.value; render(); });
             panel.querySelector('#pqaDivFilter').addEventListener('change', e => { selectedDiv = e.target.value; render(); });
             panel.querySelector('#pqaMonthFilter').addEventListener('change', e => { selectedMonth = e.target.value || selectedMonth; render(); });
+            panel.querySelector('#pqaScopeFilter').addEventListener('change', e => { gspnOnly = e.target.value === 'gspn'; render(); });
             panel.querySelector('#pqaRefreshBtn').addEventListener('click', loadOrders);
             panel.querySelectorAll('.pqa-card').forEach(btn => {
                 btn.addEventListener('click', () => openDrilldown(lastCards[Number(btn.dataset.pqaIdx)]));

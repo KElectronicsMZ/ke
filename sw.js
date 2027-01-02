@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.52'; // CE PQA KPIs tab + SmartThings ticket badge + GSPN KPI fields
+const CACHE_NAME = 'ke-tech-cache-v5.53'; // Cache-bust monitor.css + add GSPN-Synced Only toggle in PQA KPIs
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [

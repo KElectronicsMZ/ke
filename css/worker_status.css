@@ -1851,3 +1851,163 @@
     gap: 8px;
     flex-wrap: wrap;
 }
+
+/* Order Changes / Collected Orders Diff Modal (lazy-loaded from gspn_jobs) */
+.gspn-diff-backdrop {
+    z-index: 10050;
+}
+
+.gspn-diff-modal {
+    max-width: 780px;
+    width: min(94vw, 780px);
+    max-height: 86vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.gspn-diff-body {
+    padding: 12px 14px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.gspn-diff-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.gspn-diff-chip {
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(100, 116, 139, 0.35);
+    background: rgba(100, 116, 139, 0.12);
+    color: inherit;
+}
+
+.gspn-diff-chip.is-new {
+    border-color: rgba(22, 163, 74, 0.45);
+    background: rgba(22, 163, 74, 0.14);
+    color: #166534;
+}
+
+.gspn-diff-chip.is-updated {
+    border-color: rgba(37, 99, 235, 0.45);
+    background: rgba(37, 99, 235, 0.12);
+    color: #1d4ed8;
+}
+
+.gspn-diff-chip.is-unchanged {
+    border-color: rgba(100, 116, 139, 0.35);
+    background: rgba(100, 116, 139, 0.1);
+    color: #475569;
+}
+
+.gspn-diff-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.gspn-diff-filter-btn {
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(100, 116, 139, 0.35);
+    background: transparent;
+    color: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.gspn-diff-filter-btn.is-active {
+    background: #15803d;
+    border-color: #15803d;
+    color: #fff;
+}
+
+.gspn-diff-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.gspn-diff-card {
+    border: 1px solid rgba(59, 130, 246, 0.28);
+    border-radius: 8px;
+    padding: 9px 11px;
+    background: rgba(59, 130, 246, 0.04);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.gspn-diff-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+}
+
+.gspn-diff-badge {
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    letter-spacing: 0.02em;
+}
+
+.gspn-diff-badge.is-new {
+    background: rgba(22, 163, 74, 0.16);
+    color: #166534;
+    border: 1px solid rgba(22, 163, 74, 0.45);
+}
+
+.gspn-diff-badge.is-updated {
+    background: rgba(37, 99, 235, 0.14);
+    color: #1d4ed8;
+    border: 1px solid rgba(37, 99, 235, 0.4);
+}
+
+.gspn-diff-badge.is-unchanged {
+    background: rgba(100, 116, 139, 0.14);
+    color: #475569;
+    border: 1px solid rgba(100, 116, 139, 0.35);
+}
+
+.gspn-diff-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+}
+
+.gspn-diff-table th,
+.gspn-diff-table td {
+    text-align: left;
+    padding: 4px 7px;
+    border-top: 1px solid rgba(100, 116, 139, 0.22);
+    word-break: break-word;
+    vertical-align: top;
+}
+
+.gspn-diff-table th {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    opacity: 0.7;
+    border-top: none;
+}
+
+.gspn-diff-old {
+    color: #b91c1c;
+}
+
+.gspn-diff-new {
+    color: #166534;
+    font-weight: 600;
+}

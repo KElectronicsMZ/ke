@@ -131,7 +131,7 @@
         const full = fullJobsCache.get(String(job.id));
         if (full && job.status === "completed") {
             if (full.result && typeof full.result === "object") {
-                job.result = { ...full.result, ...job.result, tsv_text: full.result.tsv_text, parts: full.result.parts, alternatives: full.result.alternatives, versions: full.result.versions, partInfo: full.result.partInfo };
+                job.result = { ...full.result, ...job.result, tsv_text: full.result.tsv_text, db_details: full.result.db_details, parts: full.result.parts, alternatives: full.result.alternatives, versions: full.result.versions, partInfo: full.result.partInfo };
             }
             if (full.payload && typeof full.payload === "object") {
                 job.payload = full.payload;
@@ -493,6 +493,186 @@
 
         const countEl = document.getElementById("gspnAutoCount");
         if (countEl) countEl.textContent = alive.length > 0 ? String(alive.length) : "";
+    }
+
+    function ensureOrderDiffModalEl() {
+        let modal = document.getElementById("gspnOrderDiffModal");
+        if (modal) return modal;
+        modal = document.createElement("div");
+        modal.id = "gspnOrderDiffModal";
+        modal.className = "gspn-modal-backdrop gspn-diff-backdrop";
+        modal.hidden = true;
+        modal.innerHTML = `
+            <div class="gspn-modal gspn-diff-modal" role="dialog" aria-modal="true" aria-labelledby="gspnDiffTitle">
+                <div class="gspn-modal-header">
+                    <h3 id="gspnDiffTitle">Collected Orders &amp; Changes</h3>
+                    <button type="button" class="gspn-close-btn" id="btnCloseGspnDiffModal" aria-label="Close">X</button>
+                </div>
+                <div class="gspn-diff-body">
+                    <div id="gspnDiffSummary" class="gspn-diff-summary"></div>
+                    <div id="gspnDiffNote" class="gspn-meta" style="display:none;"></div>
+                    <div id="gspnDiffFilters" class="gspn-diff-filters"></div>
+                    <div id="gspnDiffList" class="gspn-diff-list"></div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+        const closeDiff = () => { modal.hidden = true; };
+        modal.querySelector("#btnCloseGspnDiffModal").addEventListener("click", closeDiff);
+        modal.addEventListener("click", (e) => {
+            if (e.target === modal) closeDiff();
+        });
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && !modal.hidden) closeDiff();
+        });
+        return modal;
+    }
+
+    function parseFallbackDetailsFromTsv(tsvText) {
+        if (!tsvText || typeof tsvText !== "string") return [];
+        const lines = tsvText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+        return lines.slice(0, 300).map((line) => {
+            const cols = line.split("\t");
+            return {
+                so: String(cols[0] || "").trim(),
+                action: "collected",
+                branch: String(cols[2] || "").trim(),
+                gspn_status: String(cols[43] || cols[5] || "").trim(),
+                reason: String(cols[6] || "").trim(),
+                name: String(cols[8] || "").trim(),
+                phone: String(cols[9] || "").replace(/^'/, "").trim(),
+                model: String(cols[14] || "").trim(),
+                changed: [],
+            };
+        }).filter((d) => d.so);
+    }
+
+    function openOrderChangesModal(job) {
+        const modal = ensureOrderDiffModalEl();
+        const res = job.result || {};
+        const hasRecordedDiff = Array.isArray(res.db_details);
+        const items = hasRecordedDiff ? res.db_details : parseFallbackDetailsFromTsv(res.tsv_text);
+
+        const titleEl = modal.querySelector("#gspnDiffTitle");
+        const summaryEl = modal.querySelector("#gspnDiffSummary");
+        const noteEl = modal.querySelector("#gspnDiffNote");
+        const filtersEl = modal.querySelector("#gspnDiffFilters");
+        const listEl = modal.querySelector("#gspnDiffList");
+
+        titleEl.textContent = `#${job.id} — ${job.title || job.task_type}`;
+
+        const countNew = items.filter((i) => i.action === "inserted").length;
+        const countUpd = items.filter((i) => i.action === "updated").length;
+        const countUnc = items.filter((i) => i.action === "unchanged").length;
+
+        if (hasRecordedDiff) {
+            summaryEl.innerHTML = `
+                <span class="gspn-diff-chip is-new">New: ${countNew}</span>
+                <span class="gspn-diff-chip is-updated">Updated: ${countUpd}</span>
+                <span class="gspn-diff-chip is-unchanged">Unchanged: ${countUnc}</span>
+                <span class="gspn-diff-chip">Total: ${items.length}</span>
+            `;
+            noteEl.style.display = "none";
+            noteEl.textContent = "";
+        } else {
+            summaryEl.innerHTML = `<span class="gspn-diff-chip">Collected: ${items.length}</span>`;
+            noteEl.style.display = "block";
+            noteEl.textContent = "Field-level diff wasn't recorded for this older task — showing collected orders from saved data.";
+        }
+
+        let activeFilter = "all";
+        const renderList = () => {
+            const visible = activeFilter === "all"
+                ? items
+                : items.filter((i) => i.action === activeFilter);
+            if (visible.length === 0) {
+                listEl.innerHTML = `<div class="gspn-empty">No orders match this filter.</div>`;
+                return;
+            }
+            listEl.innerHTML = visible.map((item) => {
+                const actionLabel = item.action === "inserted"
+                    ? "NEW"
+                    : item.action === "updated"
+                    ? `UPDATED (${Array.isArray(item.changed) ? item.changed.length : 0})`
+                    : item.action === "unchanged"
+                    ? "UNCHANGED"
+                    : "COLLECTED";
+                const actionCls = item.action === "inserted"
+                    ? "is-new"
+                    : item.action === "updated"
+                    ? "is-updated"
+                    : "is-unchanged";
+
+                let bodyHtml = "";
+                if (item.action === "updated" && Array.isArray(item.changed) && item.changed.length > 0) {
+                    bodyHtml = `
+                        <table class="gspn-diff-table">
+                            <thead><tr><th>Field</th><th>Previous</th><th>New</th></tr></thead>
+                            <tbody>
+                                ${item.changed.map((ch) => `
+                                    <tr>
+                                        <td><code>${escapeHtml(ch.field)}</code></td>
+                                        <td class="gspn-diff-old">${escapeHtml(ch.from || "(empty)")}</td>
+                                        <td class="gspn-diff-new">${escapeHtml(ch.to || "(empty)")}</td>
+                                    </tr>
+                                `).join("")}
+                            </tbody>
+                        </table>
+                        ${item.more_fields > 0 ? `<div class="gspn-meta">+${item.more_fields} more changed field(s)</div>` : ""}
+                    `;
+                } else if (item.action === "unchanged") {
+                    bodyHtml = `<div class="gspn-meta">No field changes — collection timestamp refreshed.</div>`;
+                } else {
+                    const metaBits = [
+                        item.branch ? `Branch: ${escapeHtml(item.branch)}` : "",
+                        item.gspn_status ? `GSPN: ${escapeHtml(item.gspn_status)}` : "",
+                        item.reason ? `Reason: ${escapeHtml(item.reason)}` : "",
+                        item.phone ? `Phone: ${escapeHtml(item.phone)}` : "",
+                    ].filter(Boolean).join(" · ");
+                    bodyHtml = metaBits ? `<div class="gspn-meta">${metaBits}</div>` : "";
+                }
+
+                return `
+                    <div class="gspn-diff-card">
+                        <div class="gspn-diff-card-top">
+                            <div>
+                                <strong>SO ${escapeHtml(item.so)}</strong>
+                                ${item.name ? ` · ${escapeHtml(item.name)}` : ""}
+                                ${item.model ? ` · <code>${escapeHtml(item.model)}</code>` : ""}
+                            </div>
+                            <span class="gspn-diff-badge ${actionCls}">${escapeHtml(actionLabel)}</span>
+                        </div>
+                        ${bodyHtml}
+                    </div>
+                `;
+            }).join("");
+        };
+
+        if (hasRecordedDiff) {
+            const filterDefs = [
+                { key: "all", label: `All (${items.length})` },
+                { key: "inserted", label: `New (${countNew})` },
+                { key: "updated", label: `Updated (${countUpd})` },
+                { key: "unchanged", label: `Unchanged (${countUnc})` },
+            ];
+            filtersEl.innerHTML = filterDefs.map((f) =>
+                `<button type="button" class="gspn-diff-filter-btn ${f.key === activeFilter ? "is-active" : ""}" data-diff-filter="${f.key}">${escapeHtml(f.label)}</button>`
+            ).join("");
+            filtersEl.querySelectorAll("[data-diff-filter]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    activeFilter = btn.dataset.diffFilter;
+                    filtersEl.querySelectorAll("[data-diff-filter]").forEach((b) => b.classList.toggle("is-active", b === btn));
+                    renderList();
+                });
+            });
+            filtersEl.style.display = "flex";
+        } else {
+            filtersEl.innerHTML = "";
+            filtersEl.style.display = "none";
+        }
+
+        renderList();
+        modal.hidden = false;
     }
 
     function downloadTsvForJob(job) {
@@ -1294,6 +1474,7 @@
                             <div class="gspn-job-actions">
                                 ${canViewParts ? `<button type="button" class="gspn-action-btn is-primary" data-action="view-parts" data-job-id="${escapeHtml(job.id)}">${res.status === "multiple_versions" ? `Pick Version${Array.isArray(res.versions) ? ` (${res.versions.length})` : ""}` : `View Parts (${typeof res.part_count === "number" ? res.part_count : Array.isArray(res.parts) ? res.parts.length : 0})`}</button>` : ""}
                                 ${canViewAlts ? `<button type="button" class="gspn-action-btn is-primary" data-action="view-alts" data-job-id="${escapeHtml(job.id)}">View Alternatives (${typeof res.count === "number" ? res.count : Array.isArray(res.alternatives) ? res.alternatives.length : 0})</button>` : ""}
+                                ${canAct ? `<button type="button" class="gspn-action-btn is-primary" data-action="view-order-changes" data-job-id="${escapeHtml(job.id)}">View Orders (${typeof res.collected === "number" ? res.collected : 0})</button>` : ""}
                                 ${canAct ? `<button type="button" class="gspn-action-btn" data-action="download-txt" data-job-id="${escapeHtml(job.id)}">Download .txt</button>` : ""}
                                 ${canAct ? `<button type="button" class="gspn-action-btn" data-action="download-excel" data-job-id="${escapeHtml(job.id)}">Download Excel</button>` : ""}
                                 ${canAct ? (res.db_saved
@@ -1352,6 +1533,20 @@
                 } else {
                     showToast("Parts viewer module is still loading.", "info");
                 }
+            });
+        });
+
+        jobsEl.querySelectorAll('[data-action="view-order-changes"]').forEach((btn) => {
+            btn.addEventListener("click", async () => {
+                const job = jobsCache.find((j) => String(j.id) === String(btn.dataset.jobId));
+                if (!job) return;
+                const prevText = btn.textContent;
+                btn.disabled = true;
+                btn.textContent = "Loading...";
+                const fullJob = await ensureFullJob(job);
+                btn.disabled = false;
+                btn.textContent = prevText;
+                if (fullJob) openOrderChangesModal(fullJob);
             });
         });
 

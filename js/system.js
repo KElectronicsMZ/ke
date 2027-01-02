@@ -926,23 +926,16 @@ document.getElementById('txtFileInput').addEventListener('change', (e) => {
                             rowObj = window.mergeProtectedOrderFields(rowObj, liveMatch);
                         }
 
-                        // Always keep gspn_status_updated_at fresh only when gspn_status changes (or was never timestamped)
+                        // Always stamp gspn_status_updated_at to record the last time this order was imported/synced
                         const incomingGspn = rowObj.gspn_status ? String(rowObj.gspn_status).trim() : '';
-                        const liveGspn = liveMatch && liveMatch.gspn_status ? String(liveMatch.gspn_status).trim() : '';
                         if (incomingGspn) {
                             rowObj.gspn_status = incomingGspn;
-                            if (!liveMatch || incomingGspn !== liveGspn || !liveMatch.gspn_status_updated_at) {
-                                rowObj.gspn_status_updated_at = new Date().toISOString();
-                            } else {
-                                rowObj.gspn_status_updated_at = liveMatch.gspn_status_updated_at;
-                            }
                         } else if (liveMatch) {
                             rowObj.gspn_status = liveMatch.gspn_status || null;
-                            rowObj.gspn_status_updated_at = liveMatch.gspn_status_updated_at || null;
                         } else {
                             rowObj.gspn_status = null;
-                            rowObj.gspn_status_updated_at = null;
                         }
+                        rowObj.gspn_status_updated_at = new Date().toISOString();
 
                         if (!window.editedOrders[rowObj.so]) window.editedOrders[rowObj.so] = {};
                         window.editedOrders[rowObj.so] = { ...window.editedOrders[rowObj.so], ...rowObj };

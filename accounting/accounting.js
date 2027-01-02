@@ -70,8 +70,7 @@
         isAdmin: false,
         isAccountant: false,
         perms: {},
-        goLiveDate: '2027-01-01',
-        includeTest: true,
+        goLiveDate: '2027-01-02',
         range: 'today',
         transactions: [],
         unsettled: [],
@@ -100,28 +99,26 @@
     }
 
     function activeTxList() {
-        return state.transactions.filter(t => state.includeTest || (!t.is_test && t.tx_date >= state.goLiveDate));
+        return state.transactions;
     }
 
     function activeUnsettledList() {
-        return state.unsettled.filter(u => state.includeTest || (!u.is_test && u.tx_date >= state.goLiveDate));
+        return state.unsettled;
     }
 
     function getTechCreditBalance(username) {
         const key = String(username || '').trim().toLowerCase();
         return state.credits
-            .filter(c => String(c.person_username || '').toLowerCase() === key && (state.includeTest || !c.is_test))
+            .filter(c => String(c.person_username || '').toLowerCase() === key)
             .reduce((s, c) => s + Number(c.credit_balance || 0), 0);
     }
 
     function totalTechCredits() {
         const map = {};
-        state.credits
-            .filter(c => state.includeTest || !c.is_test)
-            .forEach(c => {
-                const k = String(c.person_username || '').toLowerCase();
-                map[k] = (map[k] || 0) + Number(c.credit_balance || 0);
-            });
+        state.credits.forEach(c => {
+            const k = String(c.person_username || '').toLowerCase();
+            map[k] = (map[k] || 0) + Number(c.credit_balance || 0);
+        });
         return Object.values(map).filter(v => v > 0).reduce((s, v) => s + v, 0);
     }
 
@@ -490,7 +487,7 @@
     function renderWallets() {
         const uns = activeUnsettledList().filter(u => u.payment_method === 'cash');
         const creditTechs = state.credits
-            .filter(c => (state.includeTest || !c.is_test) && Number(c.credit_balance) > 0)
+            .filter(c => Number(c.credit_balance) > 0)
             .map(c => String(c.person_username || '').toLowerCase());
         const techs = [...new Set([...uns.map(u => String(u.person_username || '').toLowerCase()), ...creditTechs])].sort();
         const grid = document.getElementById('staffWalletsGrid');
@@ -961,10 +958,6 @@
         document.body.setAttribute('data-mode', next);
         e.currentTarget.textContent = next === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode';
     });
-    document.getElementById('chkIncludeTest').addEventListener('change', (e) => {
-        state.includeTest = e.target.checked;
-        renderAll();
-    });
     document.getElementById('btnRefreshAll').addEventListener('click', loadData);
     document.getElementById('datePills').addEventListener('click', (e) => {
         const p = e.target.closest('.date-pill');
@@ -1247,7 +1240,7 @@
         let from = 0;
         const all = [];
         while (true) {
-            let q = sb.from('wallet_transactions')
+            const q = sb.from('wallet_transactions')
                 .select('id, tx_date, direction, entry_type, payment_method, person_username, counterparty_username, recipient_name, amount, credit_applied, draft_allocations, so, category, comment, verification_status, commit_status, is_test, created_by')
                 .eq('commit_status', 'committed')
                 .gte('tx_date', startDate)
@@ -1255,9 +1248,6 @@
                 .order('tx_date', { ascending: true })
                 .order('id', { ascending: true })
                 .range(from, from + PAGE - 1);
-            if (!state.includeTest) {
-                q = q.eq('is_test', false).gte('tx_date', state.goLiveDate);
-            }
             const { data, error } = await q;
             if (error) throw error;
             if (!data || data.length === 0) break;

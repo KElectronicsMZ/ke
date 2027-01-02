@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tracking MX — KE Logistics</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="stylesheet" href="tracking_mx.css" />
+</head>
+<body data-mode="dark">
+    <!-- Auth Gate -->
+    <div id="authGate" class="auth-backdrop open" role="dialog" aria-modal="true" aria-labelledby="authGateTitle">
+        <div class="auth-card">
+            <div class="auth-icon" aria-hidden="true">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                    <path d="M9 12l2 2 4-4"/>
+                </svg>
+            </div>
+            <h2 id="authGateTitle">Checking Access...</h2>
+            <p id="authGateMsg">Verifying your KE System session and Tracking MX permissions.</p>
+            <div id="authGateActions" class="auth-actions hidden">
+                <button type="button" class="btn" onclick="window.location.href='../index.html'">← Go to KE System Login</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main App Shell -->
+    <div id="appShell" class="hidden">
+        <header class="topbar">
+            <div class="brand-group">
+                <div class="brand-mark" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                        <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+                        <line x1="12" y1="22.08" x2="12" y2="12"/>
+                    </svg>
+                </div>
+                <div class="brand-text">
+                    <strong>Tracking MX</strong>
+                    <span class="dot-sep" aria-hidden="true">&middot;</span>
+                    <span id="userLabel" class="rep-lock">—</span>
+                </div>
+            </div>
+
+            <div class="topbar-actions">
+                <!-- CS / QC Role Switcher (visible only to admin/manager/dual-role) -->
+                <div id="modeSwitcher" class="mode-switcher hidden" role="group" aria-label="Switch Department View">
+                    <button type="button" class="mode-btn active" data-view="CS">CS View</button>
+                    <button type="button" class="mode-btn" data-view="QC">QC View</button>
+                </div>
+                <button type="button" id="btnRefresh" class="btn-ghost" title="Reload latest data from Supabase">↻ Refresh</button>
+                <button type="button" id="btnTheme" class="btn-ghost" title="Toggle Light / Dark theme">☀ Light</button>
+                <button type="button" class="btn" onclick="window.close()">Close</button>
+            </div>
+        </header>
+
+        <main class="container">
+            <div class="tab-row">
+                <nav id="tabBar" class="tabs" aria-label="Tracking MX sections"></nav>
+                <div id="syncMeta" class="sync-meta"></div>
+            </div>
+
+            <section id="tabContent" class="tab-stage" aria-live="polite"></section>
+        </main>
+    </div>
+
+    <!-- Animated Toast Stack -->
+    <div id="toastContainer" class="toast-container" aria-live="assertive" aria-atomic="true"></div>
+
+    <script src="tracking_mx.js"></script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 //=========This code for "Cache version bump and complete ERP asset list"=========
-const CACHE_NAME = 'ke-tech-cache-v5.45'; // Orders: add gspn_status + gspn_status_updated_at, leave status to KE workflow
+const CACHE_NAME = 'ke-tech-cache-v5.51'; // Tracking MX: tooltips on Receive & General tables + side-by-side filter inputs
 
 // The essential files the app needs to load visually
 const ASSETS_TO_CACHE = [
@@ -31,6 +31,9 @@ const ASSETS_TO_CACHE = [
     './tracking/tracking_image_audit.js',
     './tracking/parts_catalog_sync.js',
     './tracking/tracking_orders_log.js',
+    './tracking_mx/tracking_mx.html',
+    './tracking_mx/tracking_mx.css',
+    './tracking_mx/tracking_mx.js',
     './js/assignation.js',
     './js/myteam.js',
     './js/drivers_fleet.js',

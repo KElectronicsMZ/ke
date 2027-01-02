@@ -48,6 +48,7 @@
         { col: 'can_view_settings', label: 'Settings (Admin)' },
         { col: 'can_view_warehouse', label: 'Warehouse' },
         { col: 'can_view_tracking', label: 'Tracking' },
+        { col: 'can_view_tracking_mx', label: 'Tracking MX' },
         { col: 'can_view_my_team', label: 'My Team' },
         { col: 'can_view_fleet', label: 'Drivers Fleet' }
     ];

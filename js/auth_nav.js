@@ -472,6 +472,7 @@ async function applyRoleBasedMenuVisibility() {
     const btnSettings = document.getElementById('btnSettings');
     const btnWarehouse = document.getElementById('btnWarehouse');
     const btnTracking = document.getElementById('btnTracking');
+    const btnTrackingMX = document.getElementById('btnTrackingMX');
     const btnMyTeam = document.getElementById('btnMyTeam');
     const btnFleetManager = document.getElementById('btnFleetManager');
     const btnAccounting = document.getElementById('btnAccounting');
@@ -487,6 +488,7 @@ async function applyRoleBasedMenuVisibility() {
     if (btnSettings) btnSettings.style.display = 'none';
     if (btnWarehouse) btnWarehouse.style.display = 'none';
     if (btnTracking) btnTracking.style.display = 'none';
+    if (btnTrackingMX) btnTrackingMX.style.display = 'none';
     if (btnMyTeam) btnMyTeam.style.display = 'none';
     if (btnFleetManager) btnFleetManager.style.display = 'none';
     if (btnAccounting) btnAccounting.style.display = 'none';
@@ -545,6 +547,7 @@ async function applyRoleBasedMenuVisibility() {
     if (btnSettings && perms.can_view_settings) btnSettings.style.display = 'block';
     if (btnWarehouse && perms.can_view_warehouse) btnWarehouse.style.display = 'flex';
     if (btnTracking && perms.can_view_tracking) btnTracking.style.display = 'flex';
+    if (btnTrackingMX && (perms.can_view_tracking_mx || isAdminUser)) btnTrackingMX.style.display = 'flex';
     
     // --- PHASE 3: DATABASE-DRIVEN VISIBILITY ---
     if (btnMyTeam && perms.can_view_my_team) btnMyTeam.style.display = 'flex';

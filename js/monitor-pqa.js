@@ -110,6 +110,32 @@
         return { ratio, points: 0, state: 'fail' };
     }
 
+    function buildTooltipLines(c) {
+        const achTxt = c.score.ratio !== null ? `${Math.min(c.score.ratio * 100, 999).toFixed(1)}%` : 'N/A';
+        let placement = 'No data yet for the current filter/month.';
+        if (c.actual !== null && c.score.ratio !== null) {
+            const dirText = c.lower ? `Target (${c.target}%) ÷ Actual (${c.actual.toFixed(2)}%)` : `Actual (${c.actual.toFixed(2)}%) ÷ Target (${c.target}%)`;
+            if (c.score.state === 'bonus') {
+                placement = c.lower && c.actual === 0
+                    ? `0% error rate → Automatic ≥120% bonus: Full ${c.maxPts} + 5 = ${(c.maxPts + 5).toFixed(1)} pts`
+                    : `${dirText} = ${achTxt} (≥120% → Full ${c.maxPts} + 5 bonus = ${c.score.points.toFixed(1)} pts)`;
+            } else if (c.score.state === 'pass') {
+                placement = `${dirText} = ${achTxt} (100%–119% → Full ${c.maxPts} pts)`;
+            } else if (c.score.state === 'warn') {
+                placement = `${dirText} = ${achTxt} (80%–99% prorated → ((${achTxt} - 80%) ÷ 20%) × ${c.maxPts} = ${c.score.points.toFixed(1)} pts)`;
+            } else {
+                placement = `${dirText} = ${achTxt} (<80% → 0.0 pts)`;
+            }
+        }
+        return {
+            what: c.what || '',
+            how: c.how || '',
+            source: c.source || '',
+            placement,
+            calc: c.actual !== null ? `${c.num} ÷ ${c.den} = ${c.actual.toFixed(2)}% (Target ${c.lower ? '≤' : '≥'} ${c.target}%)` : `${c.num} / ${c.den} — awaiting data`
+        };
+    }
+
     function init() {
         const switcher = page.querySelector('.md-switch');
         const table = document.getElementById('monitorTableArea');
@@ -288,47 +314,74 @@
                 {
                     id: 'ex_ltp', title: 'EX-LTP (CE)', target: 1, maxPts: 50, lower: true,
                     actual: exLtpVal, num: exLtpItems.length, den: openCe.length,
-                    badge: 'READY NOW', note: 'Open CE SOs > 14 days ÷ Open CE pending', items: exLtpItems
+                    badge: 'READY NOW', note: 'Open CE SOs > 14 days ÷ Open CE pending', items: exLtpItems,
+                    what: 'Excessive Long Term Pending — tracks open CE repairs sitting past 14 days (lower is better).',
+                    how: 'Open CE SOs > 14 days old ÷ Total open CE pending SOs.',
+                    source: 'orders.date, orders.model (CE), orders.gspn_status'
                 },
                 {
                     id: 'iw_ltp_vd', title: 'IW LTP — VD', target: 4, maxPts: 50, lower: true,
                     actual: iwVdVal, num: iwVdLtp.length, den: iwVdDenom,
-                    badge: 'LIVE (DAILY TRACK)', note: `${iwVdPending.length} pending + ${iwVdComp.length} completed`, items: iwVdLtp
+                    badge: 'LIVE (DAILY TRACK)', note: `${iwVdPending.length} pending + ${iwVdComp.length} completed`, items: iwVdLtp,
+                    what: 'In-Warranty Long Term Pending for TV/VD — open IW repairs past age limit (lower is better).',
+                    how: 'Open IW VD SOs ≥ 7 days (≥ 3d CI/PS) ÷ (IW VD pending + IW VD completed in month).',
+                    source: 'orders.date, orders.io (IW), orders.model (VD), orders.gspn_status'
                 },
                 {
                     id: 'iw_ltp_da', title: 'IW LTP — DA', target: 5, maxPts: 50, lower: true,
                     actual: iwDaVal, num: iwDaLtp.length, den: iwDaDenom,
-                    badge: 'LIVE (DAILY TRACK)', note: `${iwDaPending.length} pending + ${iwDaComp.length} completed`, items: iwDaLtp
+                    badge: 'LIVE (DAILY TRACK)', note: `${iwDaPending.length} pending + ${iwDaComp.length} completed`, items: iwDaLtp,
+                    what: 'In-Warranty Long Term Pending for Home Appliances (DA) — open IW repairs past age limit (lower is better).',
+                    how: 'Open IW DA SOs ≥ 5d (REF/AC) or ≥ 7d (other DA) ÷ (IW DA pending + IW DA completed in month).',
+                    source: 'orders.date, orders.io (IW), orders.model (DA), orders.gspn_status'
                 },
                 {
                     id: 'redo_vd', title: 'REDO — VD (C-RRR)', target: 0.3, maxPts: 100, lower: true,
                     actual: redoVdVal, num: redoVdHits.length, den: compVd.length,
-                    badge: 'NEEDS COLLECTION', note: 'GSPN REDO flag OR KE 30-day Return', items: redoVdHits
+                    badge: 'NEEDS COLLECTION', note: 'GSPN REDO flag OR KE 30-day Return', items: redoVdHits,
+                    what: 'Repeated repair rate for TV/VD — same product repaired again within 30 days (lower is better).',
+                    how: 'Completed VD SOs with GSPN REDO=Y OR KE 30-day Return flag ÷ Total completed VD SOs.',
+                    source: 'orders.gspn_redo_flag (Search row) + orders.return (30-day trigger)'
                 },
                 {
                     id: 'redo_da', title: 'REDO — DA (C-RRR)', target: 0.4, maxPts: 100, lower: true,
                     actual: redoDaVal, num: redoDaHits.length, den: compDa.length,
-                    badge: 'NEEDS COLLECTION', note: 'GSPN REDO flag OR KE 30-day Return', items: redoDaHits
+                    badge: 'NEEDS COLLECTION', note: 'GSPN REDO flag OR KE 30-day Return', items: redoDaHits,
+                    what: 'Repeated repair rate for Home Appliances (DA) — same product repaired again within 30 days (lower is better).',
+                    how: 'Completed DA SOs with GSPN REDO=Y OR KE 30-day Return flag ÷ Total completed DA SOs.',
+                    source: 'orders.gspn_redo_flag (Search row) + orders.return (30-day trigger)'
                 },
                 {
                     id: 'ih_app', title: 'IH Visit Appointment', target: 5, maxPts: 50, lower: true,
                     actual: ihAppVal, num: ihLate.length, den: ihWithApp.length,
-                    badge: 'NEEDS #moretailid5', note: 'Completed > 1st App date ÷ Completed IH with App', items: ihLate
+                    badge: 'NEEDS #moretailid5', note: 'Completed > 1st App date ÷ Completed IH with App', items: ihLate,
+                    what: 'Share of In-Home repairs finished on a later calendar day than the 1st promised appointment (lower is better).',
+                    how: 'Completed IH SOs where [Repair Completed day > ASC 1st App day] ÷ Completed IH SOs with 1st App.',
+                    source: 'GSPN #moretailid5: asc_first_app_at (fallback cc_first_app_at) & repair_completed_at'
                 },
                 {
                     id: 'ndr_da', title: 'NDR — DA Next Day', target: 85, maxPts: 50, lower: false,
                     actual: ndrVal, num: daNdrHit.length, den: daIhComp.length,
-                    badge: 'NEEDS #moretailid5', note: 'Next day or ≤ Preferred Date ÷ DA IH completed', items: daIhComp
+                    badge: 'NEEDS #moretailid5', note: 'Next day or ≤ Preferred Date ÷ DA IH completed', items: daIhComp,
+                    what: 'DA Next Day Repair — share of in-home appliance repairs completed by next day or preferred date (higher is better).',
+                    how: 'Completed DA IH SOs where [Completed - Call Received ≤ 1 day] OR [Completed ≤ Preferred Date] ÷ Completed DA IH SOs.',
+                    source: 'GSPN #moretailid5: call_received_at, customer_preferred_date, repair_completed_at'
                 },
                 {
                     id: 'st_da', title: 'SmartThings — DA', target: 50, maxPts: 25, lower: false,
                     actual: stDaVal, num: stDaConn.length, den: stDaTarget.length,
-                    badge: 'NEEDS #moretailid7', note: 'Connected ÷ Target Wi-Fi DA completed', items: stDaTarget
+                    badge: 'NEEDS #moretailid7', note: 'Connected ÷ Target Wi-Fi DA completed', items: stDaTarget,
+                    what: 'Share of eligible Wi-Fi DA appliances connected to Samsung SmartThings during service (higher is better).',
+                    how: 'Target DA SOs with SmartThings code/time ÷ Total SmartThings target DA completed SOs.',
+                    source: 'GSPN #moretailid7: st_target_model, st_decision_code, st_onboarding_time'
                 },
                 {
                     id: 'st_vd', title: 'SmartThings — VD', target: 50, maxPts: 25, lower: false,
                     actual: stVdVal, num: stVdConn.length, den: stVdTarget.length,
-                    badge: 'NEEDS #moretailid7', note: 'Connected ÷ Target Wi-Fi VD completed', items: stVdTarget
+                    badge: 'NEEDS #moretailid7', note: 'Connected ÷ Target Wi-Fi VD completed', items: stVdTarget,
+                    what: 'Share of eligible Wi-Fi TV/VD devices connected to Samsung SmartThings during service (higher is better).',
+                    how: 'Target VD SOs with SmartThings code/time ÷ Total SmartThings target VD completed SOs.',
+                    source: 'GSPN #moretailid7: st_target_model, st_decision_code, st_onboarding_time'
                 },
                 {
                     id: 'comp_vd', title: 'Components Repair — VD', target: 92, maxPts: 100, lower: false,
@@ -337,7 +390,10 @@
                     note: Object.keys(levelBreakdown).length
                         ? Object.entries(levelBreakdown).map(([k, v]) => `${k}: ${v}`).join(' · ')
                         : 'Collect #moretailid7 repair_level to break down',
-                    items: compVdWithLevel
+                    items: compVdWithLevel,
+                    what: 'Component-level repair rate for TV/VD instead of full assembly replacement (higher is better).',
+                    how: 'Tracks Defect Type / Repair Level & Repair Code breakdown (awaiting exact qualifying code list from SEEG).',
+                    source: 'GSPN #moretailid7: repair_level & repair_code'
                 }
             ].map(c => ({ ...c, score: scoreKpi(c.actual, c.target, c.maxPts, c.lower) }));
 
@@ -384,11 +440,24 @@
                 </div>
 
                 <div class="pqa-grid">
-                    ${cards.map((c, idx) => `
+                    ${cards.map((c, idx) => {
+                        const tt = buildTooltipLines(c);
+                        return `
                         <button type="button" class="pqa-card is-${c.score.state}" data-pqa-idx="${idx}">
                             <div class="pqa-card-top">
                                 <span class="pqa-title">${esc(c.title)}</span>
-                                <span class="pqa-badge">${esc(c.badge)}</span>
+                                <span class="pqa-card-actions">
+                                    <span class="pqa-badge">${esc(c.badge)}</span>
+                                    <span class="pqa-help" tabindex="0" role="button" aria-label="Explain ${esc(c.title)}">?
+                                        <span class="pqa-tooltip" role="tooltip">
+                                            <strong>What it is:</strong> ${esc(tt.what)}<br>
+                                            <strong>How it's measured:</strong> ${esc(tt.how)}<br>
+                                            <strong>Source:</strong> ${esc(tt.source)}<br>
+                                            <strong>Current calc:</strong> ${esc(tt.calc)}<br>
+                                            <strong>Score placement:</strong> ${esc(tt.placement)}
+                                        </span>
+                                    </span>
+                                </span>
                             </div>
                             <div class="pqa-value">${c.actual !== null ? formatPct(c.actual) : '—'}</div>
                             <div class="pqa-meta">
@@ -400,8 +469,8 @@
                                 <span>Ach: <strong>${c.score.ratio !== null ? `${Math.min(c.score.ratio * 100, 999).toFixed(0)}%` : '—'}</strong></span>
                             </div>
                             <small class="pqa-note">${esc(c.note)}</small>
-                        </button>
-                    `).join('')}
+                        </button>`;
+                    }).join('')}
                 </div>
 
                 <div class="pqa-excluded">
@@ -415,6 +484,14 @@
             panel.querySelector('#pqaMonthFilter').addEventListener('change', e => { selectedMonth = e.target.value || selectedMonth; render(); });
             panel.querySelector('#pqaScopeFilter').addEventListener('change', e => { gspnOnly = e.target.value === 'gspn'; render(); });
             panel.querySelector('#pqaRefreshBtn').addEventListener('click', loadOrders);
+            panel.querySelectorAll('.pqa-help').forEach(help => {
+                help.addEventListener('click', e => {
+                    e.stopPropagation();
+                    const isOpen = help.classList.contains('is-open');
+                    panel.querySelectorAll('.pqa-help.is-open').forEach(el => el.classList.remove('is-open'));
+                    if (!isOpen) help.classList.add('is-open');
+                });
+            });
             panel.querySelectorAll('.pqa-card').forEach(btn => {
                 btn.addEventListener('click', () => openDrilldown(lastCards[Number(btn.dataset.pqaIdx)]));
             });

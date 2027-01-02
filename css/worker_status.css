@@ -1854,7 +1854,7 @@
 
 /* Order Changes / Collected Orders Diff Modal (lazy-loaded from gspn_jobs) */
 .gspn-diff-backdrop {
-    z-index: 10050;
+    z-index: 10060;
 }
 
 .gspn-diff-modal {

@@ -501,7 +501,6 @@
         modal = document.createElement("div");
         modal.id = "gspnOrderDiffModal";
         modal.className = "gspn-modal-backdrop gspn-diff-backdrop";
-        modal.hidden = true;
         modal.innerHTML = `
             <div class="gspn-modal gspn-diff-modal" role="dialog" aria-modal="true" aria-labelledby="gspnDiffTitle">
                 <div class="gspn-modal-header">
@@ -517,13 +516,13 @@
             </div>
         `;
         document.body.appendChild(modal);
-        const closeDiff = () => { modal.hidden = true; };
+        const closeDiff = () => { modal.classList.remove("is-open"); };
         modal.querySelector("#btnCloseGspnDiffModal").addEventListener("click", closeDiff);
         modal.addEventListener("click", (e) => {
             if (e.target === modal) closeDiff();
         });
         document.addEventListener("keydown", (e) => {
-            if (e.key === "Escape" && !modal.hidden) closeDiff();
+            if (e.key === "Escape" && modal.classList.contains("is-open")) closeDiff();
         });
         return modal;
     }
@@ -672,7 +671,7 @@
         }
 
         renderList();
-        modal.hidden = false;
+        modal.classList.add("is-open");
     }
 
     function downloadTsvForJob(job) {
